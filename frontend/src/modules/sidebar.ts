@@ -26,6 +26,7 @@ import {
 } from '../ui/sidebar/sidebar-store';
 import type { DriveChannel, PendingJoin } from '../types';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { noticeMessage } from '../ui/notifications/notice-copy';
 
 
 export function activateSidebar(): () => void {
@@ -95,22 +96,22 @@ export async function handlePendingClick(inviteHash: string): Promise<void> {
         if (result?.status === 'joined') {
             notify({
                 level: 'success',
-                title: desktopText('Request approved'),
-                body: desktopText('Joined the drive.'),
+                title: noticeMessage('Request approved'),
+                body: noticeMessage('Joined the drive.'),
                 history: true,
             });
         } else {
             const lastError = result?.pending?.lastError.trim() ?? '';
             notify({
                 level: lastError ? 'error' : 'info',
-                title: lastError ? desktopText('Could not check request') : desktopText('Still waiting for approval'),
+                title: lastError ? noticeMessage('Could not check request') : desktopText('Still waiting for approval'),
                 body: lastError,
             });
         }
     } catch (err) {
         notify({
             level: 'error',
-            title: desktopText('Could not check request'),
+            title: noticeMessage('Could not check request'),
             body: humanizeBackendError(err),
         });
     }
@@ -127,7 +128,7 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: desktopText('Could not get invite link'),
+                        title: noticeMessage('Could not get invite link'),
                         body: humanizeBackendError(err),
                     });
                 }
@@ -142,7 +143,7 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: desktopText('Could not get approval link'),
+                        title: noticeMessage('Could not get approval link'),
                         body: humanizeBackendError(err),
                     });
                 }
@@ -173,13 +174,13 @@ export function showPendingActionsMenu(request: SidebarActionMenuRequest, p: Pen
                         level: result?.status === 'joined' ? 'success' : (lastError ? 'error' : 'info'),
                         title: result?.status === 'joined'
                             ? desktopText('Request approved')
-                            : (lastError ? desktopText('Could not check request') : desktopText('Still waiting for approval')),
+                            : (lastError ? noticeMessage('Could not check request') : desktopText('Still waiting for approval')),
                         body: result?.status === 'joined' ? desktopText('Joined the drive.') : lastError,
                     });
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: desktopText('Could not check request'),
+                        title: noticeMessage('Could not check request'),
                         body: humanizeBackendError(err),
                     });
                 }
@@ -198,7 +199,7 @@ export function showPendingActionsMenu(request: SidebarActionMenuRequest, p: Pen
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: desktopText('Could not remove request'),
+                        title: noticeMessage('Could not remove request'),
                         body: humanizeBackendError(err),
                     });
                 }

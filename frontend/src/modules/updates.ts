@@ -28,6 +28,7 @@ import {
     updateState,
 } from '../ui/updates/update-store';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { noticeMessage } from '../ui/notifications/notice-copy';
 
 // Silent background cadence. The first check trails dashboard bring-up so it
 // never competes with the initial Telegram sync; then once a day, because a
@@ -144,16 +145,16 @@ function maybeAnnounce(next: UpdateState): void {
     if (next.phase === 'ready') {
         notify({
             level: 'info',
-            title: desktopText('TDrive {version} is ready', { version: next.latest.version }),
+            title: noticeMessage('TDrive {version} is ready', { version: next.latest.version }),
             history: true,
-            body: desktopText('Restart to update from the account menu.'),
+            body: noticeMessage('Restart to update from the account menu.'),
         });
     } else {
         notify({
             level: 'info',
-            title: desktopText('TDrive {version} is available', { version: next.latest.version }),
+            title: noticeMessage('TDrive {version} is available', { version: next.latest.version }),
             history: true,
-            body: desktopText('Open the account menu to update.'),
+            body: noticeMessage('Open the account menu to update.'),
         });
     }
 }
@@ -169,7 +170,7 @@ export async function checkForUpdates(options: { explicit?: boolean } = {}): Pro
         applyState(result);
         if (options.explicit) {
             if (result.error && result.errorStage === 'check') {
-                notify({ level: 'error', title: desktopText('Update check failed'), body: humanizeBackendError(result.error) });
+                notify({ level: 'error', title: noticeMessage('Update check failed'), body: humanizeBackendError(result.error) });
             } else if (result.phase === 'up_to_date') {
                 notify({ level: 'success', title: desktopText('TDrive is up to date') });
             } else if (result.phase === 'disabled') {
@@ -183,7 +184,7 @@ export async function checkForUpdates(options: { explicit?: boolean } = {}): Pro
             current.phase === 'checking' ? { ...current, phase: 'idle', error: humanizeBackendError(err), errorStage: 'check' } : current
         ));
         if (options.explicit) {
-            notify({ level: 'error', title: desktopText('Update check failed'), body: humanizeBackendError(err) });
+            notify({ level: 'error', title: noticeMessage('Update check failed'), body: humanizeBackendError(err) });
         } else {
             console.warn('update check failed:', err);
         }
@@ -194,7 +195,7 @@ export async function downloadUpdate(): Promise<void> {
     try {
         await requestDownloadUpdate();
     } catch (err) {
-        notify({ level: 'error', title: desktopText('Could not start the download'), body: humanizeBackendError(err) });
+        notify({ level: 'error', title: noticeMessage('Could not start the download'), body: humanizeBackendError(err) });
     }
 }
 
@@ -208,7 +209,7 @@ export async function installUpdate(): Promise<void> {
     } catch (err) {
         notify({
             level: 'error',
-            title: desktopText('Could not install the update'),
+            title: noticeMessage('Could not install the update'),
             body: humanizeBackendError(err),
         });
     }

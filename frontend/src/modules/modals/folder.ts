@@ -1,6 +1,6 @@
 // New folder modal for TDrive frontend
 
-import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { invalidateFolderIndex, state } from '../../state';
 import { createFolder } from '../../api';
 import { notify } from '../notifications';
@@ -39,7 +39,7 @@ export async function submitFolder(name: string): Promise<void> {
     } catch (err) {
         notify({
             level: 'error',
-            title: desktopText('Could not create folder'),
+            title: noticeMessage('Could not create folder'),
             body: humanizeBackendError(err),
         });
     } finally {

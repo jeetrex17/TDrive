@@ -19,6 +19,7 @@ import { switchActiveChannel } from './channels';
 import { humanizeBackendError } from './errors';
 import { notify, notifyAppError } from './notifications';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { noticeMessage } from '../ui/notifications/notice-copy';
 
 interface CopyItem extends SourceCopyInput {
     originalName: string;
@@ -333,10 +334,10 @@ export async function checkSourceCopy(id: string): Promise<void> {
             if (drive) invalidateFolderIndex(drive.id);
             notify({ level: 'success', title: desktopText('Saved to My Drive'), body: result.name });
         } else if (result.status === 'failed' || result.status === 'canceled') {
-            notify({ level: 'warning', title: desktopText('Copy did not finish'), body: result.message || result.name });
+            notify({ level: 'warning', title: noticeMessage('Copy did not finish'), body: result.message || result.name });
         }
     } catch (error) {
-        if (activation === session) notifyAppError(error, { title: desktopText('Could not check the copy') });
+        if (activation === session) notifyAppError(error, { title: noticeMessage('Could not check the copy') });
     } finally {
         if (activation === session) activeCopyChecks.update((previous) => new Set([...previous].filter((entry) => entry !== id)));
     }

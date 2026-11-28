@@ -111,8 +111,12 @@ describe('update policy', () => {
         await mod.checkForUpdates();
         await mod.checkForUpdates();
 
-        const announcements = notifyMock.mock.calls.filter(([opts]) => String(opts.title).includes('1.7.0 is available'));
-        expect(announcements).toHaveLength(1);
+        expect(notifyMock).toHaveBeenCalledExactlyOnceWith({
+            level: 'info',
+            title: { source: 'TDrive {version} is available', values: { version: '1.7.0' } },
+            body: { source: 'Open the account menu to update.' },
+            history: true,
+        });
     });
 
     it('toasts "up to date" only for explicit checks', async () => {

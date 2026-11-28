@@ -1,6 +1,7 @@
 // Admin modal for approval-required Telegram invite links.
 
 import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { approveJoinRequest, listJoinRequests, rejectJoinRequest } from '../channels';
 import type { DriveChannel, JoinRequest } from '../../types';
 import { notify } from '../notifications';
@@ -72,7 +73,7 @@ export async function resolveRequest(userId: number, approved: boolean): Promise
     } catch (err) {
         notify({
             level: 'error',
-            title: approved ? desktopText('Could not approve request') : desktopText('Could not reject request'),
+            title: approved ? noticeMessage('Could not approve request') : noticeMessage('Could not reject request'),
             body: humanizeBackendError(err),
         });
         joinRequestsList.update((view) =>

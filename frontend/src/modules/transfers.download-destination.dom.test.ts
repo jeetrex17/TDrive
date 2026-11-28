@@ -144,7 +144,14 @@ describe('android', () => {
         // and the one download outcome that still interrupts, because the file
         // is somewhere the user did not ask for.
         await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith(
-            expect.objectContaining({ level: 'warning', title: expect.stringContaining('Downloads folder') }),
+            expect.objectContaining({
+                level: 'warning',
+                title: { source: 'Could not reach your Downloads folder' },
+                body: {
+                    source: '{name} is saved inside TDrive. Try saving it again from Transfers.',
+                    values: { name: 'plan.pdf' },
+                },
+            }),
         ));
         expect(lastNote()).toBe('Saved inside TDrive, not in your Downloads folder');
     });

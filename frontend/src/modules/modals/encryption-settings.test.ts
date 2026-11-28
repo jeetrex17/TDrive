@@ -67,7 +67,7 @@ describe('biometric enrollment settings', () => {
         await operation;
         expect(get(encryptionSettingsModal.state)).toMatchObject({ open: reopened, error: '' });
         expect(mocks.notify).toHaveBeenCalledWith({
-            level: 'error', title: 'Review biometric enrollment',
+            level: 'error', title: { source: 'Review biometric enrollment' },
             body: 'Biometric enrollment could not be removed. Open encryption settings and disable biometric unlock before trying again.',
         });
     });

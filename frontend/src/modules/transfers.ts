@@ -58,6 +58,7 @@ import { sidebarState } from '../ui/sidebar/sidebar-store';
 import { createUploadQueue, nextUploadActivityId } from './upload-queue';
 import { clearUploadActivities, finishUploadActivity, mergeUploadActivityFiles, updateUploadActivity, uploadActivities, uploadsPaused, updateUploadActivityFile, type NewUploadActivity, type UploadActivityFile } from '../ui/notifications/upload-activity-store';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { noticeList, noticeMessage, renderNoticeText, type NoticeMessage } from '../ui/notifications/notice-copy';
 
 let transferUnsubscribers: RuntimeUnsubscribe[] = [];
 let stopTransferPersistence: (() => void) | null = null;
@@ -210,8 +211,8 @@ async function announceMobileDownload(item: DownloadQueueItem, savedPath: string
             note('Saved inside TDrive, not in your Downloads folder');
             notify({
                 level: 'warning',
-                title: desktopText('Could not reach your Downloads folder'),
-                body: desktopText('{name} is saved inside TDrive. Try saving it again from Transfers.', { name: item.name }),
+                title: noticeMessage('Could not reach your Downloads folder'),
+                body: noticeMessage('{name} is saved inside TDrive. Try saving it again from Transfers.', { name: item.name }),
             });
             return false;
         }
@@ -616,7 +617,7 @@ export async function setUploadsPaused(paused: boolean): Promise<void> {
         await (paused ? pauseUploads() : resumeUploads());
         uploadsPaused.set(paused);
     } catch (error) {
-        notify({ level: 'error', title: paused ? desktopText('Could not pause uploads') : desktopText('Could not resume uploads'), body: humanizeBackendError(error) });
+        notify({ level: 'error', title: noticeMessage(paused ? 'Could not pause uploads' : 'Could not resume uploads'), body: humanizeBackendError(error) });
     }
 }
 
@@ -722,11 +723,10 @@ function importFileUpdates(payload: Record<string, unknown>): Array<Pick<UploadA
     return updates;
 }
 
-function formatImportResultLabel(uploaded: number, failedUploads = 0) {
-    const imported = uploaded === 1 ? desktopText('Imported 1 file') : desktopText('Imported {count} files', { count: uploaded });
+function importResultCopy(uploaded: number, failedUploads: number) {
+    const imported = uploaded === 1 ? noticeMessage('Imported 1 file') : noticeMessage('Imported {count} files', { count: uploaded });
     if (failedUploads === 0) return imported;
-    const failed = desktopText('{count} failed', { count: failedUploads });
-    return `${imported} · ${failed}`;
+    return noticeList([imported, noticeMessage('{count} failed', { count: failedUploads })], ' · ');
 }
 
 // refreshImportRow renders one constant-size aggregate supplied by the backend.
@@ -1092,7 +1092,7 @@ function activateUploadProgressEvents(): void {
             const detail = activityError ?? (failedUploads ? desktopText('{count} files failed', { count: failedUploads }) : undefined);
             finishUploadActivity(activeUploadActivityId, status, [], [interruption, detail].filter(Boolean).join(' ') || undefined);
         }
-        const resultLabel = formatImportResultLabel(uploaded, failedUploads);
+        const resultCopy = importResultCopy(uploaded, failedUploads);
         if (!state.importBatch) {
             pushTransferStart({ id: IMPORT_TRANSFER_ID, direction: 'up', name: desktopText('Import completed'), total: uploaded + failedUploads });
         }
@@ -1103,7 +1103,7 @@ function activateUploadProgressEvents(): void {
                 ? desktopText('Import canceled')
                 : (fatal
                     ? desktopText('Import failed')
-                    : resultLabel),
+                    : renderNoticeText(resultCopy)),
         });
         markTransferDone({ id: IMPORT_TRANSFER_ID, direction: 'up', status });
         state.importBatch = null;
@@ -1112,24 +1112,23 @@ function activateUploadProgressEvents(): void {
         appActions().refreshFiles();
 
         if (!canceled && (status === 'failed' || oversize > 0 || empty > 0 || conflictsSkipped > 0 || errorCount > 0)) {
-            const bits: string[] = [];
-            if (failedUploads > 0) bits.push(desktopText('{count} failed', { count: failedUploads }));
-            if (oversize > 0) bits.push(desktopText('{count} skipped (too large)', { count: oversize }));
+            const bits: Array<NoticeMessage | string> = [];
+            if (failedUploads > 0) bits.push(noticeMessage('{count} failed', { count: failedUploads }));
+            if (oversize > 0) bits.push(noticeMessage('{count} skipped (too large)', { count: oversize }));
             if (empty > 0) bits.push(empty === 1
-                ? desktopText('1 empty file skipped')
-                : desktopText('{count} empty files skipped', { count: empty }));
+                ? noticeMessage('1 empty file skipped')
+                : noticeMessage('{count} empty files skipped', { count: empty }));
             if (conflictsSkipped > 0) bits.push(conflictsSkipped === 1
-                ? desktopText('1 file skipped (same name)')
-                : desktopText('{count} files skipped (same name)', { count: conflictsSkipped }));
+                ? noticeMessage('1 file skipped (same name)')
+                : noticeMessage('{count} files skipped (same name)', { count: conflictsSkipped }));
             if (errorCount > 0) bits.push(errorCount === 1
-                ? desktopText('1 item had errors')
-                : desktopText('{count} items had errors', { count: errorCount }));
+                ? noticeMessage('1 item had errors')
+                : noticeMessage('{count} items had errors', { count: errorCount }));
+            bits.push(...reasons, ...(interruption ? [interruption] : []));
             notify({
                 level: status === 'failed' ? 'error' : 'info',
-                title: fatal
-                    ? desktopText('Import failed')
-                    : resultLabel,
-                body: [...bits, ...reasons, ...(interruption ? [interruption] : [])].join('  ·  ') || desktopText('The import stopped before it could finish.'),
+                title: fatal ? noticeMessage('Import failed') : resultCopy,
+                body: bits.length ? noticeList(bits, '  ·  ') : noticeMessage('The import stopped before it could finish.'),
             });
         }
         importFailureReasons.length = 0;
@@ -1158,7 +1157,7 @@ export async function importFolderWithParentID(parentID: string) {
         }
         let dir = '';
         try { dir = await selectFolder(); }
-        catch (error) { notify({ level: 'error', title: desktopText('Could not open the folder picker'), body: humanizeBackendError(error) }); return; }
+        catch (error) { notify({ level: 'error', title: noticeMessage('Could not open the folder picker'), body: humanizeBackendError(error) }); return; }
         if (dir && isCurrentDestination(destination)) await importSelection(parentID, [dir], destination);
     });
 }
@@ -1415,11 +1414,11 @@ async function uploadAndroidWindow(
 
 function finishAndroidImport(done: number, failed: number, fatalError: string, empty = 0) {
     const canceled = state.cancelingUpload;
-    const resultLabel = formatImportResultLabel(done, failed);
+    const resultCopy = importResultCopy(done, failed);
     updateTransferName({
         id: IMPORT_TRANSFER_ID,
         direction: 'up',
-        name: canceled ? desktopText('Import canceled') : (fatalError ? desktopText('Import failed') : resultLabel),
+        name: canceled ? desktopText('Import canceled') : (fatalError ? desktopText('Import failed') : renderNoticeText(resultCopy)),
     });
     markTransferDone({
         id: IMPORT_TRANSFER_ID,
@@ -1435,15 +1434,15 @@ function finishAndroidImport(done: number, failed: number, fatalError: string, e
         // individual files are the only actionable thing the user gets.
         // The Android runner already put its fatal error into words.
         const reasons = readableReasons('', fatalError ? [fatalError, ...importFailureReasons] : importFailureReasons);
-        const bits = failed > 0 ? [desktopText('{count} failed', { count: failed })] : [];
+        const bits: Array<NoticeMessage | string> = failed > 0 ? [noticeMessage('{count} failed', { count: failed })] : [];
         if (empty > 0) bits.push(empty === 1
-            ? desktopText('1 empty file skipped')
-            : desktopText('{count} empty files skipped', { count: empty }));
+            ? noticeMessage('1 empty file skipped')
+            : noticeMessage('{count} empty files skipped', { count: empty }));
+        bits.push(...reasons);
         notify({
             level: fatalError || failed > 0 ? 'error' : 'info',
-            title: fatalError ? desktopText('Import failed') : resultLabel,
-            body: [...bits, ...reasons].join('  ·  ')
-                || desktopText('The import stopped before it could finish.'),
+            title: fatalError ? noticeMessage('Import failed') : resultCopy,
+            body: bits.length ? noticeList(bits, '  ·  ') : noticeMessage('The import stopped before it could finish.'),
         });
     }
     importFailureReasons.length = 0;
@@ -1469,7 +1468,7 @@ async function importSelection(parentID: string, paths: string[], destination: U
             planImport(paths, destination.personal && remembered === true, false).catch(() => null),
         ]);
         if (!isCurrentDestination(destination)) return;
-        if (!plan) { notify({ level: 'error', title: desktopText('Could not read the selection'), body: desktopText('Please try again.') }); return; }
+        if (!plan) { notify({ level: 'error', title: noticeMessage('Could not read the selection'), body: noticeMessage('Please try again.') }); return; }
         if (plan.limitExceeded) {
             notify({ level: 'info', title: desktopText('Selection is too large'), body: desktopText('Keep it under {value} items by removing generated/cache folders or splitting it into smaller batches.', { value: Math.max(1, plan.maxItems || 10_000).toLocaleString() }) });
             return;
@@ -1509,7 +1508,7 @@ async function importSelection(parentID: string, paths: string[], destination: U
             (reason) => { if (reason !== 'completed') void releasePickedSources(paths); });
         enqueued = true;
     } catch (error) {
-        notify({ level: 'error', title: desktopText('Could not queue upload'), body: humanizeBackendError(error) });
+        notify({ level: 'error', title: noticeMessage('Could not queue upload'), body: humanizeBackendError(error) });
     } finally {
         if (!enqueued) await releasePickedSources(paths);
     }
@@ -1546,7 +1545,7 @@ async function runDesktopImport(paths: string[], parentID: string, encrypt: bool
     } catch (error) {
         if (generation !== transferSurfaceGeneration) return;
         importError = humanizeBackendError(error);
-        if (!state.cancelingUpload && !importCompletion) notify({ level: 'error', title: desktopText('Import failed'), body: importError });
+        if (!state.cancelingUpload && !importCompletion) notify({ level: 'error', title: noticeMessage('Import failed'), body: importError });
         if (!importCompletion && !state.importBatch) pushTransferStart({ id: IMPORT_TRANSFER_ID, direction: 'up', name: desktopText('Import failed'), total: 0 });
     } finally {
         if (generation === transferSurfaceGeneration) {

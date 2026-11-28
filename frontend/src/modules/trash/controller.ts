@@ -11,7 +11,7 @@ import type { OperationResult } from '../../types';
 import { invalidateFolderIndex, state } from '../../state';
 import { clearSearch } from '../search';
 import { closeChannel } from '../../ui/channels/channel-store';
-import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage, type NoticeMessage } from '../../ui/notifications/notice-copy';
 import { renderTrashError, renderTrashRows } from './view';
 import { appActions } from '../app-actions';
 import { humanizeBackendError } from '../errors';
@@ -82,7 +82,7 @@ export async function loadTrash(): Promise<void> {
 
 export async function restoreEntry(objectId: string): Promise<void> {
     const channelId = Number(state.activeChannel?.id ?? 0);
-    if (await mutate(objectId, desktopText('Could not restore from the Trash'), () => restoreFromTrash(channelId, objectId))) {
+    if (await mutate(objectId, noticeMessage('Could not restore from the Trash'), () => restoreFromTrash(channelId, objectId))) {
         // The item is back in a folder the user may be looking at.
         invalidateFolderIndex();
         if (state.activeChannel?.id === channelId) {
@@ -119,13 +119,13 @@ export async function confirmTrashAction(): Promise<void> {
     trashConfirmModal.close();
     if (!target) return;
     if (target.kind === 'empty') {
-        if (await mutate(EMPTY_TRASH_KEY, desktopText('Could not empty the Trash'), emptyTrash)) {
+        if (await mutate(EMPTY_TRASH_KEY, noticeMessage('Could not empty the Trash'), emptyTrash)) {
             trashEntries.set([]);
             publishTrashRows();
         }
         return;
     }
-    if (await mutate(target.objectId, desktopText('Could not delete permanently'), () => deleteFromTrashPermanently(target.objectId))) {
+    if (await mutate(target.objectId, noticeMessage('Could not delete permanently'), () => deleteFromTrashPermanently(target.objectId))) {
         dropEntry(target.objectId);
     }
 }
@@ -137,7 +137,7 @@ export async function confirmTrashAction(): Promise<void> {
  */
 async function mutate(
     key: string,
-    failureTitle: string,
+    failureTitle: NoticeMessage,
     run: () => Promise<OperationResult>,
 ): Promise<boolean> {
     if (get(trashBusyKey)) return false;
@@ -166,7 +166,7 @@ async function mutate(
  * different request failed. As a dialog this was an inline alert; as a full view
  * the equivalent is a toast.
  */
-function reportMutationRefusal(title: string, message: string): void {
+function reportMutationRefusal(title: NoticeMessage, message: string): void {
     trashError.set(message);
     if (state.virtualView !== 'trash') return;
     notify({ level: 'error', title, body: message });

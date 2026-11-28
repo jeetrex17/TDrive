@@ -1,6 +1,7 @@
 // "New shared drive" modal.
 
 import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { createSharedDrive } from '../channels';
 import { openShareDriveModal } from './share-drive';
 import { notify, dismissNotification } from '../notifications';
@@ -32,7 +33,7 @@ export async function submitNewDrive(title: string, requireApproval: boolean): P
         dismissNotification(progressId);
         notify({
             level: 'error',
-            title: desktopText('Could not create drive'),
+            title: noticeMessage('Could not create drive'),
             body: humanizeBackendError(err),
         });
     } finally {

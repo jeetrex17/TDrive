@@ -5,6 +5,7 @@
 // The modal trigger lives in the top-right profile menu, not here.
 
 import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { logout } from '../../api';
 import { resetRenditions } from '../renditions/runtime';
 import { resetDashboardIdentity, suspendUploadHistoryForLogout } from '../auth';
@@ -44,7 +45,7 @@ export async function confirmLogout(mode: LogoutMode): Promise<void> {
         dismissNotification(progressId);
         notify({
             level: 'error',
-            title: desktopText('Could not log out'),
+            title: noticeMessage('Could not log out'),
             body: humanizeBackendError(err),
         });
     } finally {

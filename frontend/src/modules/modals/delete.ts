@@ -18,6 +18,7 @@ import { appActions } from '../app-actions';
 import { callWithPasswordRetry } from './encryption-password';
 import { markRowsBusy } from '../../ui/file-list/busy-rows';
 import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage, type NoticeMessage } from '../../ui/notifications/notice-copy';
 import type {
     FileCommandItem,
     FileCommandTarget,
@@ -28,19 +29,19 @@ import type {
  * toasts into a stack that holds two on a phone, so eleven of them evicted each
  * other on the way past and the user read whichever happened to be last.
  */
-function failureBatchTitle(items: FileCommandItem[]): string {
+function failureBatchTitle(items: FileCommandItem[]): NoticeMessage {
     if (items.length === 1) return failureTitle(items[0]);
     const folders = items.filter(isFolder).length;
     const files = items.length - folders;
-    if (folders === 0) return desktopText('Could not delete {count} files', { count: files });
-    if (files === 0) return desktopText('Could not delete {count} folders', { count: folders });
-    return desktopText('Could not delete {count} items', { count: items.length });
+    if (folders === 0) return noticeMessage('Could not delete {count} files', { count: files });
+    if (files === 0) return noticeMessage('Could not delete {count} folders', { count: folders });
+    return noticeMessage('Could not delete {count} items', { count: items.length });
 }
 
-function failureTitle(item: FileCommandItem): string {
+function failureTitle(item: FileCommandItem): NoticeMessage {
     const name = item.name.trim();
-    if (!name) return item.type === 'folder' ? desktopText('Could not delete folder') : desktopText('Could not delete file');
-    return item.type === 'folder' ? desktopText('Could not delete folder "{name}"', { name }) : desktopText('Could not delete "{name}"', { name });
+    if (!name) return noticeMessage(item.type === 'folder' ? 'Could not delete folder' : 'Could not delete file');
+    return noticeMessage(item.type === 'folder' ? 'Could not delete folder "{name}"' : 'Could not delete "{name}"', { name });
 }
 
 function isFolder(item: FileCommandItem): item is FolderCommandItem {
@@ -124,7 +125,7 @@ async function undoDelete(objectIds: string[], channelId: number): Promise<void>
         notify({ level: 'info', title: desktopText('Switch back to that drive to restore from the Trash') });
     }
     if (reasons.length > 0) {
-        notify({ level: 'error', title: desktopText('Could not restore from the Trash'), body: reasons[0] });
+        notify({ level: 'error', title: noticeMessage('Could not restore from the Trash'), body: reasons[0] });
     }
 }
 
@@ -212,7 +213,7 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
                     title: failureBatchTitle(failures.map((entry) => entry.item)),
                     body: failures.length === 1
                         ? first.error
-                        : desktopText('{detail} Open Transfers for the rest.', { detail: first.error }),
+                        : noticeMessage('{detail} Open Transfers for the rest.', { detail: first.error }),
                 });
             }
             if (succeeded.length > 0) {
@@ -244,7 +245,7 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
         console.error('Delete failed:', error);
         notify({
             level: 'error',
-            title: desktopText('Delete failed'),
+            title: noticeMessage('Delete failed'),
             body: humanizeBackendError(error),
         });
     } finally {

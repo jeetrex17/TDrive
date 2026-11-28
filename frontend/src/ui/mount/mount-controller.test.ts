@@ -343,7 +343,7 @@ describe('mount controller', () => {
         });
         expect(notices[notices.length - 1]).toMatchObject({
             level: 'error',
-            title: 'Could not eject Tdrive',
+            title: { source: 'Could not eject Tdrive' },
             body: 'diskutil could not eject the volume',
         });
         expect(JSON.stringify(notices)).not.toMatch(/disconnect/i);

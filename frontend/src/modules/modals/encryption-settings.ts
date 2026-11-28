@@ -11,6 +11,7 @@ import { notify } from '../notifications';
 import { humanizeBackendError } from '../errors';
 import { encryptionSettingsModal } from '../../ui/modals/encryption-settings-modal-store';
 import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage } from '../../ui/notifications/notice-copy';
 let generation = 0;
 
 function isCurrent(request: number): boolean {
@@ -76,7 +77,7 @@ async function changeBiometricEnrollment(call: () => Promise<OperationResult>, e
             const body = humanizeBackendError(result.error);
             // Cleanup is actionable even when authentication was canceled and
             // its dialog closed. Never hide a surviving device enrollment.
-            notify({ level: 'error', title: desktopText('Review biometric enrollment'), body });
+            notify({ level: 'error', title: noticeMessage('Review biometric enrollment'), body });
             if (isCurrent(request)) {
                 encryptionSettingsModal.setError(body);
                 await refreshBiometricStatus(request);

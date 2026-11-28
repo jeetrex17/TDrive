@@ -16,6 +16,7 @@ import { writable } from 'svelte/store';
 import { appActions } from './app-actions';
 import { dismissNotification, notify } from './notifications';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { noticeMessage } from '../ui/notifications/notice-copy';
 
 const OFFLINE_TOAST_ID = 'connectivity-offline';
 
@@ -37,8 +38,8 @@ export function reportOffline(): void {
     notify({
         id: OFFLINE_TOAST_ID,
         level: 'warning',
-        title: desktopText('You\'re offline'),
-        body: desktopText('Saved files are available. Reconnect to sync.'),
+        title: noticeMessage('You\'re offline'),
+        body: noticeMessage('Saved files are available. Reconnect to sync.'),
     });
 }
 
