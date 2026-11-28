@@ -25,6 +25,8 @@
 
 import { get } from 'svelte/store';
 import { isIOSPlatform } from '../api';
+import { recoverLegacyNotice } from '../ui/notifications/legacy-notice-copy';
+import { readNoticeCopy } from '../ui/notifications/notice-copy';
 import {
     HISTORY_CAP,
     historyEvents,
@@ -231,6 +233,7 @@ function storedEvent(event: HistoryEvent): Record<string, unknown> {
         level: event.level,
         title: event.title,
         body: event.body,
+        ...(event.copy && { copy: event.copy }),
         ts: event.ts,
         ...(event.repeats && event.repeats > 1 ? { repeats: event.repeats } : {}),
     };
@@ -278,13 +281,17 @@ function restoredNotice(stored: Record<string, unknown>): NoticeEvent | null {
     const id = text(stored.id);
     if (!id) return null;
     const repeats = count(stored.repeats);
+    const title = text(stored.title);
+    const body = text(stored.body);
+    const copy = readNoticeCopy(stored.copy, MAX_TEXT_LENGTH) ?? recoverLegacyNotice(title, body);
     return {
         kind: 'event',
         id,
         level: text(stored.level) || 'info',
-        title: text(stored.title),
-        body: text(stored.body),
+        title,
+        body,
         ts: count(stored.ts),
+        ...(copy && { copy }),
         ...(repeats > 1 ? { repeats } : {}),
     };
 }

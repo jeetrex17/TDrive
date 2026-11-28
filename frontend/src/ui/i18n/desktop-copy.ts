@@ -27,17 +27,19 @@ export const englishCopy: DesktopTranslator = interpolate;
 
 export const desktopLocale = derived([locale, appView], ([$locale]): Locale => isMobilePlatform() ? 'en' : $locale);
 
-export const desktopCopy = derived(desktopLocale, ($locale): DesktopTranslator => {
-    const copy = desktopCatalogs[$locale];
+export function desktopCopyFor(targetLocale: Locale): DesktopTranslator {
+    const copy = desktopCatalogs[targetLocale];
     return (source, values) => {
-        if ($locale === 'en') return interpolate(source, values);
+        if (targetLocale === 'en') return interpolate(source, values);
         if (copy && Object.prototype.hasOwnProperty.call(copy, source)) return interpolate(copy[source], values);
         const workspaceKey = workspaceKeys.get(source);
-        if (workspaceKey) return interpolate(workspaceText(workspaceKey, $locale), values);
+        if (workspaceKey) return interpolate(workspaceText(workspaceKey, targetLocale), values);
         const settingsKey = settingsKeys.get(source);
-        return interpolate(settingsKey ? translate(settingsKey, $locale) : source, values);
+        return interpolate(settingsKey ? translate(settingsKey, targetLocale) : source, values);
     };
-});
+}
+
+export const desktopCopy = derived(desktopLocale, desktopCopyFor);
 
 export function desktopText(source: string, values?: DesktopValues): string {
     return get(desktopCopy)(source, values);

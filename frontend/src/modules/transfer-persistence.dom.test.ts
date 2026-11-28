@@ -178,6 +178,59 @@ describe('restoring the transfer log', () => {
         expect(restored).toMatchObject({ kind: 'event', title: 'Folder created', body: 'Photos', repeats: 3 });
         expect(restore([notice()])[0]).not.toHaveProperty('repeats');
     });
+
+    it('keeps notification templates and literal arguments across a restart', async () => {
+        const { noticeMessage, localizeNotice } = await import('../ui/notifications/notice-copy');
+        const { desktopCopy } = await import('../ui/i18n/desktop-copy');
+        const { setLocalePreference } = await import('../ui/i18n/locale-store');
+        const diagnostic = 'RPC_FAILED (Summer {photos}.bin)';
+        const title = noticeMessage('Could not remove {name}', { name: 'Summer {photos}.bin' });
+        stop = persistence.activateTransferPersistence();
+        setLocalePreference('en');
+        bell.pushHistoryEvent({ level: 'error', title, body: diagnostic });
+        setLocalePreference('hi');
+        bell.pushHistoryEvent({ level: 'error', title, body: diagnostic });
+        vi.advanceTimersByTime(2_000);
+
+        const restored = persistence.restoredHistory(onDisk());
+        expect(restored).toHaveLength(1);
+        expect(restored[0]).toMatchObject({ kind: 'event', repeats: 2, copy: { title }, body: diagnostic });
+        const localized = localizeNotice(restored[0] as NoticeEvent, get(desktopCopy));
+        expect(localized.title).toContain('Summer {photos}.bin');
+        expect(localized.title).toMatch(/[\u0900-\u097f]/);
+        expect(localized.body).toBe(diagnostic);
+    });
+
+    it('leaves explicitly literal records alone even when their text matches a message', async () => {
+        const { localizeNotice, noticeMessage } = await import('../ui/notifications/notice-copy');
+        const { desktopCopy } = await import('../ui/i18n/desktop-copy');
+        const { setLocalePreference } = await import('../ui/i18n/locale-store');
+        setLocalePreference('en');
+        bell.pushHistoryEvent({ title: 'Could not cancel download' });
+        bell.pushHistoryEvent({ title: noticeMessage('Could not cancel download') });
+        const loaded = restore(get(store.historyEvents));
+        expect(loaded).toHaveLength(2);
+        setLocalePreference('hi');
+        const rendered = loaded.map((entry) => localizeNotice(entry as NoticeEvent, get(desktopCopy)).title);
+        expect(rendered[0]).toMatch(/[\u0900-\u097f]/);
+        expect(rendered[1]).toBe('Could not cancel download');
+    });
+
+    it('restores a composite message with raw text and rejects unusable saved template values', async () => {
+        const { localizeNotice, noticeList, noticeMessage } = await import('../ui/notifications/notice-copy');
+        const { desktopCopy } = await import('../ui/i18n/desktop-copy');
+        const { setLocalePreference } = await import('../ui/i18n/locale-store');
+        setLocalePreference('hi');
+        const diagnostic = 'RPC error · retry skipped';
+        const [restored] = restore([notice({ copy: {
+            title: noticeMessage('Could not remove {name}'),
+            body: noticeList([noticeMessage('{count} failed', { count: 3 }), diagnostic], '  ·  '),
+        } })]);
+        expect(localizeNotice(restored as NoticeEvent, get(desktopCopy))).toMatchObject({
+            title: 'Folder created',
+            body: `3 विफल  ·  ${diagnostic}`,
+        });
+    });
 });
 
 describe('reading a stored log that cannot be trusted', () => {

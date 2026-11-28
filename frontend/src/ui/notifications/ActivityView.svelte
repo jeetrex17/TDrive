@@ -1,5 +1,6 @@
 <script lang="ts">
     import { desktopCopy, desktopLocale, type DesktopTranslator } from '../i18n/desktop-copy';
+    import { localizeNotice } from './notice-copy';
     import { onDestroy, tick } from 'svelte';
     import { readable } from 'svelte/store';
     import { MediaQuery } from 'svelte/reactivity';
@@ -65,7 +66,13 @@
         filter === 'All' || entry.status === filter ||
         (filter === 'Needs attention' && entry.kind === 'sourceCopy' && entry.copy.status === 'pending')
     ) && matchesActivity(entry, query)));
-    const notices = $derived($historyEvents.filter((entry): entry is NoticeEvent => entry.kind === 'event' && `${entry.title} ${entry.body}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
+    const localizedNotices = $derived($historyEvents
+        .filter((entry): entry is NoticeEvent => entry.kind === 'event')
+        .map((entry) => localizeNotice(entry, $desktopCopy)));
+    const notices = $derived.by(() => {
+        const term = query.trim().toLocaleLowerCase($desktopLocale);
+        return term ? localizedNotices.filter((entry) => `${entry.title} ${entry.body}`.toLocaleLowerCase($desktopLocale).includes(term)) : localizedNotices;
+    });
     // The bell's rows open a batch by its aggregate transfer id.
     const selectedTransfer = $derived(transfers.find((entry) => entry.id === selectedId || (entry.kind === 'batch' && entry.batch.transferId === selectedId)) ?? transfers[0]);
     const selectedNotice = $derived(notices.find((entry) => entry.id === selectedId) ?? notices[0]);

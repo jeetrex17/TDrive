@@ -28,6 +28,7 @@
     import CircleXIcon from '@lucide/svelte/icons/circle-x';
     import InfoIcon from '@lucide/svelte/icons/info';
     import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+    import { localizeNotice } from './notice-copy';
     import type { NoticeEvent } from './notif-store';
 
     interface Props {
@@ -40,7 +41,8 @@
     let copied = $state(false);
     let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const clipable = $derived(event.level === 'error' && Boolean(event.body));
+    const notice = $derived(localizeNotice(event, $desktopCopy));
+    const clipable = $derived(event.level === 'error' && Boolean(notice.body));
 
     function formatRelative(ts: number, now: number): string {
         if (!ts) return '';
@@ -59,7 +61,7 @@
     async function copyBody(): Promise<void> {
         if (!clipable) return;
         try {
-            await navigator.clipboard.writeText(`${event.title}\n${event.body}`);
+            await navigator.clipboard.writeText(`${notice.title}\n${notice.body}`);
         } catch {
             return;
         }
@@ -93,14 +95,14 @@
     </span>
     <div class="notif-row-body">
         <div class="notif-row-title">
-            {#if onOpen}<button class="preview-title" type="button" onclick={onOpen}>{event.title}</button>{:else}{event.title}{/if}
+            {#if onOpen}<button class="preview-title" type="button" onclick={onOpen}>{notice.title}</button>{:else}{notice.title}{/if}
             {#if (event.repeats ?? 1) > 1}
                 <!-- Said once, with a count, rather than said again. -->
                 <span class="notif-row-repeats">&times;{event.repeats}</span>
             {/if}
         </div>
-        {#if event.body}
-            <div class="notif-row-sub">{event.body}</div>
+        {#if notice.body}
+            <div class="notif-row-sub">{notice.body}</div>
         {/if}
     </div>
     <div class="notif-row-meta">{formatRelative(event.ts, $clock)}</div>

@@ -24,6 +24,7 @@ import { get } from 'svelte/store';
 import { isMobilePlatform } from '../api';
 import { toAppError, type AppErrorSource } from './errors';
 import { pushHistoryEvent } from './notif-bell';
+import { noticeMessage, renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
 import { toasts, type ToastAction, type ToastItem, type ToastLevel } from '../ui/notifications/toast-store';
 
 const MAX_VISIBLE = 3;
@@ -94,8 +95,8 @@ export function resumeAllNotifications(): void {
 export interface NotifyOptions {
     id?: string;
     level?: ToastLevel;
-    title?: string;
-    body?: string;
+    title?: NoticeText;
+    body?: NoticeText;
     durationMs?: number;
     spinner?: boolean;
     action?: ToastAction;
@@ -126,8 +127,8 @@ export function notify(opts: NotifyOptions = {}): string {
         id,
         revision: ++nextToastRevision,
         level,
-        title: String(opts.title || ''),
-        body: opts.body ? String(opts.body) : '',
+        title: renderNoticeText(opts.title),
+        body: renderNoticeText(opts.body),
         durationMs: duration,
         expiresAt: now + duration,
         paused,
@@ -143,8 +144,8 @@ export function notify(opts: NotifyOptions = {}): string {
     if (!entry.spinner && entry.title && keep) {
         pushHistoryEvent({
             level: entry.level,
-            title: entry.title,
-            body: entry.body,
+            title: opts.title,
+            body: opts.body,
             ts: now,
         });
     }
@@ -176,7 +177,7 @@ export function notify(opts: NotifyOptions = {}): string {
 }
 export interface AppErrorNotificationOptions {
     id?: string;
-    title?: string;
+    title?: NoticeText;
     source?: AppErrorSource;
 }
 
@@ -192,7 +193,7 @@ export function notifyAppError(error: unknown, options: AppErrorNotificationOpti
         return notify({
             id: options.id,
             level: 'error',
-            title: options.title ?? appError.title,
+            title: options.title ?? noticeMessage(appError.title),
             body: appError.message,
         });
     } catch {

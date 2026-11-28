@@ -1,4 +1,5 @@
 import { derived, writable } from 'svelte/store';
+import type { NoticeCopy } from './notice-copy';
 
 export type TransferDirection = 'up' | 'down';
 /**
@@ -84,6 +85,7 @@ export interface NoticeEvent {
     level: string;
     title: string;
     body: string;
+    copy?: NoticeCopy;
     ts: number;
     /**
      * How many times this same notice has arrived in a row. One means once, and
