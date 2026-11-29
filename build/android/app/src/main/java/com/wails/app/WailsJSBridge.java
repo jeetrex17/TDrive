@@ -26,6 +26,7 @@ import org.json.JSONObject;
 public class WailsJSBridge {
     private static final String TAG = "WailsJSBridge";
     private static final boolean DEBUG = BuildConfig.DEBUG;
+    private static final int MAX_RUNTIME_REQUEST_CHARS = 256 * 1024;
     // Keep native work bounded even if a WebView page floods the bridge.
     private static final ExecutorService executor = newBridgeExecutor();
 
@@ -38,7 +39,7 @@ public class WailsJSBridge {
         };
         return new ThreadPoolExecutor(
                 2, 8, 30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(128),
+                new ArrayBlockingQueue<>(32),
                 factory,
                 new ThreadPoolExecutor.AbortPolicy());
     }
@@ -109,7 +110,7 @@ public class WailsJSBridge {
     public void invokeAsync(final String callbackId, final String payload) {
         if (DEBUG) Log.d(TAG, "InvokeAsync called");
         if (callbackId == null || callbackId.length() > 128) return;
-        if (payload == null || payload.length() > (1 << 20)) {
+        if (payload == null || payload.length() > MAX_RUNTIME_REQUEST_CHARS) {
             sendCallback(callbackId, null, "runtime request is invalid or too large");
             return;
         }
