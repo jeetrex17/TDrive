@@ -1,4 +1,5 @@
 import type { OperationErrorCode } from '../types';
+import { desktopText } from '../ui/i18n/desktop-copy';
 
 const MAX_USER_MESSAGE_LENGTH = 240;
 const MAX_DIAGNOSTIC_MESSAGE_LENGTH = 480;
@@ -491,6 +492,12 @@ export function toAppError(error: unknown, options: AppErrorOptions = {}): AppEr
                 title: presentation.title,
             };
     }
+
+    presentation = {
+        ...presentation,
+        title: desktopText(presentation.title),
+        message: presentation.message ? desktopText(presentation.message) : '',
+    };
 
     return Object.freeze({
         ...presentation,
