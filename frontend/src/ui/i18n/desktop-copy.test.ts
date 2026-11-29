@@ -68,20 +68,51 @@ describe('desktop copy', () => {
     });
 
     it('keeps connector words between adjacent placeholders in reviewed catalogs', () => {
-        const checkedLocales = ['ru', 'uk', 'ko', 'tr', 'bn', 'hi'] as const;
-        const checkedSources = [
-            'Page {page} of {total}',
-            'Playlist ({position} of {count})',
-            'Playlist, {position} of {count}',
-            'Uploaded {count} of {total}.',
-            '{done} of {total}',
-            '{first}–{last} of {count}',
-            '{start}–{end} of {total}',
-        ];
+        const checkedSourcesByLocale = {
+            ru: [
+                'Page {page} of {total}', 'Playlist ({position} of {count})', 'Playlist, {position} of {count}',
+                'Uploaded {count} of {total}.', "{count} of {files} didn't upload", '{count} of {files} failed',
+                '{done} of {files}', '{done} of {total}', '{done} of {total} files', '{first}–{last} of {count}',
+                '{name}, {position} of {count}, {format}, {size}',
+                '{name}, {position} of {count}, {format}, {size}, currently playing', '{start}–{end} of {total}',
+            ],
+            uk: [
+                'Page {page} of {total}', 'Playlist ({position} of {count})', 'Playlist, {position} of {count}',
+                'Showing {count} of {total} failed files.', 'Uploaded {count} of {total}.', '{done} of {files}',
+                '{done} of {total}', '{first}–{last} of {count}', '{name}, {position} of {count}, {format}, {size}',
+                '{name}, {position} of {count}, {format}, {size}, currently playing', '{start}–{end} of {total}',
+            ],
+            ko: [
+                'Playlist, {position} of {count}',
+                "{count} files over {limit} will be skipped (Telegram's per-file limit).",
+                '{count} of {files} failed', '{count} of {length} moves failed',
+                "{count} of {total} files didn't upload to {drive}. Files that uploaded won't be sent again.",
+                '{done} of {files}', '{done} of {total}', '{done} of {total} files', '{first}–{last} of {count}',
+                '{name}, {position} of {count}, {format}, {size}', '{start}–{end} of {total}',
+            ],
+            tr: [
+                'Page {page} of {total}', 'Playlist ({position} of {count})', 'Playlist, {position} of {count}',
+                'Showing {count} of {total} failed files.', 'Uploaded {count} of {total}.',
+                "{count} files over {limit} will be skipped (Telegram's per-file limit).",
+                '{done} of {files}', '{done} of {total}', '{first}–{last} of {count}',
+                '{name}, {position} of {count}, {format}, {size}', '{start}–{end} of {total}',
+            ],
+            bn: [
+                'Page {page} of {total}', "{count} files over {limit} will be skipped (Telegram's per-file limit).",
+                '{count} of {length} moves failed',
+                "{count} of {total} files didn't upload to {drive}. Files that uploaded won't be sent again.",
+                '{done} of {total} files', '{name}, {position} of {count}, {format}, {size}',
+            ],
+            hi: [
+                "{count} of {files} didn't upload", '{count} of {files} failed',
+                '{count} of {length} moves failed', '{done} of {total} files',
+            ],
+        } as const;
         const hasWord = (value: string) => /[\p{L}\p{N}]/u.test(value);
-        for (const language of checkedLocales) {
+        for (const [language, sources] of Object.entries(checkedSourcesByLocale) as
+            [keyof typeof checkedSourcesByLocale, readonly string[]][]) {
             const messages = catalogs[language];
-            for (const source of checkedSources) {
+            for (const source of sources) {
                 const first = /\{[a-zA-Z][a-zA-Z0-9_]*\}/.exec(source);
                 if (!first) continue;
                 const secondStart = source.indexOf('{', first.index + first[0].length);
