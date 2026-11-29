@@ -74,7 +74,7 @@ public class WailsJSBridge {
      */
     @JavascriptInterface
     public String invoke(String message) {
-        if (DEBUG) Log.d(TAG, "Invoke called: " + message);
+        if (DEBUG) Log.d(TAG, "Invoke called");
         return bridge.handleMessage(message);
     }
 
@@ -88,7 +88,7 @@ public class WailsJSBridge {
      */
     @JavascriptInterface
     public void invokeAsync(final String callbackId, final String payload) {
-        if (DEBUG) Log.d(TAG, "InvokeAsync called: " + payload);
+        if (DEBUG) Log.d(TAG, "InvokeAsync called");
 
         // Handle off the JS thread so we don't block the WebView.
         executor.execute(() -> {
