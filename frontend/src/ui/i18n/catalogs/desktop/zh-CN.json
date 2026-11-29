@@ -489,7 +489,7 @@
   "Restart to update from the account menu.": "从帐户菜单重新启动以更新。",
   "Resume": "恢复",
   "Resume or discard the saved upload. The file list shows the first attempt.": "恢复或丢弃保存的上传。 文件列表显示第一次尝试。",
-  "Resume {name}": "简历{name}",
+  "Resume {name}": "继续 {name}",
   "Resuming upload": "恢复上传",
   "Retry download": "重试下载",
   "Retry failed files": "重试失败的文件",
