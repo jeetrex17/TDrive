@@ -4,6 +4,8 @@
 
     <!-- Internet permission for WebView -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Needed only for the user-approved sideload update flow. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Player gestures adjust only the media stream; this is a normal permission. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

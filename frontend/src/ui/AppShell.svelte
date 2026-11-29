@@ -7,7 +7,7 @@
     import Link2Icon from '@lucide/svelte/icons/link-2';
     import SearchIcon from '@lucide/svelte/icons/search';
     import Trash2Icon from '@lucide/svelte/icons/trash-2';
-    import { isMobilePlatform, listChannelSourceTopics, listChannelMedia, listMountableDrives } from '../api';
+    import { isAndroidPlatform, isMobilePlatform, listChannelSourceTopics, listChannelMedia, listMountableDrives } from '../api';
     import tdriveLogo from '../assets/images/tdrive-logo.png';
     import { formatBytes } from '../utils';
     import { storageUsageBytes } from '../modules/file-list';
@@ -70,8 +70,8 @@
 
     // OS mounts are desktop-only; the phone builds ship no WebDAV connector.
     const mountAvailable = !isMobilePlatform();
-    // Desktop-only chrome: phones update through their app stores.
-    const updaterAvailable = !isMobilePlatform();
+    // iOS is store-managed; Android uses the signed APK updater alongside desktop.
+    const updaterAvailable = !isMobilePlatform() || isAndroidPlatform();
 
     const columnKeys: Record<FileListColumnMode, WorkspaceKey> = { date: 'date', location: 'location', purge: 'timeLeft' };
     const secondColumnLabel = $derived(workspaceText(columnKeys[$fileListColumnMode], $locale));

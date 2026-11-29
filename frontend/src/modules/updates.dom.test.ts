@@ -174,6 +174,20 @@ describe('activation', () => {
         expect(bindings.AppVersion).toHaveBeenCalledOnce();
     });
 
+    it('starts the updater on Android', async () => {
+        const previous = window._wails;
+        window._wails = { ...previous, environment: { OS: 'android', Arch: 'arm64', Debug: false } };
+        try {
+            const { mod } = await loadModule();
+            const teardown = mod.activateUpdates();
+            teardown();
+            expect(bindings.GetUpdateState).toHaveBeenCalledOnce();
+            expect(bindings.AppVersion).toHaveBeenCalledOnce();
+        } finally {
+            window._wails = previous;
+        }
+    });
+
     it('leaves Store-managed updates to Microsoft Store', async () => {
         bindings.AppVersion.mockResolvedValueOnce({ version: '1.6.0', os: 'windows', arch: 'amd64', dev_build: false, store_managed: true });
         const { mod, store } = await loadModule();
@@ -195,11 +209,11 @@ describe('activation', () => {
         }
     });
 
-    it('never starts the updater or opens its panel on a phone', async () => {
+    it('keeps iOS store-managed while allowing Android GitHub updates', async () => {
         // Go injects window._wails.environment before the bundle loads and the
         // platform helpers read its OS; keep the runtime's own hooks intact.
         const previous = window._wails;
-        window._wails = { ...previous, environment: { OS: 'android', Arch: 'arm64', Debug: false } };
+        window._wails = { ...previous, environment: { OS: 'ios', Arch: 'arm64', Debug: false } };
         try {
             const { mod, store } = await loadModule();
 

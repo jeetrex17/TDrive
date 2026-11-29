@@ -56,6 +56,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Compile the Android-only updater implementation on every PR. This is
+      # a compile check, not a claim that a device installation was exercised.
+      - name: Compile Android updater tests
+        env:
+          GOOS: android
+          GOARCH: arm64
+          CGO_ENABLED: 0
+        run: go test -c -o "$RUNNER_TEMP/updater-android.test" ./backend/updater
+
       - name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:

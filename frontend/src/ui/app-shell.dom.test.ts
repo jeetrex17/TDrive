@@ -83,6 +83,20 @@ describe('AppShell behavior', () => {
 
             expect(host?.querySelector('#open-join-drive')).not.toBeNull();
             expect(host?.querySelector('#mount-drive-button')).toBeNull();
+            click('#profile-trigger');
+            expect(host?.querySelector('#profile-menu-updates')).toBeNull();
+        } finally {
+            window._wails = previous;
+        }
+    });
+
+    it('exposes the updater entry in the Android account menu', () => {
+        const previous = window._wails;
+        window._wails = { ...previous, environment: { OS: 'android', Arch: 'arm64', Debug: false } };
+        try {
+            setup();
+            click('#profile-trigger');
+            expect(host?.querySelector('#profile-menu-updates')).not.toBeNull();
         } finally {
             window._wails = previous;
         }

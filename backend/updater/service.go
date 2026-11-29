@@ -1,8 +1,8 @@
-// Package updater keeps a TDrive desktop build current from GitHub releases:
+// Package updater keeps a TDrive build current from authenticated GitHub releases:
 // it discovers the newest published release, downloads and verifies the
-// platform payload, swaps it into place and relaunches. It has no Wails
-// dependency so the CLI can reuse it later; the app layer only translates
-// state changes into runtime events.
+// platform payload, then delegates installation to the platform installer.
+// It has no Wails dependency so the CLI can reuse it later; the app layer only
+// translates state changes into runtime events.
 package updater
 
 import (
@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// DefaultRepo is the GitHub repository whose releases carry desktop builds.
+// DefaultRepo is the GitHub repository whose signed releases carry app builds.
 const DefaultRepo = "jeetrex17/TDrive"
 
 // Phase is where the updater is in the check → download → install lifecycle.
@@ -492,10 +492,18 @@ func (s *Service) CancelDownload() {
 	}
 }
 
-// Install swaps the verified payload into place. On success the phase becomes
-// installed and the caller is expected to Relaunch and quit.
+// Install passes the verified payload to the platform installer. On success
+// the phase becomes installed; desktop callers relaunch, while Android opens
+// the staged APK through its native package installer.
 func (s *Service) Install() error {
 	s.mu.Lock()
+	// The native Android package installer can be cancelled by the user after
+	// staging. Keep the verified staged APK available so the user can reopen
+	// the system installer without downloading or copying it again.
+	if s.state.Phase == PhaseInstalled && s.target.Kind == "apk" && s.target.Path != "" {
+		s.mu.Unlock()
+		return nil
+	}
 	if s.state.Phase != PhaseReady || s.payload == "" {
 		s.mu.Unlock()
 		return ErrNotReady
@@ -553,6 +561,17 @@ func (s *Service) Install() error {
 	_ = os.Remove(payload)
 	s.emitLocked()
 	return nil
+}
+
+// InstalledPath returns the platform installer target after a successful
+// Install. Android passes this private staged APK to its native installer UI.
+func (s *Service) InstalledPath() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Phase != PhaseInstalled {
+		return ""
+	}
+	return s.target.Path
 }
 
 // Relaunch starts the installed version. Valid only after a successful Install.

@@ -10,12 +10,12 @@ import (
 	"strings"
 )
 
-// Target is the on-disk artifact the updater replaces: the .app bundle on
+// Target is the platform-specific install artifact: the .app bundle on
 // macOS, the executable (plus its media folder) on Windows, the AppImage file
-// on Linux.
+// on Linux, or the staged APK path on Android.
 type Target struct {
 	Path string
-	Kind string // "bundle" | "exe" | "appimage"
+	Kind string // "bundle" | "exe" | "appimage" | "apk"
 }
 
 // NotInstallableError explains, in user-facing words, why the running copy
@@ -27,9 +27,9 @@ type NotInstallableError struct {
 
 func (e *NotInstallableError) Error() string { return e.Reason }
 
-// Installer performs the platform-specific swap. Implementations must leave
-// the target untouched when Install fails and keep the replaced copy at
-// target+previousSuffix until Cleanup runs after the next successful start.
+// Installer performs the platform-specific installation. Desktop implementations
+// keep a rollback copy until Cleanup runs after the next successful start; Android
+// stages the APK for PackageInstaller and relies on Android to replace the app.
 type Installer interface {
 	// Target resolves the running app's install location without touching
 	// the filesystem beyond reading paths.

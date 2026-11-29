@@ -4,6 +4,7 @@
 // owns only the policy and the glue to the notification + panel surfaces.
 
 import { get } from 'svelte/store';
+import { callBridge } from './android-bridge';
 import {
     cancelUpdateDownload as requestCancelUpdateDownload,
     checkForUpdate as requestUpdateCheck,
@@ -12,6 +13,7 @@ import {
     getMountStatus,
     getUpdateState,
     installUpdateAndRestart,
+    isAndroidPlatform,
     isMobilePlatform,
     onRuntimeEvent,
     onUpdateState,
@@ -41,6 +43,7 @@ let firstCheckTimer: ReturnType<typeof setTimeout> | null = null;
 let intervalTimer: ReturnType<typeof setInterval> | null = null;
 let stopUpdateState: (() => void) | null = null;
 let stopOpenUpdates: (() => void) | null = null;
+let stopAndroidInstall: (() => void) | null = null;
 let versionReady: Promise<void> | null = null;
 
 // Versions we've already acted on, so a phase that re-emits (or a failed
@@ -49,11 +52,23 @@ const announced = new Set<string>();
 const autoDownloaded = new Set<string>();
 
 export function activateUpdates(): () => void {
-    // Phones update through their app stores: no checks, panel, or toasts.
-    if (started || isMobilePlatform()) return teardownUpdates;
+    // iOS is store-managed. Android uses the signed GitHub APK release and
+    // the native package installer; desktop retains the existing updater.
+    if (started || (isMobilePlatform() && !isAndroidPlatform())) return teardownUpdates;
     started = true;
 
     stopUpdateState = onUpdateState(applyState);
+    if (isAndroidPlatform()) {
+        stopAndroidInstall = onRuntimeEvent('updates:android-install', (path) => {
+            const apkPath = typeof path === 'string' ? path : '';
+            if (!apkPath) {
+                notify({ level: 'error', title: noticeMessage('Could not install the update'), body: noticeMessage('The downloaded APK path is unavailable. Download the update again.') });
+                return;
+            }
+            void callBridge('installApk', [apkPath], 'Android package installer is unavailable')
+                .catch((err) => notify({ level: 'error', title: noticeMessage('Could not open Android installer'), body: humanizeBackendError(err) }));
+        });
+    }
     // Native "Check for Updates…" (macOS menu) and any other explicit entry
     // point routes through the same panel action.
     stopOpenUpdates = onRuntimeEvent('updates:open', () => {
@@ -77,8 +92,10 @@ export function teardownUpdates(): void {
     if (intervalTimer) clearInterval(intervalTimer);
     stopUpdateState?.();
     stopOpenUpdates?.();
+    stopAndroidInstall?.();
     stopUpdateState = null;
     stopOpenUpdates = null;
+    stopAndroidInstall = null;
     firstCheckTimer = null;
     intervalTimer = null;
     versionReady = null;
@@ -147,7 +164,9 @@ function maybeAnnounce(next: UpdateState): void {
             level: 'info',
             title: noticeMessage('TDrive {version} is ready', { version: next.latest.version }),
             history: true,
-            body: noticeMessage('Restart to update from the account menu.'),
+            body: isAndroidPlatform()
+                ? noticeMessage('Open the update panel to install this APK with Android.')
+                : noticeMessage('Restart to update from the account menu.'),
         });
     } else {
         notify({
@@ -248,7 +267,7 @@ export async function getRestartRisks(): Promise<string[]> {
 // gestures: reveal the panel where possible and always run a check so the
 // action answers even from the login screen, where the panel isn't mounted.
 export async function openUpdatesUI(): Promise<void> {
-    if (isMobilePlatform()) return;
+    if (isMobilePlatform() && !isAndroidPlatform()) return;
     requestUpdatesPanel();
     await checkForUpdates({ explicit: true });
 }

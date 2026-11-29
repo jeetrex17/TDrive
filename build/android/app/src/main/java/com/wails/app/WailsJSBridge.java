@@ -402,6 +402,17 @@ public class WailsJSBridge {
         }
     }
 
+    /** Open the system package installer for a checksum-verified update APK. */
+    @JavascriptInterface
+    public void installApk(final String callbackId, final String path) {
+        MainActivity activity = activity();
+        if (activity == null) {
+            sendCallback(callbackId, null, "Android installer unavailable");
+            return;
+        }
+        activity.runOnUiThread(() -> activity.launchApkInstaller(path, callbackId));
+    }
+
     /**
      * Get the platform name
      * Called from JavaScript: wails.platform()

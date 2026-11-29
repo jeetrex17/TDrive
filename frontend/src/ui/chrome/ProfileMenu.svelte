@@ -19,7 +19,7 @@
         // Called when the menu opens, so the module can lazily fetch Me().
         onOpen: () => void;
         onLogout: () => void;
-        // False on phones, which update through their app stores.
+        // False when updates are managed by the platform's app store.
         updaterAvailable?: boolean;
     }
 

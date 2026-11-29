@@ -45,6 +45,7 @@
             .replace('macOS amd64', 'macOS · Intel'),
     );
     const latest = $derived($updateState.latest);
+    const android = $derived($appVersionInfo?.os === 'android');
     const phase = $derived($updateState.phase);
     const percent = $derived(progressPercent($updateState.downloadedBytes, $updateState.totalBytes));
     const skipped = $derived(
@@ -64,6 +65,10 @@
 
     async function beginRestart(): Promise<void> {
         if (preparingRestart) return;
+        if (android) {
+            void installUpdate();
+            return;
+        }
         preparingRestart = true;
         try {
             risks = await getRestartRisks();
@@ -130,7 +135,16 @@
             </div>
         {:else if phase === 'installed'}
             <div class="updates-status" role="status" aria-live="polite">
-                <LoaderIcon class="spin" size={15} aria-hidden="true" /> Update installed. Restarting…
+                {#if android}
+                    Update APK is ready. Complete installation in Android's system installer.
+                    <div class="updates-actions">
+                        <button class="updates-btn primary" type="button" onclick={() => void installUpdate()}>
+                            Install update
+                        </button>
+                    </div>
+                {:else}
+                    <LoaderIcon class="spin" size={15} aria-hidden="true" /> Update installed. Restarting…
+                {/if}
             </div>
         {:else if phase === 'downloading'}
             <div class="updates-status-row">
@@ -147,7 +161,7 @@
         {:else if phase === 'ready'}
             <div class="updates-message" role="status" aria-live="polite">
                 <div class="updates-message-title">Ready to install</div>
-                <div class="updates-message-detail">TDrive {latest?.version ?? ''} will finish updating after a restart.</div>
+                <div class="updates-message-detail">{android ? 'Install the downloaded APK using Android’s system installer.' : `TDrive ${latest?.version ?? ''} will finish updating after a restart.`}</div>
             </div>
             <div class="updates-actions">
                 {#if confirming}
@@ -164,7 +178,11 @@
                     </div>
                 {:else}
                     <button class="updates-btn primary" type="button" onclick={beginRestart} disabled={preparingRestart}>
-                        <RotateCwIcon size={15} strokeWidth={2} aria-hidden="true" /> Restart to update
+                        {#if android}
+                            <DownloadIcon size={15} strokeWidth={2} aria-hidden="true" /> Install update
+                        {:else}
+                            <RotateCwIcon size={15} strokeWidth={2} aria-hidden="true" /> Restart to update
+                        {/if}
                     </button>
                 {/if}
             </div>
@@ -177,7 +195,7 @@
             {#if $updateState.installable && !skipped}
                 <div class="updates-message" role="status" aria-live="polite">
                     <div class="updates-message-title">TDrive {latest?.version ?? ''} is available.</div>
-                    <div class="updates-message-detail">Download it now and restart when you're ready.</div>
+                    <div class="updates-message-detail">{android ? 'Download the signed APK and install it with Android’s system installer.' : 'Download it now and restart when you\'re ready.'}</div>
                 </div>
                 <div class="updates-actions">
                     <button class="updates-btn primary" type="button" onclick={() => void downloadUpdate()}>

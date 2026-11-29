@@ -10,14 +10,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// UpdateService owns the desktop release lifecycle: reporting what this build
-// is, asking GitHub whether there is a newer one, downloading it, swapping it
-// into place and restarting into it.
+// UpdateService owns the signed release lifecycle: reporting this build,
+// checking GitHub, downloading a verified platform payload, and handing it
+// to the platform's installer.
 //
 // These methods sit on one type because they all read or drive a single phase
-// machine, and because every one of them is meaningless without it: a "dev"
-// build and every mobile build leave that machine nil, and each method here
-// then degrades to PhaseDisabled instead of pretending an update is possible.
+// machine. Development builds, Store-managed installs, and platforms without
+// an app installer leave that machine nil and report PhaseDisabled.
 // Grouping them also keeps the one destructive step -- replacing the bundle the
 // process is running from -- next to the checks that decide whether there is
 // anything worth replacing it with.
@@ -62,7 +61,7 @@ type nativeMediaCloser interface {
 	closeAllNativeMedia()
 }
 
-// updateRepo is where desktop releases are published.
+// updateRepo is the trusted source of signed TDrive application releases.
 const updateRepo = updater.DefaultRepo
 
 const microsoftStoreURL = "ms-windows-store://pdp/?productid=9PK3XTTDC0C0"
@@ -86,9 +85,9 @@ type AppVersionInfo struct {
 // changes can be forwarded as runtime events. It never touches the network
 // on its own; the frontend owns the schedule.
 func (s *UpdateService) initUpdater() {
-	// Mobile stores own the update path, so leave the updater nil: every entry
-	// point then reports PhaseDisabled, exactly like a "dev" desktop build.
-	if s.storeManaged || application.System.IsMobile() {
+	// iOS updates remain store-managed. Android has a native APK installer and
+	// uses the same signed release checks as desktop.
+	if s.storeManaged || (application.System.IsMobile() && goruntime.GOOS != "android") {
 		return
 	}
 	s.service = updater.New(updater.Options{
@@ -179,11 +178,9 @@ func (s *UpdateService) CancelUpdateDownload() {
 	}
 }
 
-// InstallUpdateAndRestart swaps the verified payload into place, launches the
-// new version and quits. Native players are closed first so their sidecar
-// binaries are not in use while the bundle is replaced; the regular shutdown
-// path ejects any mounted drive and releases the backend lock, which the new
-// instance waits for before it starts.
+// InstallUpdateAndRestart hands the verified payload to the platform installer.
+// Desktop builds replace and relaunch the app; Android stages the APK and opens
+// the system package installer, which requires the user's confirmation.
 func (s *UpdateService) InstallUpdateAndRestart() error {
 	if s.service == nil {
 		return updater.ErrDisabled
@@ -191,6 +188,14 @@ func (s *UpdateService) InstallUpdateAndRestart() error {
 	s.players.closeAllNativeMedia()
 	if err := s.service.Install(); err != nil {
 		return err
+	}
+	if goruntime.GOOS == "android" {
+		apkPath := s.service.InstalledPath()
+		if apkPath == "" {
+			return fmt.Errorf("verified Android update was staged but its install path is unavailable")
+		}
+		s.host.emit("updates:android-install", apkPath)
+		return nil
 	}
 	if err := s.service.Relaunch(); err != nil {
 		// The swap already succeeded; reopening TDrive by hand still lands on

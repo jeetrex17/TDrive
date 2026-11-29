@@ -716,3 +716,16 @@ func TestUserMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestInstalledAPKCanBeOpenedAgainAfterInstallerCancellation(t *testing.T) {
+	s := &Service{
+		state:  State{Phase: PhaseInstalled},
+		target: Target{Path: filepath.Join(t.TempDir(), "TDrive-update.apk"), Kind: "apk"},
+	}
+	if err := s.Install(); err != nil {
+		t.Fatalf("retrying staged APK installation: %v", err)
+	}
+	if got := s.InstalledPath(); got != s.target.Path {
+		t.Fatalf("InstalledPath() = %q, want %q", got, s.target.Path)
+	}
+}

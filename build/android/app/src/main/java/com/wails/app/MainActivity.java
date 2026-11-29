@@ -138,6 +138,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int SAVE_PERMISSION_REQUEST = 7011;
     private static final int PHOTO_BACKUP_PERMISSION_REQUEST = 7012;
     private static final int NOTIFICATION_PERMISSION_REQUEST = 7013;
+    private static final int APK_INSTALL_PERMISSION_REQUEST = 7014;
     private static final int PHOTO_BACKUP_PAGE_LIMIT = 128;
     // Two resources may overlap preparation and upload, sharing one byte budget.
     private static final int PHOTO_BACKUP_STAGE_MAX_ITEMS = 2;
@@ -150,6 +151,8 @@ public class MainActivity extends AppCompatActivity {
     private File pendingCaptureFile;
     private boolean pendingCaptureIsVideo;
     private String pendingPhotoBackupPermissionCallbackId;
+    private String pendingApkInstallCallbackId;
+    private String pendingApkInstallPath;
     private String pendingPhotoBackupFolderCallbackId;
     // Whether a transfer has held the process open since the last time the user
     // was here, and whether this run of the app has already asked about it.
@@ -181,6 +184,7 @@ public class MainActivity extends AppCompatActivity {
         takeWholeWindow();
         setContentView(R.layout.activity_main);
         cleanupPhotoBackupStage();
+        configureGoStorageEnvironment();
 
         // Initialize the native Go library
         bridge = new WailsBridge(this);
@@ -195,6 +199,20 @@ public class MainActivity extends AppCompatActivity {
 
         // Load the application
         loadApplication();
+    }
+
+    /**
+     * Go's os.UserCacheDir reads XDG_CACHE_HOME. Set it before loading the
+     * native Go library so update downloads and staged APKs live in this app's
+     * private cache (and are reachable by the scoped FileProvider).
+     */
+    private void configureGoStorageEnvironment() {
+        try {
+            android.system.Os.setenv("HOME", getFilesDir().getParent(), true);
+            android.system.Os.setenv("XDG_CACHE_HOME", getCacheDir().getAbsolutePath(), true);
+        } catch (Exception error) {
+            Log.e(TAG, "Could not configure private Go cache paths", error);
+        }
     }
 
     /**
@@ -391,6 +409,60 @@ public class MainActivity extends AppCompatActivity {
         String url = WAILS_SCHEME + "://" + WAILS_HOST + "/";
         if (DEBUG) Log.d(TAG, "Loading URL: " + url);
         webView.loadUrl(url);
+    }
+
+    /**
+     * Open Android's package installer for a previously verified APK. Unknown
+     * sources permission is granted per app on Android 8+, and installation
+     * always remains an explicit system-confirmed action.
+     */
+    public void launchApkInstaller(String path, String callbackId) {
+        try {
+            if (path == null || path.trim().isEmpty()) throw new IOException("update APK path is empty");
+            File appData = getApplicationInfo().dataDir == null
+                    ? getFilesDir().getParentFile().getCanonicalFile()
+                    : new File(getApplicationInfo().dataDir).getCanonicalFile();
+            File source = new File(path).getCanonicalFile();
+            if (!source.isFile() || !source.getName().endsWith(".apk") || source.length() == 0) {
+                throw new IOException("verified update APK is missing");
+            }
+            if (!source.getPath().startsWith(appData.getPath() + File.separator)) {
+                throw new IOException("update APK is outside TDrive's private app storage");
+            }
+            File updateDir = new File(getCacheDir(), "TDrive/updates").getCanonicalFile();
+            if (!source.getPath().startsWith(updateDir.getPath() + File.separator)) {
+                throw new IOException("update APK is outside the updater's private cache");
+            }
+            File apk = source;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                pendingApkInstallPath = apk.getAbsolutePath();
+                pendingApkInstallCallbackId = callbackId;
+                Intent settings = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivityForResult(settings, APK_INSTALL_PERMISSION_REQUEST);
+                return;
+            }
+            openApkInstaller(apk, callbackId);
+        } catch (Exception error) {
+            Log.e(TAG, "Could not open Android update installer", error);
+            if (jsBridge != null) jsBridge.sendCallback(callbackId, null,
+                    error.getMessage() == null ? "could not open Android package installer" : error.getMessage());
+        }
+    }
+
+    private void openApkInstaller(File apk, String callbackId) {
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+            if (jsBridge != null) jsBridge.sendCallback(callbackId, "installer_opened", null);
+        } catch (Exception error) {
+            Log.e(TAG, "Android package installer launch failed", error);
+            if (jsBridge != null) jsBridge.sendCallback(callbackId, null,
+                    error.getMessage() == null ? "could not launch Android package installer" : error.getMessage());
+        }
     }
 
     /**
@@ -1304,6 +1376,19 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == APK_INSTALL_PERMISSION_REQUEST) {
+            String callbackId = pendingApkInstallCallbackId;
+            String path = pendingApkInstallPath;
+            pendingApkInstallCallbackId = null;
+            pendingApkInstallPath = null;
+            if (callbackId == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && getPackageManager().canRequestPackageInstalls()) {
+                openApkInstaller(new File(path), callbackId);
+            } else if (jsBridge != null) {
+                jsBridge.sendCallback(callbackId, null, "Allow TDrive to install updates in Android settings, then try again");
+            }
+            return;
+        } 
         if (requestCode == PHOTO_CAPTURE_REQUEST || requestCode == VIDEO_CAPTURE_REQUEST) {
             handleCaptureResult(resultCode, data);
             return;

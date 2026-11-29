@@ -85,6 +85,7 @@ export interface RuntimeEventMap {
     // copies behind its own picker and so reports nothing.
     "common:filepicker": [payload: unknown];
     "updates:open": [];
+    "updates:android-install": [apkPath: unknown];
     update_state: [payload: unknown];
 }
 
