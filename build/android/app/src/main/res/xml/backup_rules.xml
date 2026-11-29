@@ -3,4 +3,6 @@
     <exclude domain="file" path="TDrive/" />
     <!-- Go stores Telegram credentials and sessions under $HOME/.config/TDrive. -->
     <exclude domain="root" path=".config/TDrive/" />
+    <!-- EncryptedSharedPreferences uses a device-bound Android Keystore key. -->
+    <exclude domain="sharedpref" path="wails_secure.xml" />
 </full-backup-content>
