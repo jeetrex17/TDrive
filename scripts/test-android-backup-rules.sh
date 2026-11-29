@@ -23,6 +23,7 @@ required = {
     # MainActivity sets HOME to the app data root. Go's UserConfigDir then
     # stores Telegram sessions and API credentials under .config/TDrive.
     ("root", ".config/TDrive/"),
+    ("sharedpref", "wails_secure.xml"),
 }
 
 backup = exclusions("backup_rules.xml")
