@@ -139,6 +139,24 @@ func TestSubmitPasswordWithoutPasswordRequestDoesNotBlock(t *testing.T) {
 	}
 }
 
+func TestLoginPanicUsesSecretSafeError(t *testing.T) {
+	events := &fakeEvents{}
+	svc := NewService(events)
+	svc.resetAttempt(stageWaitingPassword)
+
+	svc.handleLoginPanic()
+
+	if svc.stage != stageIdle {
+		t.Fatalf("login stage = %v, want idle after panic", svc.stage)
+	}
+	if len(events.events) != 1 || events.events[0].name != "login-error" {
+		t.Fatalf("events = %+v, want one login-error", events.events)
+	}
+	if got, want := events.events[0].args[0], "Login failed unexpectedly. Please try again."; got != want {
+		t.Fatalf("login panic message = %v, want generic secret-safe message", got)
+	}
+}
+
 func TestSendHintEmitsEvent(t *testing.T) {
 	events := &fakeEvents{}
 	svc := NewService(events)
