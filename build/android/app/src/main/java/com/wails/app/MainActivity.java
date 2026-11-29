@@ -280,7 +280,7 @@ public class MainActivity extends AppCompatActivity {
                 // The native JavaScript bridge is attached to every frame.
                 // Only serve the app origin and its scoped loopback media
                 // capabilities; never load remote pages or subframes here.
-                if (WebViewOriginPolicy.isAppOrigin(request.getUrl())) {
+                if (WebViewOriginPolicy.isAppOrigin(request.getUrl().toString())) {
 
                     // For wails API calls (runtime, capabilities, etc.) pass the
                     // full URL including the query string, because
@@ -332,7 +332,7 @@ public class MainActivity extends AppCompatActivity {
                     return assetLoader.shouldInterceptRequest(request.getUrl());
                 }
 
-                if (WebViewOriginPolicy.isLoopbackMediaOrigin(request.getUrl())) {
+                if (WebViewOriginPolicy.isLoopbackMediaOrigin(request.getUrl().toString())) {
                     return super.shouldInterceptRequest(view, request);
                 }
 
@@ -347,12 +347,12 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return handleWebViewNavigation(request.getUrl());
+                return handleWebViewNavigation(request.getUrl().toString());
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return handleWebViewNavigation(Uri.parse(url));
+                return handleWebViewNavigation(url);
             }
 
             @Override
@@ -426,13 +426,13 @@ public class MainActivity extends AppCompatActivity {
         webView.evaluateJavascript(script, null);
     }
 
-    private boolean handleWebViewNavigation(Uri uri) {
-        if (WebViewOriginPolicy.isAppOrigin(uri)) return false;
-        if (WebViewOriginPolicy.isExternalWebLink(uri)) {
+    private boolean handleWebViewNavigation(String url) {
+        if (WebViewOriginPolicy.isAppOrigin(url)) return false;
+        if (WebViewOriginPolicy.isExternalWebLink(url)) {
             // Open external HTTP(S) links outside the WebView. The native
             // JavaScript bridge must never be exposed to third-party pages.
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
             } catch (Exception error) {
                 Log.w(TAG, "Could not open external link");
             }
