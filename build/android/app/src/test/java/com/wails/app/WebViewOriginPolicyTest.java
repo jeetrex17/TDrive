@@ -32,6 +32,7 @@ public final class WebViewOriginPolicyTest {
     @Test public void opensOnlyExternalHttpLinksOutsideTheWebView() {
         assertTrue(WebViewOriginPolicy.isExternalWebLink("https://example.com/"));
         assertTrue(WebViewOriginPolicy.isExternalWebLink("http://example.com/"));
+        assertFalse(WebViewOriginPolicy.isExternalWebLink("https://user@example.com/"));
         assertFalse(WebViewOriginPolicy.isExternalWebLink("https://wails.localhost/"));
         assertFalse(WebViewOriginPolicy.isExternalWebLink("file:///etc/passwd"));
         assertFalse(WebViewOriginPolicy.isExternalWebLink("javascript:alert(1)"));
