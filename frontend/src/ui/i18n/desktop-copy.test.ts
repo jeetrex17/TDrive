@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it } from 'vitest';
 import catalogs from './catalogs/desktop';
-import { desktopCopy, desktopText, englishCopy } from './desktop-copy';
+import { desktopCopy, desktopCopyFor, desktopPluralFor, desktopText, englishCopy } from './desktop-copy';
 import { setLocalePreference } from './locale-store';
 import { localeOptions } from './messages';
 
@@ -47,17 +47,24 @@ describe('desktop copy', () => {
         expect(desktopText('__proto__')).toBe('__proto__');
     });
 
-    it('preserves product names verbatim in every locale', () => {
-        for (const [language, strings] of Object.entries(catalogs)) {
-            for (const [source, translated] of Object.entries(strings)) {
-                if (source.includes('TDrive')) {
-                    expect(translated.includes('TDrive'), `${language}: ${source}`).toBe(true);
-                }
-                if (source.includes('Telegram')) {
-                    expect(translated.includes('Telegram'), `${language}: ${source}`).toBe(true);
+    it('preserves product names verbatim in rendered copy for every locale', () => {
+        for (const language of localeOptions.filter((option) => option.id !== 'en').map((option) => option.id)) {
+            const copy = desktopCopyFor(language);
+            for (const strings of Object.values(catalogs)) {
+                for (const source of Object.keys(strings)) {
+                    if (source.includes('TDrive')) expect(copy(source)).toContain('TDrive');
+                    if (source.includes('Telegram')) expect(copy(source)).toContain('Telegram');
                 }
             }
         }
+    });
+
+    it('selects plural forms using each locale plural rules', () => {
+        const forms = { one: '{count} file', few: '{count} files', many: '{count} files', other: '{count} files' };
+        expect(desktopPluralFor('ru', 1, forms)).toBe('1 file');
+        expect(desktopPluralFor('ru', 2, forms)).toBe('2 files');
+        expect(desktopPluralFor('ru', 5, forms)).toBe('5 files');
+        expect(desktopPluralFor('en', 2, forms)).toBe('2 files');
     });
 
     it('keeps connector words between adjacent placeholders in reviewed catalogs', () => {
