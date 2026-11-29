@@ -37,6 +37,7 @@ final class WebViewOriginPolicy {
                 || !MEDIA_SCHEME.equalsIgnoreCase(uri.getScheme())
                 || !LOOPBACK_HOST.equals(uri.getHost())
                 || uri.getPort() <= 0
+                || uri.getPort() > 65535
                 || uri.getRawUserInfo() != null) {
             return false;
         }
@@ -46,7 +47,7 @@ final class WebViewOriginPolicy {
 
     static boolean isExternalWebLink(String value) {
         URI uri = parse(value);
-        if (uri == null || uri.getHost() == null || isAppOrigin(value)) return false;
+        if (uri == null || uri.getHost() == null || uri.getRawUserInfo() != null || isAppOrigin(value)) return false;
         String scheme = uri.getScheme();
         return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
     }
