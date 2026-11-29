@@ -42,7 +42,7 @@
             if ($desktopLocale !== 'en' && count) {
                 const items = count === 1
                     ? $desktopCopy('1 item')
-                    : $desktopCopy('{count} items', { count: count.toLocaleString($desktopLocale) });
+                    : $desktopCopy('{count} items', { count }, { formatCount: true });
                 summary = bytes && bytes > 0 ? `${items} · ${formatBytes(bytes, $desktopLocale)}` : items;
             }
             return summary

@@ -1,5 +1,7 @@
 import type { OperationErrorCode } from '../types';
+import type { ErrorCopySource } from '../ui/i18n/catalogs/desktop/error-copy';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import type { NoticeMessage } from '../ui/notifications/notice-copy';
 
 const MAX_USER_MESSAGE_LENGTH = 240;
 const MAX_DIAGNOSTIC_MESSAGE_LENGTH = 480;
@@ -45,6 +47,7 @@ type AppErrorVariant<Kind extends AppErrorKind> = Readonly<{
     message: string;
     source: AppErrorSource;
     code?: OperationErrorCode;
+    copy?: Readonly<{ title: NoticeMessage; message?: NoticeMessage }>;
     details: SafeErrorDetails;
     /** The untouched failure is retained for control flow, never for presentation. */
     cause: unknown;
@@ -61,16 +64,14 @@ export interface AppErrorOptions {
 
 interface ErrorPresentation {
     kind: AppErrorKind;
-    title: string;
-    message: string;
+    title: ErrorCopySource;
+    message?: ErrorCopySource;
+    values?: NoticeMessage['values'];
+    detail?: string;
+    code?: OperationErrorCode;
 }
 
-const OPERATION_PRESENTATIONS: Record<OperationErrorCode, ErrorPresentation> = {
-    operation_failed: {
-        kind: 'unexpected',
-        title: 'Action failed',
-        message: '',
-    },
+const OPERATION_PRESENTATIONS: Record<Exclude<OperationErrorCode, 'operation_failed'>, ErrorPresentation> = {
     backend_unavailable: {
         kind: 'unavailable',
         title: 'TDrive is not ready',
@@ -80,6 +81,7 @@ const OPERATION_PRESENTATIONS: Record<OperationErrorCode, ErrorPresentation> = {
         kind: 'authentication',
         title: 'Password required',
         message: 'Enter your encryption password first.',
+        code: 'encryption_password_required',
     },
     invalid_encryption_password: {
         kind: 'authentication',
@@ -277,7 +279,7 @@ function rawMessage(chain: readonly unknown[]): string {
 function knownOperationCode(chain: readonly unknown[]): OperationErrorCode | undefined {
     for (const item of chain) {
         const code = textProperty(item, 'code');
-        if (code && Object.prototype.hasOwnProperty.call(OPERATION_PRESENTATIONS, code)) {
+        if (code === 'operation_failed' || (code && Object.prototype.hasOwnProperty.call(OPERATION_PRESENTATIONS, code))) {
             return code as OperationErrorCode;
         }
     }
@@ -310,7 +312,7 @@ function safeDetails(chain: readonly unknown[], raw: string): SafeErrorDetails {
     });
 }
 
-const TELEGRAM_CODES = new Map<string, string>([
+const TELEGRAM_CODES = new Map<string, ErrorCopySource>([
     ['FILE_REFERENCE_EXPIRED', 'Telegram needs a fresh reference for this file. Try again.'],
     ['MESSAGE_ID_INVALID', 'Telegram no longer has this file.'],
     ['CHAT_WRITE_FORBIDDEN', "You can't add to this drive."],
@@ -328,7 +330,8 @@ function telegramPresentation(code: string): ErrorPresentation {
     return {
         kind: forbidden ? 'permission' : 'unavailable',
         title: forbidden ? 'Not allowed' : 'Telegram refused that',
-        message: known ?? `Telegram answered ${code.toLowerCase().replace(/_/g, ' ')}. Try again.`,
+        message: known ?? 'Telegram answered {code}. Try again.',
+        ...(known ? {} : { values: { code: code.toLowerCase().replace(/_/g, ' ') } }),
     };
 }
 
@@ -351,7 +354,7 @@ function classifyMessage(raw: string, source: AppErrorSource): ErrorPresentation
         };
     }
     if (lower.includes('only the uploader can')) {
-        return { kind: 'permission', title: 'Uploader permission required', message };
+        return { kind: 'permission', title: 'Uploader permission required', detail: message };
     }
     if (lower.includes('file is already in this folder') || lower.includes('folder is already here')) {
         return OPERATION_PRESENTATIONS.already_exists;
@@ -456,7 +459,7 @@ function classifyMessage(raw: string, source: AppErrorSource): ErrorPresentation
     return {
         kind: 'unexpected',
         title: 'Something went wrong',
-        message: message || 'Something went wrong. Try again.',
+        ...(message ? { detail: message } : { message: 'Something went wrong. Try again.' }),
     };
 }
 
@@ -478,29 +481,22 @@ export function toAppError(error: unknown, options: AppErrorOptions = {}): AppEr
 
     const chain = causeChain(error);
     const raw = rawMessage(chain);
-    const code = knownOperationCode(chain);
-    let presentation = classifyMessage(raw, source);
-
-    if (source !== 'render' && code) {
-        const operationPresentation = OPERATION_PRESENTATIONS[code];
-        presentation = operationPresentation.message
-            ? operationPresentation
-            : {
-                ...operationPresentation,
-                message: presentation.message,
-                kind: presentation.kind,
-                title: presentation.title,
-            };
-    }
-
-    presentation = {
-        ...presentation,
-        title: desktopText(presentation.title),
-        message: presentation.message ? desktopText(presentation.message) : '',
+    const emittedCode = knownOperationCode(chain);
+    const presentation = source !== 'render' && emittedCode && emittedCode !== 'operation_failed'
+        ? OPERATION_PRESENTATIONS[emittedCode]
+        : classifyMessage(raw, source);
+    const code = presentation.code ?? emittedCode;
+    const titleCopy = { source: presentation.title };
+    const messageCopy = presentation.message && {
+        source: presentation.message,
+        ...(presentation.values && { values: presentation.values }),
     };
 
     return Object.freeze({
-        ...presentation,
+        kind: presentation.kind,
+        title: desktopText(titleCopy.source),
+        message: messageCopy ? desktopText(messageCopy.source, messageCopy.values) : presentation.detail ?? '',
+        copy: { title: titleCopy, ...(messageCopy && { message: messageCopy }) },
         source,
         ...(code ? { code } : {}),
         details: safeDetails(chain, raw),
@@ -513,13 +509,17 @@ export function humanizeBackendError(error: unknown): string {
     return toAppError(error, { source: 'backend' }).message;
 }
 
+/** Keeps app-authored error text translatable in durable notifications. */
+export function backendErrorNotice(error: unknown): string | NoticeMessage {
+    const failure = toAppError(error, { source: 'backend' });
+    return failure.copy?.message ?? failure.message;
+}
+
 // Direct Wails methods reject with a wrapped Go error instead of the operation
 // envelope used by mutations and downloads. Keep that bridge-specific fallback
 // in one place so media surfaces never branch on raw error text themselves.
 export function isEncryptionPasswordRequired(error: unknown): boolean {
-    const normalized = toAppError(error, { source: 'backend' });
-    return normalized.code === 'encryption_password_required'
-        || (normalized.kind === 'authentication' && normalized.title === 'Password required');
+    return toAppError(error, { source: 'backend' }).code === 'encryption_password_required';
 }
 
 /** Formats only already-redacted fields; the original cause is deliberately excluded. */

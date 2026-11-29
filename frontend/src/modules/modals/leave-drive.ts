@@ -4,7 +4,7 @@ import { desktopText } from '../../ui/i18n/desktop-copy';
 import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { leaveSharedDrive } from '../channels';
 import { notify, dismissNotification } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import {
     closeLeaveDriveModalView,
     openLeaveDriveModalView,
@@ -40,7 +40,7 @@ export async function confirmLeaveDrive(target: LeaveDriveTarget): Promise<void>
         notify({
             level: 'error',
             title: noticeMessage('Could not leave drive'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
     } finally {
         inFlight = false;

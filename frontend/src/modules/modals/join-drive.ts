@@ -4,7 +4,7 @@ import { desktopText } from '../../ui/i18n/desktop-copy';
 import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { joinSharedDrive } from '../channels';
 import { notify, dismissNotification } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import { joinDriveModal } from '../../ui/modals/join-drive-modal-store';
 
 
@@ -43,7 +43,7 @@ export async function submitJoinDrive(link: string): Promise<void> {
         notify({
             level: 'error',
             title: noticeMessage('Could not join drive'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
     } finally {
         joinDriveModal.setBusy(false);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { activityEntries, activityTimestamp, batchLabel, batchActivityFilter, isBatchPaused, matchesActivity } from './activity-model';
+import { activityEntries, activityTimestamp, batchLabel, batchActivityFilter, fileCountLabel, isBatchPaused, matchesActivity } from './activity-model';
+import { desktopCopyFor } from '../i18n/desktop-copy';
 import type { TransferEvent } from './notif-store';
 import type { UploadActivity, UploadActivityStatus } from './upload-activity-store';
 import type { ResumableUpload } from '../../api/resumable-uploads';
@@ -39,6 +40,15 @@ describe('activity view model', () => {
         const source = { ...batch('failed'), files: batch('failed').files.slice(0, 1), failedFileCount: 2 };
         const [entry] = activityEntries([source], [], [], []);
         expect(entry.summary).toBe('Needs attention · 2 of 2 files failed');
+    });
+
+    it('uses the display locale to group file counts and select their plural form', () => {
+        const copy = desktopCopyFor('ru');
+        const source = { ...batch('queued'), fileCount: 5 };
+        const [entry] = activityEntries([source], [], [], [], { desktopCopy: copy });
+        expect(entry.summary).toMatch(/ · 5 файлов$/u);
+        expect(fileCountLabel(12345, copy)).toBe('12\u00a0345 файлов');
+        expect(fileCountLabel(12345, desktopCopyFor('en'))).toBe('12,345 files');
     });
 
     it('pauses a queued batch while another drive is open', () => {

@@ -17,13 +17,13 @@
 
     const view = uploadOptionsModal.state;
     const count = $derived($view.payload?.count ?? 0);
-    const displayCount = $derived($desktopLocale === 'en' ? String(count) : count.toLocaleString($desktopLocale));
+    const options = $derived({ formatCount: $desktopLocale !== 'en' });
     const summary = $derived(count === 1
         ? $desktopCopy('Upload 1 file')
-        : $desktopCopy('Upload {count} files', { count: displayCount }));
+        : $desktopCopy('Upload {count} files', { count }, options));
     const queuedTitle = $derived(count === 1
         ? $desktopCopy('Add 1 file to the queue')
-        : $desktopCopy('Add {count} files to the queue', { count: displayCount }));
+        : $desktopCopy('Add {count} files to the queue', { count }, options));
 
     function confirm(): void {
         onConfirm({ encrypt: uploadMode === 'encrypt' });

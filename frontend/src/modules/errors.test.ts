@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { errorSources, errorTranslation } from "../ui/i18n/catalogs/desktop/error-copy";
 import { setLocalePreference } from "../ui/i18n/locale-store";
+import { localeOptions } from "../ui/i18n/messages";
 import {
     formatAppErrorDiagnostic,
     humanizeBackendError,
@@ -10,9 +12,19 @@ import {
 afterEach(() => setLocalePreference("system"));
 
 describe("humanizeBackendError", () => {
-    it("localizes known error copy using the selected desktop language", () => {
+    it("localizes structured permission denials and wrong vault passwords", () => {
         setLocalePreference("hi");
-        expect(toAppError("Could not load your drive").message).toBe("आपका ड्राइव लोड नहीं कर सका");
+        expect(humanizeBackendError({ code: "permission_denied", message: "ACL_DENIAL" }))
+            .toBe("आपके पास यह कार्रवाई करने की अनुमति नहीं है।");
+        expect(humanizeBackendError({ code: "invalid_encryption_password", message: "invalid password" }))
+            .toBe("एन्क्रिप्शन पासवर्ड गलत है।");
+    });
+
+    it("keeps arbitrary details literal and redacted even if they equal a catalog entry", () => {
+        setLocalePreference("hi");
+        expect(toAppError("Could not load your drive").message).toBe("Could not load your drive");
+        expect(humanizeBackendError("Reader failed token=abc at /Users/alice/test.txt"))
+            .toBe("Reader failed token=[redacted] at [local path]");
     });
     it("strips the Error: prefix", () => {
         expect(humanizeBackendError("Error: something broke")).toBe("something broke");
@@ -75,7 +87,12 @@ describe("AppError", () => {
             "Binding call failed: Bound method returned an error: media: encryption key is unavailable: encryption password required",
         );
 
+        setLocalePreference("hi");
+        const classified = toAppError(error, { source: "backend" });
+        expect(classified.title).toBe("पासवर्ड ज़रूरी है");
+        expect(classified.code).toBe("encryption_password_required");
         expect(isEncryptionPasswordRequired(error)).toBe(true);
+        expect(isEncryptionPasswordRequired(classified)).toBe(true);
         expect(isEncryptionPasswordRequired(new Error("media: stale file revision"))).toBe(false);
     });
 
@@ -133,5 +150,17 @@ describe("AppError", () => {
         });
         expect(error.details.message).toContain("password=[redacted]");
         expect(error.details.message).not.toContain("hunter2");
+    });
+
+    it("provides error translations with the same placeholders for every non-English locale", () => {
+        const placeholders = (text: string) => (text.match(/\{[a-zA-Z]+\}/g) ?? []).sort();
+        for (const { id } of localeOptions) {
+            if (id === "en") continue;
+            for (const source of errorSources) {
+                const translated = errorTranslation(id, source);
+                expect(translated?.trim(), `${id}: ${source}`).toBeTruthy();
+                expect(placeholders(translated ?? ""), `${id}: ${source}`).toEqual(placeholders(source));
+            }
+        }
     });
 });

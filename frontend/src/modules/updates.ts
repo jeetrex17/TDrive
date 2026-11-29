@@ -19,7 +19,7 @@ import {
 } from '../api';
 import { state } from '../state';
 import { notify } from './notifications';
-import { humanizeBackendError } from './errors';
+import { backendErrorNotice, humanizeBackendError } from './errors';
 import { isVersionSkipped, type UpdateState } from '../ui/updates/update-model';
 import {
     appVersionInfo,
@@ -170,7 +170,7 @@ export async function checkForUpdates(options: { explicit?: boolean } = {}): Pro
         applyState(result);
         if (options.explicit) {
             if (result.error && result.errorStage === 'check') {
-                notify({ level: 'error', title: noticeMessage('Update check failed'), body: humanizeBackendError(result.error) });
+                notify({ level: 'error', title: noticeMessage('Update check failed'), body: backendErrorNotice(result.error) });
             } else if (result.phase === 'up_to_date') {
                 notify({ level: 'success', title: desktopText('TDrive is up to date') });
             } else if (result.phase === 'disabled') {
@@ -184,7 +184,7 @@ export async function checkForUpdates(options: { explicit?: boolean } = {}): Pro
             current.phase === 'checking' ? { ...current, phase: 'idle', error: humanizeBackendError(err), errorStage: 'check' } : current
         ));
         if (options.explicit) {
-            notify({ level: 'error', title: noticeMessage('Update check failed'), body: humanizeBackendError(err) });
+            notify({ level: 'error', title: noticeMessage('Update check failed'), body: backendErrorNotice(err) });
         } else {
             console.warn('update check failed:', err);
         }
@@ -195,7 +195,7 @@ export async function downloadUpdate(): Promise<void> {
     try {
         await requestDownloadUpdate();
     } catch (err) {
-        notify({ level: 'error', title: noticeMessage('Could not start the download'), body: humanizeBackendError(err) });
+        notify({ level: 'error', title: noticeMessage('Could not start the download'), body: backendErrorNotice(err) });
     }
 }
 
@@ -210,7 +210,7 @@ export async function installUpdate(): Promise<void> {
         notify({
             level: 'error',
             title: noticeMessage('Could not install the update'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
     }
 }

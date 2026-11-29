@@ -17,9 +17,8 @@ export type ActivityEntry =
     | EntryBase & { kind: 'sourceCopy'; copy: SourceCopyResult };
 
 export function fileCountLabel(count: number, desktopCopy: DesktopTranslator = englishCopy): string {
-    const formatted = count.toLocaleString();
-    return count === 1 ? desktopCopy('{count} file', { count: formatted })
-        : desktopCopy('{count} files', { count: formatted });
+    const source = count === 1 ? '{count} file' : '{count} files';
+    return desktopCopy(source, { count }, { formatCount: true });
 }
 
 export function batchFailedFileCount(batch: UploadActivity): number {

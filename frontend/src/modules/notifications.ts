@@ -24,7 +24,7 @@ import { get } from 'svelte/store';
 import { isMobilePlatform } from '../api';
 import { toAppError, type AppErrorSource } from './errors';
 import { pushHistoryEvent } from './notif-bell';
-import { noticeMessage, renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
+import { renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
 import { toasts, type ToastAction, type ToastItem, type ToastLevel } from '../ui/notifications/toast-store';
 
 const MAX_VISIBLE = 3;
@@ -193,8 +193,8 @@ export function notifyAppError(error: unknown, options: AppErrorNotificationOpti
         return notify({
             id: options.id,
             level: 'error',
-            title: options.title ?? noticeMessage(appError.title),
-            body: appError.message,
+            title: options.title ?? appError.copy?.title ?? appError.title,
+            body: appError.copy?.message ?? appError.message,
         });
     } catch {
         return null;

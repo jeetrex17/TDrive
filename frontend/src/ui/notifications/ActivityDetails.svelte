@@ -266,8 +266,8 @@
                         {/if}
                     {/each}
                 </ul>
-                {#if unlisted > 0 && (fileFilter === 'all' || fileFilter === 'queued')}<p class="detail-note">{unlisted === 1 ? $desktopCopy('{count} more file will appear here as the upload reaches them.', { count: unlisted.toLocaleString($desktopLocale) })
-                    : $desktopCopy('{count} more files will appear here as the upload reaches them.', { count: unlisted.toLocaleString($desktopLocale) })}</p>{/if}
+                {#if unlisted > 0 && (fileFilter === 'all' || fileFilter === 'queued')}<p class="detail-note">{unlisted === 1 ? $desktopCopy('{count} more file will appear here as the upload reaches them.', { count: unlisted }, { formatCount: true })
+                    : $desktopCopy('{count} more files will appear here as the upload reaches them.', { count: unlisted }, { formatCount: true })}</p>{/if}
                 {#if pageCount > 1}
                     <div class="file-pagination" aria-label={$desktopCopy('File pages')}>
                         <button type="button" disabled={currentPage === 0} onclick={() => filePage = currentPage - 1}>{$desktopCopy('Previous files')}</button>

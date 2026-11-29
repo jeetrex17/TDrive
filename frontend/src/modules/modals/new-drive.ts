@@ -5,7 +5,7 @@ import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { createSharedDrive } from '../channels';
 import { openShareDriveModal } from './share-drive';
 import { notify, dismissNotification } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import { newDriveModal } from '../../ui/modals/new-drive-modal-store';
 
 
@@ -34,7 +34,7 @@ export async function submitNewDrive(title: string, requireApproval: boolean): P
         notify({
             level: 'error',
             title: noticeMessage('Could not create drive'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
     } finally {
         newDriveModal.setBusy(false);

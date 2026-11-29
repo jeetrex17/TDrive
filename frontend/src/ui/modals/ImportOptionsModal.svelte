@@ -43,12 +43,13 @@
     const summary = $derived.by(() => {
         const plan = $view.payload?.plan;
         if (!plan) return '';
-        const parts = [plan.files === 1 ? $desktopCopy('1 file') : $desktopCopy('{count} files', { count: displayCount(plan.files) })];
+        const options = { formatCount: $desktopLocale !== 'en' };
+        const parts = [plan.files === 1 ? $desktopCopy('1 file') : $desktopCopy('{count} files', { count: plan.files }, options)];
         if (plan.folders > 0) {
-            parts.push(plan.folders === 1 ? $desktopCopy('1 folder') : $desktopCopy('{count} folders', { count: displayCount(plan.folders) }));
+            parts.push(plan.folders === 1 ? $desktopCopy('1 folder') : $desktopCopy('{count} folders', { count: plan.folders }, options));
         }
         if (plan.archives > 0) {
-            parts.push(plan.archives === 1 ? $desktopCopy('1 archive') : $desktopCopy('{count} archives', { count: displayCount(plan.archives) }));
+            parts.push(plan.archives === 1 ? $desktopCopy('1 archive') : $desktopCopy('{count} archives', { count: plan.archives }, options));
         }
         let text = parts.join('  ·  ');
         if (plan.bytes > 0) text += `  ·  ${humanBytes(plan.bytes)}`;
@@ -63,16 +64,17 @@
             ? Math.max(0, Math.floor(reportedErrors))
             : (Array.isArray(plan.errors) ? plan.errors.length : 0);
         const notes: string[] = [];
+        const options = { formatCount: $desktopLocale !== 'en' };
         if (plan.oversize > 0) {
             const limit = humanBytes(plan.maxBytes);
             notes.push(plan.oversize === 1
                 ? $desktopCopy("1 file over {limit} will be skipped (Telegram's per-file limit).", { limit })
-                : $desktopCopy("{count} files over {limit} will be skipped (Telegram's per-file limit).", { count: displayCount(plan.oversize), limit }));
+                : $desktopCopy("{count} files over {limit} will be skipped (Telegram's per-file limit).", { count: plan.oversize, limit }, options));
         }
         if (plan.empty) {
             notes.push(plan.empty === 1
                 ? $desktopCopy("1 empty file will be skipped (empty files can't be uploaded).")
-                : $desktopCopy("{count} empty files will be skipped (empty files can't be uploaded).", { count: displayCount(plan.empty) }));
+                : $desktopCopy("{count} empty files will be skipped (empty files can't be uploaded).", { count: plan.empty }, options));
         }
         if (plan.ignored > 0) {
             notes.push(plan.ignored === 1
@@ -82,7 +84,7 @@
         if (errors > 0) {
             notes.push(errors === 1
                 ? $desktopCopy('1 item could not be scanned and may be skipped or uploaded as-is.')
-                : $desktopCopy('{count} items could not be scanned and may be skipped or uploaded as-is.', { count: displayCount(errors) }));
+                : $desktopCopy('{count} items could not be scanned and may be skipped or uploaded as-is.', { count: errors }, options));
         }
         if (plan.limitExceeded) {
             notes.push($desktopCopy('Keep it under {limit} items by removing generated/cache folders or splitting it into smaller batches.', {

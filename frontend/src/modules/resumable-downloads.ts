@@ -15,7 +15,7 @@ import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { state } from '../state';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { downloadRunBusy, onDownloadRunIdle, tryBeginDownloadRun } from './download-run';
-import { humanizeBackendError } from './errors';
+import { backendErrorNotice } from './errors';
 import { openEncryptionPasswordModal } from './modals/encryption-password';
 import { notify } from './notifications';
 import { markTransferDone, pushTransferStart, removeTransfer, setTransferNote, updateTransferProgress } from './notif-bell';
@@ -234,11 +234,11 @@ export async function resumePausedDownload(jobId: string, quiet = false): Promis
             } else return;
         }
         if (!result.result.ok && result.result.error.code !== 'canceled' && !quiet) {
-            notify({ level: 'error', title: noticeMessage('Download could not continue'), body: humanizeBackendError(result.result.error) });
+            notify({ level: 'error', title: noticeMessage('Download could not continue'), body: backendErrorNotice(result.result.error) });
         }
         await refreshResumableDownloads();
     } catch (error) {
-        if (!quiet) notify({ level: 'error', title: noticeMessage('Download could not continue'), body: humanizeBackendError(error) });
+        if (!quiet) notify({ level: 'error', title: noticeMessage('Download could not continue'), body: backendErrorNotice(error) });
     } finally {
         starting.delete(jobId);
         releaseRun();
@@ -253,7 +253,7 @@ async function runAction(jobId: string, action: (job: ResumableDownload) => Prom
         await action(job);
         await refreshResumableDownloads();
     } catch (error) {
-        notify({ level: 'error', title: noticeMessage('Download could not be changed'), body: humanizeBackendError(error) });
+        notify({ level: 'error', title: noticeMessage('Download could not be changed'), body: backendErrorNotice(error) });
     } finally {
         busy.delete(jobId);
     }

@@ -1,12 +1,20 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { get } from 'svelte/store';
 import {
     clearAllNotifications,
     notifyAppError,
 } from './notifications';
 import { toasts } from '../ui/notifications/toast-store';
+import { desktopCopy } from '../ui/i18n/desktop-copy';
+import { setLocalePreference } from '../ui/i18n/locale-store';
+import { localizeNotice } from '../ui/notifications/notice-copy';
+import { historyEvents } from '../ui/notifications/notif-store';
 
-beforeEach(() => clearAllNotifications());
+beforeEach(() => {
+    clearAllNotifications();
+    historyEvents.set([]);
+});
+afterEach(() => setLocalePreference('system'));
 
 describe('notifyAppError', () => {
     it('publishes only redacted user copy as a timed error', () => {
@@ -37,6 +45,23 @@ describe('notifyAppError', () => {
         notifyAppError(failure, { id: 'permission', source: 'backend' });
 
         expect(get(toasts)[0]).toMatchObject({
+            title: 'Permission denied',
+            body: "You don't have permission to do that.",
+        });
+    });
+
+    it('keeps an app-owned error title and body translatable after entering Activity', () => {
+        setLocalePreference('hi');
+        notifyAppError({ code: 'permission_denied', message: 'ACL_DENIAL' }, { source: 'backend' });
+        expect(get(toasts)[0]).toMatchObject({
+            title: 'अनुमति नहीं मिली',
+            body: 'आपके पास यह कार्रवाई करने की अनुमति नहीं है।',
+        });
+
+        const saved = get(historyEvents)[0];
+        if (!saved || saved.kind !== 'event') throw new Error('Expected a saved error notice');
+        setLocalePreference('en');
+        expect(localizeNotice(saved, get(desktopCopy))).toMatchObject({
             title: 'Permission denied',
             body: "You don't have permission to do that.",
         });

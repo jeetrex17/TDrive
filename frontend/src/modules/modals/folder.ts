@@ -4,7 +4,7 @@ import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { invalidateFolderIndex, state } from '../../state';
 import { createFolder } from '../../api';
 import { notify } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import { appActions } from '../app-actions';
 import {
     closeFolderModalView,
@@ -40,7 +40,7 @@ export async function submitFolder(name: string): Promise<void> {
         notify({
             level: 'error',
             title: noticeMessage('Could not create folder'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
     } finally {
         // Drop the pending overlay regardless of outcome. The follow-up

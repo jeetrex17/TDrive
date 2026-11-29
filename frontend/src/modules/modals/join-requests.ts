@@ -5,7 +5,7 @@ import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { approveJoinRequest, listJoinRequests, rejectJoinRequest } from '../channels';
 import type { DriveChannel, JoinRequest } from '../../types';
 import { notify } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice, humanizeBackendError } from '../errors';
 import {
     joinRequestsList,
     joinRequestsModal,
@@ -74,7 +74,7 @@ export async function resolveRequest(userId: number, approved: boolean): Promise
         notify({
             level: 'error',
             title: approved ? noticeMessage('Could not approve request') : noticeMessage('Could not reject request'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
         joinRequestsList.update((view) =>
             view.status === 'ready' ? { ...view, actingUserId: 0 } : view,

@@ -13,7 +13,7 @@ import { showAuthView } from '../../ui/app/app-store';
 import { clearAllFailedUploadHistory } from '../../ui/notifications/failed-upload-history';
 
 import { notify, dismissNotification } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import { logoutModal, type LogoutMode } from '../../ui/modals/logout-modal-store';
 
 
@@ -46,7 +46,7 @@ export async function confirmLogout(mode: LogoutMode): Promise<void> {
         notify({
             level: 'error',
             title: noticeMessage('Could not log out'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
     } finally {
         resumeUploadHistory?.();

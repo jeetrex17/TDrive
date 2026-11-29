@@ -143,6 +143,28 @@ test('a new Activity notification follows the selected language after reload', a
     await expect(activity.getByRole('region', { name: 'Details for Could not create drive', exact: true })).toContainText(diagnostic);
 });
 
+test('a shared-drive permission error stays translatable in saved Activity', async ({ page }) => {
+    await bootTDrive(page, { CreateSharedDrive: rejects('permission denied: ACL_DENIAL') });
+    await selectDesktopLanguage(page, 'hi');
+
+    await page.locator('#open-new-drive').click();
+    const create = page.getByRole('dialog', { name: 'नई साझा ड्राइव' });
+    await create.getByLabel('ड्राइव का नाम').fill('June Archive');
+    await create.getByRole('button', { name: 'बनाएँ', exact: true }).click();
+    await expect(page.locator('.toast-error')).toContainText('आपके पास यह कार्रवाई करने की अनुमति नहीं है।');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('tdrive.transfers.v1')))
+        .toContain("You don't have permission to do that.");
+
+    await page.reload();
+    await selectDesktopLanguage(page, 'en');
+    const activity = await openActivityNotifications(page, 'en');
+    const row = activity.getByRole('button', { name: 'View Could not create drive', exact: true });
+    await row.click();
+    const details = activity.getByRole('region', { name: 'Details for Could not create drive', exact: true });
+    await expect(details).toContainText("You don't have permission to do that.");
+    await expect(details).not.toContainText('ACL_DENIAL');
+});
+
 test('filter chips stay inside a narrow list pane', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 700 });
     const mock = await bootTDrive(page);

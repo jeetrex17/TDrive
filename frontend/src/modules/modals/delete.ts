@@ -13,7 +13,7 @@ import { invalidateFolderIndex, state } from '../../state';
 import { clearSelection } from '../selection';
 import { ensureNotInsideDeletedFolder } from '../navigation';
 import { dismissNotification, notify } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice, humanizeBackendError } from '../errors';
 import { appActions } from '../app-actions';
 import { callWithPasswordRetry } from './encryption-password';
 import { markRowsBusy } from '../../ui/file-list/busy-rows';
@@ -232,7 +232,7 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
             notify({
                 level: 'error',
                 title: failureTitle(target),
-                body: humanizeBackendError(result.error),
+                body: backendErrorNotice(result.error),
             });
             appActions().refreshFiles();
             return;
@@ -246,7 +246,7 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
         notify({
             level: 'error',
             title: noticeMessage('Delete failed'),
-            body: humanizeBackendError(error),
+            body: backendErrorNotice(error),
         });
     } finally {
         // A row left marked is a row the user can no longer touch.

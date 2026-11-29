@@ -25,18 +25,18 @@
     const pages = $derived(Math.max(1, Math.ceil(failures.length / PAGE_SIZE)));
     const driveTitle = $derived($view.payload?.driveTitle ?? $desktopCopy('the original drive'));
     const subtitle = $derived.by(() => {
-        const count = displayCount(failures.length);
+        const count = failures.length;
         if ($view.payload?.importFiles && uploaded === 0) {
             return $desktopCopy('Review these failed files from your folder upload to {drive}.', { drive: driveTitle });
         }
         if (uploaded > 0) {
             return $desktopCopy("{count} of {total} files didn't upload to {drive}. Files that uploaded won't be sent again.", {
-                count, total: displayCount(total), drive: driveTitle,
+                count: displayCount(count), total: displayCount(total), drive: driveTitle,
             });
         }
         return failures.length === 1
             ? $desktopCopy("1 file didn't upload to {drive}.", { drive: driveTitle })
-            : $desktopCopy("{count} files didn't upload to {drive}.", { count, drive: driveTitle });
+            : $desktopCopy("{count} files didn't upload to {drive}.", { count, drive: driveTitle }, { formatCount: $desktopLocale !== 'en' });
     });
 
     function displayCount(count: number): string {

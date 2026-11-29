@@ -24,7 +24,7 @@ import {
     type AndroidFolderFile,
     type AndroidFolderManifest,
 } from './android-folder';
-import { humanizeBackendError } from './errors';
+import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
@@ -617,7 +617,7 @@ export async function setUploadsPaused(paused: boolean): Promise<void> {
         await (paused ? pauseUploads() : resumeUploads());
         uploadsPaused.set(paused);
     } catch (error) {
-        notify({ level: 'error', title: noticeMessage(paused ? 'Could not pause uploads' : 'Could not resume uploads'), body: humanizeBackendError(error) });
+        notify({ level: 'error', title: noticeMessage(paused ? 'Could not pause uploads' : 'Could not resume uploads'), body: backendErrorNotice(error) });
     }
 }
 
@@ -1157,7 +1157,7 @@ export async function importFolderWithParentID(parentID: string) {
         }
         let dir = '';
         try { dir = await selectFolder(); }
-        catch (error) { notify({ level: 'error', title: noticeMessage('Could not open the folder picker'), body: humanizeBackendError(error) }); return; }
+        catch (error) { notify({ level: 'error', title: noticeMessage('Could not open the folder picker'), body: backendErrorNotice(error) }); return; }
         if (dir && isCurrentDestination(destination)) await importSelection(parentID, [dir], destination);
     });
 }
@@ -1508,7 +1508,7 @@ async function importSelection(parentID: string, paths: string[], destination: U
             (reason) => { if (reason !== 'completed') void releasePickedSources(paths); });
         enqueued = true;
     } catch (error) {
-        notify({ level: 'error', title: noticeMessage('Could not queue upload'), body: humanizeBackendError(error) });
+        notify({ level: 'error', title: noticeMessage('Could not queue upload'), body: backendErrorNotice(error) });
     } finally {
         if (!enqueued) await releasePickedSources(paths);
     }
