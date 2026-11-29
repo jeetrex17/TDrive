@@ -1,6 +1,7 @@
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it } from 'vitest';
 import catalogs from './catalogs/desktop';
+import type { Locale } from './messages';
 import { desktopCopy, desktopText, englishCopy } from './desktop-copy';
 import { setLocalePreference } from './locale-store';
 import { localeOptions } from './messages';
@@ -14,8 +15,8 @@ describe('desktop copy', () => {
         expect(Object.keys(catalogs).sort()).toEqual(
             localeOptions.filter((option) => option.id !== 'en').map((option) => option.id).sort(),
         );
-        for (const language of Object.keys(catalogs)) {
-            const messages = catalogs[language as keyof typeof catalogs] as Readonly<Record<string, string>>;
+        for (const language of Object.keys(catalogs) as Exclude<Locale, 'en'>[]) {
+            const messages: Readonly<Record<string, string>> = catalogs[language];
             for (const source of sources) {
                 const translated = messages[source];
                 expect(translated?.trim(), `${language}: ${source}`).toBeTruthy();
