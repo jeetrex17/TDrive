@@ -69,15 +69,23 @@ type getChannel interface {
 }
 
 func GetConfigPath() string {
+	path, _ := impCredentialsPath()
+	return path
+}
+
+func impCredentialsPath() (string, error) {
 	dir, err := datadir.Dir()
 	if err != nil {
-		return err.Error()
+		return "", fmt.Errorf("locate API credentials: %w", err)
 	}
-	return filepath.Join(dir, "imp_config.json")
+	return filepath.Join(dir, "imp_config.json"), nil
 }
 
 func SaveImpCredentials(id int, hash string) error {
-	path := GetConfigPath()
+	path, err := impCredentialsPath()
+	if err != nil {
+		return err
+	}
 	credentials := ImpCredentials{
 		APIID:   id,
 		APIHash: hash,
@@ -94,7 +102,10 @@ func SaveImpCredentials(id int, hash string) error {
 }
 
 func LoadImpCredentials() (ImpCredentials, error) {
-	credentialsPath := GetConfigPath()
+	credentialsPath, err := impCredentialsPath()
+	if err != nil {
+		return ImpCredentials{}, err
+	}
 
 	creds, err := os.ReadFile(credentialsPath)
 	if err != nil {
