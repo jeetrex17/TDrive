@@ -258,7 +258,7 @@
   "Files already sending will finish. The rest wait until you resume.": "Zaten gönderilen dosyalar bitecek. Gerisi siz devam edene kadar bekler.",
   "Files are stored on Telegram as they are.": "Dosyalar olduğu gibi Telegram'da saklanır.",
   "Files in upload": "Yüklenen dosyalar",
-  "Files stay unlocked until you lock, sign out or close the app.": "Dosyalar, uygulamayı kilitleyip kapatana veya kapatana kadar kilitli kalır.",
+  "Files stay unlocked until you lock, sign out or close the app.": "Dosyalar siz kilitleyene, oturumu kapatana veya uygulamayı kapatana kadar kilitsiz kalır.",
   "Files with the same name": "Aynı isimde dosyalar",
   "Fill": "Doldurmak",
   "Fill the frame, cropping the edges": "Çerçeveyi doldurun, kenarları kırpın",
