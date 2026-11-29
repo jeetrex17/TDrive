@@ -1,4 +1,5 @@
 <script lang="ts">
+    import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import CircleUserIcon from '@lucide/svelte/icons/circle-user';
     import CloudUploadIcon from '@lucide/svelte/icons/cloud-upload';
     import DownloadIcon from '@lucide/svelte/icons/download';
@@ -213,21 +214,26 @@
                                 <label class="settings-row-title" for="settings-language">{translate('language', $locale)}</label>
                                 <div id="settings-language-description" class="settings-row-description">{translate('languageDescription', $locale)}</div>
                             </div>
-                            <select
-                                id="settings-language"
-                                class="settings-language-select"
-                                value={$localePreference}
-                                aria-describedby="settings-language-description"
-                                onchange={(event) => {
-                                    const value = event.currentTarget.value;
-                                    if (value === 'system' || isLocale(value)) setLocalePreference(value);
-                                }}
-                            >
-                                <option value="system">{translate('systemDefault', $locale)}</option>
-                                {#each localeOptions as option (option.id)}
-                                    <option value={option.id} lang={option.id} dir={option.direction}>{option.name}</option>
-                                {/each}
-                            </select>
+                            <div class="settings-language-field">
+                                <select
+                                    id="settings-language"
+                                    class="settings-language-select"
+                                    value={$localePreference}
+                                    aria-describedby="settings-language-description"
+                                    onchange={(event) => {
+                                        const value = event.currentTarget.value;
+                                        if (value === 'system' || isLocale(value)) setLocalePreference(value);
+                                    }}
+                                >
+                                    <option value="system">{translate('systemDefault', $locale)}</option>
+                                    {#each localeOptions as option (option.id)}
+                                        <option value={option.id} lang={option.id} dir={option.direction}>{option.name}</option>
+                                    {/each}
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
                         </div>
                     </div>
                 {:else if current.id === 'mount'}
@@ -375,21 +381,49 @@
     .settings-row .secondary-btn { flex: 0 0 auto; min-height: var(--control-md); padding: 0 var(--space-3); }
     .settings-danger { color: var(--color-danger); }
 
-    .settings-language-select {
+    .settings-language-field {
+        display: grid;
+        flex: 0 0 min(46%, 12.5rem);
         min-inline-size: 0;
-        max-inline-size: min(45%, 16rem);
+    }
+
+    .settings-language-select,
+    .settings-language-chevron { grid-area: 1 / 1; }
+
+    .settings-language-select {
+        -webkit-appearance: none;
+        appearance: none;
+        inline-size: 100%;
+        min-inline-size: 0;
         min-block-size: var(--control-md);
-        padding-inline: var(--space-2);
-        border: 1px solid var(--color-border-soft);
+        padding-block: var(--space-1);
+        padding-inline: var(--space-3) var(--space-8);
+        border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);
-        background: var(--color-surface-1);
+        background: var(--color-surface-2);
         color: var(--color-text);
         font: inherit;
         font-size: var(--type-sm);
+        line-height: 1.4;
+        text-align: start;
+        text-overflow: ellipsis;
         cursor: pointer;
     }
 
+    @media (hover: hover) {
+        .settings-language-select:hover { border-color: var(--color-text-muted); }
+    }
+
     .settings-language-select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+    .settings-language-chevron {
+        display: grid;
+        align-self: center;
+        justify-self: end;
+        margin-inline-end: var(--space-3);
+        color: var(--color-text-muted);
+        pointer-events: none;
+    }
 
     .settings-identity {
         display: flex;

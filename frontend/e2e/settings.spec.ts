@@ -81,6 +81,36 @@ test('Mount saves the Windows drive letter for the next mount', async ({ page })
     await expect.poll(async () => (await mock.calls('SetMountDriveLetter')).map((call) => call.args)).toEqual([['Q:']]);
 });
 
+test('the Language picker uses the themed field with a mirrored chevron', async ({ page }) => {
+    await bootTDrive(page);
+    const settings = await openSettingsSection(page, 'Language');
+    const picker = settings.getByRole('combobox', { name: 'Language', exact: true });
+    await expect(picker).toHaveAccessibleDescription('Choose the language for translated parts of TDrive.');
+    await expect(picker).toHaveCSS('appearance', 'none');
+
+    await settings.getByRole('button', { name: 'Close settings', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(picker).toBeFocused();
+
+    const select = page.locator('#settings-language');
+    const chevron = page.locator('.settings-language-chevron');
+    await expect(chevron).toHaveAttribute('aria-hidden', 'true');
+    await expect(chevron).toHaveCSS('pointer-events', 'none');
+
+    for (const [locale, direction] of [['hi', 'ltr'], ['ar', 'rtl']] as const) {
+        await select.selectOption(locale);
+        await expect(page.locator('html')).toHaveAttribute('dir', direction);
+        await expect(select).toHaveValue(locale);
+
+        const field = await select.boundingBox();
+        const glyph = await chevron.boundingBox();
+        if (!field || !glyph) throw new Error(`Language picker did not render in ${locale}`);
+        expect(glyph.x).toBeGreaterThan(field.x);
+        expect(glyph.x + glyph.width).toBeLessThan(field.x + field.width);
+        expect(glyph.x + glyph.width / 2 > field.x + field.width / 2).toBe(direction === 'ltr');
+    }
+});
+
 test('switching to Hindi updates the desktop workspace and preserves file names', async ({ page }) => {
     await bootTDrive(page, {
         GetFolderContents: resolves({
