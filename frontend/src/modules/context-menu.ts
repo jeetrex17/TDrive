@@ -1,6 +1,7 @@
 // Context menu handling for TDrive frontend
 
 import { state } from '../state';
+import { desktopText } from '../ui/i18n/desktop-copy';
 import { isApplePlatform } from '../utils';
 import { isMobilePlatform } from '../api';
 import { clearSelection, ensureRowSelectedForContextMenu, getSelectionPayload } from './selection';
@@ -52,7 +53,7 @@ function sharedDriveCopyAction(rows: readonly FileListFileRow[], primary = false
     }
     const sourceDrive = { id: drive.id, title: drive.title };
     return {
-        label: rows.length === 1 ? 'Copy to My Drive…' : `Copy ${rows.length} files to My Drive…`,
+        label: rows.length === 1 ? desktopText('Copy to My Drive…') : desktopText('Copy {count} files to My Drive…', { count: rows.length }),
         icon: 'copy',
         primary,
         action: () => openSharedDriveCopy(accountId, sourceDrive, files),
@@ -83,20 +84,20 @@ export function buildFolderContextMenuItems(
     // folder. `tile` only promotes the everyday actions on the phone sheet.
     const tile = !folderGroup;
     const items: ContextMenuItem[] = [
-        { label: 'Open', icon: 'open', primary: tile, shortcut: 'Enter', action: () => navigateToFolder(folderID, folderName) },
-        { label: 'Download', icon: 'download', primary: tile, action: () => enqueueFolderDownload(folderID, folderName, 0, sourceChannelId) },
+        { label: desktopText('Open'), icon: 'open', primary: tile, shortcut: 'Enter', action: () => navigateToFolder(folderID, folderName) },
+        { label: desktopText('Download'), icon: 'download', primary: tile, action: () => enqueueFolderDownload(folderID, folderName, 0, sourceChannelId) },
     ];
     if (folderGroup) {
         items.push(
-            { label: "Upload files to this folder", icon: 'upload', action: () => uploadWithParentID(folderID) },
-            { label: "Upload folder to this folder", icon: 'folder-up', action: () => importFolderWithParentID(folderID) },
+            { label: desktopText('Upload files to this folder'), icon: 'upload', action: () => uploadWithParentID(folderID) },
+            { label: desktopText('Upload folder to this folder'), icon: 'folder-up', action: () => importFolderWithParentID(folderID) },
         );
     }
     items.push(
-        { label: "Rename…", icon: 'rename', primary: tile, shortcut: 'F2', action: () => openRenameModal({ type: "folder", id: folderID, name: folderName, parentId: state.currentFolderId }) },
-        { label: "Move to…", icon: 'move', primary: tile, action: () => openMoveModal({ type: "folder", id: folderID, name: folderName, parentId: state.currentFolderId }) },
+        { label: desktopText('Rename…'), icon: 'rename', primary: tile, shortcut: 'F2', action: () => openRenameModal({ type: "folder", id: folderID, name: folderName, parentId: state.currentFolderId }) },
+        { label: desktopText('Move to…'), icon: 'move', primary: tile, action: () => openMoveModal({ type: "folder", id: folderID, name: folderName, parentId: state.currentFolderId }) },
         { type: "divider" },
-        { label: 'Delete', icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ type: "folder", id: folderID, name: folderName, channelId: Number(sourceChannelId) }); } },
+        { label: desktopText('Delete'), icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ type: "folder", id: folderID, name: folderName, channelId: Number(sourceChannelId) }); } },
     );
     return items;
 }
@@ -116,36 +117,36 @@ export function buildFileContextMenuItems(row: FileListFileRow, { folderGroup = 
 
     const items: ContextMenuItem[] = [];
     if (isVideoFile(fileName)) {
-        items.push({ label: "Play", icon: 'play', primary: tile, shortcut: 'Enter', action: () => { void appActions().playVideo({ id: fileID, channelId: sourceChannelId, name: fileName, size: fileSize, encrypted }); } });
+        items.push({ label: desktopText('Play'), icon: 'play', primary: tile, shortcut: 'Enter', action: () => { void appActions().playVideo({ id: fileID, channelId: sourceChannelId, name: fileName, size: fileSize, encrypted }); } });
     } else if (isImageFile(fileName)) {
-        items.push({ label: "Open", icon: 'open', primary: tile, shortcut: 'Enter', action: () => { void openImagePreview(row); } });
+        items.push({ label: desktopText('Open'), icon: 'open', primary: tile, shortcut: 'Enter', action: () => { void openImagePreview(row); } });
     } else if (canOpenFileViewer(fileName)) {
-        items.push({ label: "Open", icon: 'open', primary: tile, shortcut: 'Enter', action: () => { void appActions().openFile({ id: fileID, name: fileName, size: fileSize, encrypted }); } });
+        items.push({ label: desktopText('Open'), icon: 'open', primary: tile, shortcut: 'Enter', action: () => { void appActions().openFile({ id: fileID, name: fileName, size: fileSize, encrypted }); } });
     }
-    items.push({ label: "Download", icon: 'download', primary: tile, action: () => enqueueDownload(fileID, fileName, fileSize, sourceChannelId) });
+    items.push({ label: desktopText('Download'), icon: 'download', primary: tile, action: () => enqueueDownload(fileID, fileName, fileSize, sourceChannelId) });
 
     const fileTarget: FileCommandItem = fileSource === 'tg'
         ? { type: 'file', id: fileID, name: fileName, size: fileSize, parentId: state.currentFolderId, source: 'tg' }
         : { type: 'file', id: fileID, name: fileName, size: fileSize, parentId: state.currentFolderId, source: 'fs' };
-    if (canRename) items.push({ label: 'Rename…', icon: 'rename', primary: tile, shortcut: 'F2', action: () => openRenameModal(fileTarget) });
-    items.push({ label: 'Move to…', icon: 'move', primary: tile, action: () => openMoveModal(fileTarget) });
+    if (canRename) items.push({ label: desktopText('Rename…'), icon: 'rename', primary: tile, shortcut: 'F2', action: () => openRenameModal(fileTarget) });
+    items.push({ label: desktopText('Move to…'), icon: 'move', primary: tile, action: () => openMoveModal(fileTarget) });
     const copy = sharedDriveCopyAction([row], tile);
     if (copy) items.push(copy);
 
     // Upload/new-folder/refresh belong to the folder background, not to the
     // item's own menu; Delete sits apart behind a quiet separator.
     if (canDelete) {
-        items.push({ type: "divider" }, { label: 'Delete', icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ ...fileTarget, parentId: row.parentId, channelId: Number(sourceChannelId) }); } });
+        items.push({ type: "divider" }, { label: desktopText('Delete'), icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ ...fileTarget, parentId: row.parentId, channelId: Number(sourceChannelId) }); } });
     }
     return items;
 }
 
 function backgroundContextMenuItems(): ContextMenuItem[] {
     return [
-        { label: "New folder", icon: 'folder-new', action: openNewFolderModal },
-        { label: "Upload files", icon: 'upload', action: () => { void uploadWithParentID(state.currentFolderId); } },
-        { label: "Upload folder", icon: 'folder-up', action: () => { void importFolderWithParentID(state.currentFolderId); } },
-        { label: "Refresh", icon: 'refresh', action: () => { void appActions().triggerRefresh(); } },
+        { label: desktopText('New folder'), icon: 'folder-new', action: openNewFolderModal },
+        { label: desktopText('Upload files'), icon: 'upload', action: () => { void uploadWithParentID(state.currentFolderId); } },
+        { label: desktopText('Upload folder'), icon: 'folder-up', action: () => { void importFolderWithParentID(state.currentFolderId); } },
+        { label: desktopText('Refresh'), icon: 'refresh', action: () => { void appActions().triggerRefresh(); } },
     ];
 }
 
@@ -206,13 +207,13 @@ export function activateContextMenu(): () => void {
             const count = state.selectedItems.size;
             const copy = selectedSharedDriveCopyAction();
             showContextMenu(e.clientX, e.clientY, [
-                { label: `Move ${count} items…`, icon: 'move', action: () => openMoveModal({ type: "bulk", items: getSelectionPayload(), parentId: state.currentFolderId }) },
+                { label: desktopText('Move {count} items…', { count }), icon: 'move', action: () => openMoveModal({ type: "bulk", items: getSelectionPayload(), parentId: state.currentFolderId }) },
                 ...(copy ? [copy] : []),
                 { type: "divider" },
-                { label: `Delete ${count} items`, icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ type: "bulk", items: getSelectionPayload(), parentId: state.currentFolderId }); } },
+                { label: desktopText('Delete {count} items', { count }), icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ type: "bulk", items: getSelectionPayload(), parentId: state.currentFolderId }); } },
                 { type: "divider" },
-                { label: "Clear selection", icon: 'clear', action: () => clearSelection() },
-                { label: "Refresh", icon: 'refresh', action: () => { void appActions().triggerRefresh(); } },
+                { label: desktopText('Clear selection'), icon: 'clear', action: () => clearSelection() },
+                { label: desktopText('Refresh'), icon: 'refresh', action: () => { void appActions().triggerRefresh(); } },
             ]);
             return;
         }
