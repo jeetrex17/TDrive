@@ -64,6 +64,16 @@ describe('desktop copy', () => {
         }
     });
 
+    it('uses CLDR one/few/many forms for Russian, Ukrainian and Polish counts', () => {
+        expect(desktopCopyFor('ru')('{count} files', { count: 1 })).toBe('1 файл');
+        expect(desktopCopyFor('ru')('{count} files', { count: 2 })).toBe('2 файла');
+        expect(desktopCopyFor('ru')('{count} files', { count: 5 })).toBe('5 файлов');
+        expect(desktopCopyFor('uk')('{count} files', { count: 2 })).toBe('2 файли');
+        expect(desktopCopyFor('uk')('{count} files', { count: 5 })).toBe('5 файлів');
+        expect(desktopCopyFor('pl')('{count} files', { count: 2 })).toBe('2 pliki');
+        expect(desktopCopyFor('pl')('{count} files', { count: 5 })).toBe('5 plików');
+    });
+
     it('selects plural forms using each locale plural rules', () => {
         const forms = { one: '{count} singular QA item', few: '{count} few QA items', many: '{count} many QA items', other: '{count} other QA items' };
         expect(desktopPluralFor('ru', 1, forms)).toBe('1 singular QA item');
