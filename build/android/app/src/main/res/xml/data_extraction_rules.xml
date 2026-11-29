@@ -3,9 +3,11 @@
     <cloud-backup>
         <exclude domain="file" path="TDrive/" />
         <exclude domain="root" path=".config/TDrive/" />
+        <exclude domain="sharedpref" path="wails_secure.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="TDrive/" />
         <exclude domain="root" path=".config/TDrive/" />
+        <exclude domain="sharedpref" path="wails_secure.xml" />
     </device-transfer>
 </data-extraction-rules>
