@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
+import { setLocalePreference } from "../ui/i18n/locale-store";
 import {
     formatAppErrorDiagnostic,
     humanizeBackendError,
@@ -6,7 +7,13 @@ import {
     toAppError,
 } from "./errors";
 
+afterEach(() => setLocalePreference("system"));
+
 describe("humanizeBackendError", () => {
+    it("localizes known error copy using the selected desktop language", () => {
+        setLocalePreference("hi");
+        expect(humanizeBackendError("tg client not ready")).toBe("Telegram अभी उपलब्ध नहीं है। फिर कोशिश करें।");
+    });
     it("strips the Error: prefix", () => {
         expect(humanizeBackendError("Error: something broke")).toBe("something broke");
     });
