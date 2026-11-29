@@ -58,7 +58,11 @@ export function desktopText(source: string, values?: DesktopValues): string {
 
 export type DesktopPluralForms = Readonly<Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }>;
 
-/** Selects the locale's CLDR plural category before translating a count message. */
+/**
+ * Selects the locale's CLDR plural category before translating a count message.
+ * Callers provide locale-specific `one`, `few`, `many`, and `other` source keys
+ * where the target language distinguishes those forms.
+ */
 export function desktopPluralFor(
     targetLocale: Locale,
     count: number,
