@@ -117,6 +117,7 @@ const noticeSources: Readonly<Record<NoticeField, readonly string[]>> = {
 
 const MAX_LEGACY_TEXT_LENGTH = 300;
 const copies = localeOptions.map(({ id }) => desktopCopyFor(id));
+const rawCatalogs = catalogs as Readonly<Record<string, Readonly<Record<string, string>>>>;
 const PLACEHOLDER = /\{([a-zA-Z][a-zA-Z0-9_]*)\}/g;
 
 interface Template {
@@ -142,7 +143,7 @@ function indexNoticeSources(sources: readonly string[]): NoticeIndex {
             ...copies.map((copy) => copy(source)),
             // Older notifications may contain catalog text that current product
             // wording intentionally leaves untranslated (for example Telegram).
-            ...Object.values(catalogs).flatMap((catalog) => typeof catalog[source] === 'string' ? [catalog[source]] : []),
+            ...Object.values(rawCatalogs).flatMap((catalog) => typeof catalog[source] === 'string' ? [catalog[source]] : []),
         ]);
         for (const text of variants) {
             const [first, ...rest] = text.matchAll(PLACEHOLDER);
