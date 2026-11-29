@@ -27,6 +27,15 @@ export function ActiveChannelID(): $CancellablePromise<number> {
 }
 
 /**
+ * AddAccount creates an empty account slot and swaps the backend into it. The
+ * frontend then runs the ordinary phone/code/password login flow; the previous
+ * account remains untouched in its own slot.
+ */
+export function AddAccount(): $CancellablePromise<$models.AccountView[] | null> {
+    return $Call.ByID(3952519602);
+}
+
+/**
  * AddPhotoBackupFolder opens the desktop directory dialog. Mobile does not
  * come through here: Android picks its folder in the native layer, because the
  * Storage Access Framework answers with a document tree rather than a path and
@@ -271,6 +280,10 @@ export function ImportPathsWithRetryForDrive(paths: string[] | null, parentID: s
     return $Call.ByID(2668727394, paths, parentID, encrypt, extractArchives, expectedChannelID, fileConflict);
 }
 
+export function ListAccounts(): $CancellablePromise<$models.AccountView[] | null> {
+    return $Call.ByID(2538215608);
+}
+
 export function ListMediaFolderPage(folderID: string, cursor: string, limit: number): $CancellablePromise<$models.GalleryPage> {
     return $Call.ByID(636232343, folderID, cursor, limit);
 }
@@ -478,6 +491,16 @@ export function ReleaseUploadSources(paths: string[] | null): $CancellablePromis
     return $Call.ByID(759765162, paths);
 }
 
+/**
+ * RemoveAccount deletes one account's durable data and cache. Removing the
+ * active account swaps the backend to another registered account, or to a new
+ * empty slot when none remain; removing an inactive account does not disturb
+ * the running backend.
+ */
+export function RemoveAccount(userID: number): $CancellablePromise<void> {
+    return $Call.ByID(4123644499, userID);
+}
+
 export function RemovePhotoBackupSource(id: string): $CancellablePromise<void> {
     return $Call.ByID(818045651, id);
 }
@@ -657,6 +680,10 @@ export function SubmitCode(code: string): $CancellablePromise<void> {
 
 export function SubmitPassword(password: string): $CancellablePromise<void> {
     return $Call.ByID(2629996429, password);
+}
+
+export function SwitchAccount(userID: number): $CancellablePromise<$models.AccountView[] | null> {
+    return $Call.ByID(3277907047, userID);
 }
 
 /**

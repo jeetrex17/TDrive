@@ -17,6 +17,7 @@ export {
 };
 
 export type {
+    AccountView,
     AppVersionInfo,
     BiometricStatus,
     ChannelInfo,

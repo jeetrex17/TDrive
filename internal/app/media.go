@@ -77,7 +77,7 @@ func thumbnailCacheBudget() int64 {
 // cache directory because the contents are disposable; encrypted-drive
 // thumbnails are stored as ciphertext regardless.
 func thumbnailCacheDir() string {
-	base, err := datadir.CacheDir()
+	base, err := datadir.AccountCacheDir()
 	if err != nil || base == "" {
 		if runtime.GOOS == "ios" || runtime.GOOS == "android" {
 			// A missing mobile cache root must disable the disposable cache. The

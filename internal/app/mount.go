@@ -205,7 +205,7 @@ func (a *App) ensureMountController() (appMountController, error) {
 			return mountcontroller.New(engine)
 		}
 	}
-	controller, err := factory(a.engine)
+	controller, err := factory(a.currentEngine())
 	if err != nil {
 		return nil, err
 	}
@@ -229,14 +229,14 @@ func (a *App) resolveActiveMountDriveContext(ctx context.Context) (mountcontroll
 	if a != nil && a.mountDriveResolver != nil {
 		return a.mountDriveResolver()
 	}
-	if a == nil || a.engine == nil || a.engine.ChannelService() == nil {
+	if a == nil || a.currentEngine() == nil || a.currentEngine().ChannelService() == nil {
 		return mountcontroller.Drive{}, fmt.Errorf("mount: backend is not ready")
 	}
-	activeID := a.engine.ActiveChannelID()
+	activeID := a.currentEngine().ActiveChannelID()
 	if activeID <= 0 {
 		return mountcontroller.Drive{}, fmt.Errorf("mount: no active drive")
 	}
-	channels, err := a.engine.ChannelService().ListChannels()
+	channels, err := a.currentEngine().ChannelService().ListChannels()
 	if err != nil {
 		return mountcontroller.Drive{}, fmt.Errorf("mount: list drives: %w", err)
 	}
@@ -263,7 +263,7 @@ func (a *App) resolveMountDrivesContext(ctx context.Context, channelIDs []int64)
 	if a != nil && a.mountDrivesResolver != nil {
 		return a.mountDrivesResolver(requested)
 	}
-	if a == nil || a.engine == nil || a.engine.ChannelService() == nil {
+	if a == nil || a.currentEngine() == nil || a.currentEngine().ChannelService() == nil {
 		return nil, fmt.Errorf("mount: backend is not ready")
 	}
 	if len(requested) == 0 || len(requested) > 256 {
@@ -280,7 +280,7 @@ func (a *App) resolveMountDrivesContext(ctx context.Context, channelIDs []int64)
 		selected[channelID] = struct{}{}
 	}
 
-	channels, err := a.engine.ChannelService().ListChannels()
+	channels, err := a.currentEngine().ChannelService().ListChannels()
 	if err != nil {
 		return nil, fmt.Errorf("mount: list drives: %w", err)
 	}
@@ -311,7 +311,7 @@ func (a *App) mountDriveEncryptionStatus(ctx context.Context, channelID int64, k
 	var engine *core.Engine
 	var refresh func(context.Context, int64) error
 	if a != nil {
-		engine = a.engine
+		engine = a.currentEngine()
 		refresh = a.mountEncryptionPolicyRefresh
 	}
 	policy, err := engine.ResolveMountEncryptionPolicy(

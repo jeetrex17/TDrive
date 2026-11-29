@@ -46,7 +46,7 @@ func (s *EncryptionService) nativeBiometricProvider() (biometric.Provider, error
 		return s.biometricProviderOverride, nil
 	}
 	if s.biometricProvider == nil {
-		dir, err := datadir.Dir()
+		dir, err := datadir.AccountDir()
 		if err != nil {
 			return nil, err
 		}

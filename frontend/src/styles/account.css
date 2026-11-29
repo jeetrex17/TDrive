@@ -202,3 +202,77 @@
     color: var(--danger);
     line-height: 1.3;
 }
+
+.profile-account-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.profile-account-item {
+    flex: 1;
+    min-width: 0;
+}
+
+.profile-account-item .profile-avatar {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    font-size: 10px;
+}
+
+.profile-account-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    text-align: left;
+}
+
+.profile-account-copy > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.profile-account-handle {
+    color: var(--text-muted);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.profile-account-remove {
+    position: absolute;
+    right: 8px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text-muted);
+    background: transparent;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .profile-account-remove:hover {
+        color: var(--danger);
+        background: var(--overlay-white-2);
+    }
+}
+
+.profile-account-remove:focus-visible {
+    color: var(--danger);
+    background: var(--overlay-white-2);
+    outline: none;
+    box-shadow: var(--focus-ring);
+}
+
+.profile-account-remove:disabled,
+.profile-menu-item:disabled {
+    cursor: default;
+    opacity: 0.55;
+}

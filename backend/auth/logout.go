@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"TDrive/backend/accounts"
 	"TDrive/backend/datadir"
 )
 
@@ -19,9 +20,10 @@ const (
 // ClearUserData removes the on-disk files for the chosen logout mode.
 //
 // Soft only drops the gotd session token, so the same user can log back in
-// without re-downloading their projection. Full also drops the personal
-// channel id, the SQLite cache, and the Telegram API credentials, leaving
-// the install indistinguishable from a fresh one.
+// without re-downloading their projection. Full also drops the active
+// account's personal channel id, SQLite cache and backup ledger. Telegram API
+// credentials are application-level and are removed only when no other
+// registered account still needs them.
 //
 // Idempotent: missing files are not an error.
 func ClearUserData(mode LogoutMode) error {
@@ -38,9 +40,19 @@ func ClearUserData(mode LogoutMode) error {
 		// The backup ledger contains source identities and local paths. Its
 		// connection is closed by the app before full logout removes all three
 		// SQLite files, including any outstanding WAL and shared-memory sidecar.
-		files = []string{"session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
+		files = []string{"session.json", "config.json", "tdrive.db", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
 	default:
 		return fmt.Errorf("auth: unknown logout mode %q", mode)
+	}
+
+	if mode == LogoutFull && accounts.RegisteredCount() <= 1 {
+		root, rootErr := datadir.Dir()
+		if rootErr != nil {
+			return fmt.Errorf("auth: locate app data dir: %w", rootErr)
+		}
+		if err := os.Remove(filepath.Join(root, "imp_config.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("auth: remove imp_config.json: %w", err)
+		}
 	}
 
 	for _, name := range files {
@@ -49,7 +61,7 @@ func ClearUserData(mode LogoutMode) error {
 		}
 	}
 	if mode == LogoutFull {
-		cacheDir, err := datadir.CacheDir()
+		cacheDir, err := datadir.AccountCacheDir()
 		if err != nil {
 			return fmt.Errorf("auth: locate cache dir: %w", err)
 		}
@@ -82,7 +94,7 @@ func ClearUserData(mode LogoutMode) error {
 }
 
 func tdriveConfigDir() (string, error) {
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return "", fmt.Errorf("auth: locate config dir: %w", err)
 	}
