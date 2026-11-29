@@ -60,11 +60,11 @@ describe('desktop copy', () => {
     });
 
     it('selects plural forms using each locale plural rules', () => {
-        const forms = { one: '{count} file', few: '{count} files', many: '{count} files', other: '{count} files' };
-        expect(desktopPluralFor('ru', 1, forms)).toBe('1 file');
-        expect(desktopPluralFor('ru', 2, forms)).toBe('2 files');
-        expect(desktopPluralFor('ru', 5, forms)).toBe('5 files');
-        expect(desktopPluralFor('en', 2, forms)).toBe('2 files');
+        const forms = { one: '{count} singular QA item', few: '{count} few QA items', many: '{count} many QA items', other: '{count} other QA items' };
+        expect(desktopPluralFor('ru', 1, forms)).toBe('1 singular QA item');
+        expect(desktopPluralFor('ru', 2, forms)).toBe('2 few QA items');
+        expect(desktopPluralFor('ru', 5, forms)).toBe('5 many QA items');
+        expect(desktopPluralFor('en', 2, forms)).toBe('2 other QA items');
     });
 
     it('keeps connector words between adjacent placeholders in reviewed catalogs', () => {
@@ -90,12 +90,15 @@ describe('desktop copy', () => {
                 const sourceGap = source.slice(first.index + first[0].length, secondStart);
                 if (!hasWord(sourceGap)) continue;
                 const target = messages[source];
+                const secondToken = source.slice(secondStart, secondEnd);
                 const translatedFirst = target.indexOf(first[0]);
-                const translatedSecond = target.indexOf(target.slice(secondStart, secondEnd), translatedFirst + first[0].length);
+                const translatedSecond = target.indexOf(secondToken);
                 expect(translatedFirst, `${language}: ${source}`).toBeGreaterThanOrEqual(0);
-                expect(translatedSecond, `${language}: ${source}`).toBeGreaterThan(translatedFirst);
-                expect(hasWord(target.slice(translatedFirst + first[0].length, translatedSecond)),
-                    `${language}: ${source} => ${target}`).toBe(true);
+                expect(translatedSecond, `${language}: ${source}`).toBeGreaterThanOrEqual(0);
+                const between = translatedFirst < translatedSecond
+                    ? target.slice(translatedFirst + first[0].length, translatedSecond)
+                    : target.slice(translatedSecond + secondToken.length, translatedFirst);
+                expect(hasWord(between), `${language}: ${source} => ${target}`).toBe(true);
             }
         }
     });
