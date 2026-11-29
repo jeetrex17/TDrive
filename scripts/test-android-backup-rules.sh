@@ -19,8 +19,8 @@ def exclusions(path, section=None):
 
 required = {
     ("file", "TDrive/"),
-    # MainActivity sets HOME to the app data root. Go's UserConfigDir then
-    # stores Telegram sessions and API credentials under .config/TDrive.
+    # Current Android builds use Wails StoragePath under the files domain. Keep
+    # the old Go default config path excluded as a restore-time safeguard.
     ("root", ".config/TDrive/"),
     ("sharedpref", "wails_secure.xml"),
 }
