@@ -31,21 +31,26 @@ export function desktopCopyFor(targetLocale: Locale): DesktopTranslator {
     const copy = desktopCatalogs[targetLocale];
     return (source, values) => {
         if (targetLocale === 'en') return interpolate(source, values);
+
+        let translated = source;
         if (copy && Object.prototype.hasOwnProperty.call(copy, source)) {
-            const translated = copy[source];
-            // Product names are proper nouns, not translatable vocabulary. If a
-            // catalog changes one, prefer the complete English source sentence
-            // over shipping a misleading brand name to the user.
-            if ((source.includes('TDrive') && !translated.includes('TDrive')) ||
-                (source.includes('Telegram') && !translated.includes('Telegram'))) {
-                return interpolate(source, values);
+            translated = copy[source];
+        } else {
+            const workspaceKey = workspaceKeys.get(source);
+            if (workspaceKey) translated = workspaceText(workspaceKey, targetLocale);
+            else {
+                const settingsKey = settingsKeys.get(source);
+                if (settingsKey) translated = translate(settingsKey, targetLocale);
             }
-            return interpolate(translated, values);
         }
-        const workspaceKey = workspaceKeys.get(source);
-        if (workspaceKey) return interpolate(workspaceText(workspaceKey, targetLocale), values);
-        const settingsKey = settingsKeys.get(source);
-        return interpolate(settingsKey ? translate(settingsKey, targetLocale) : source, values);
+
+        // Product names are proper nouns, not translatable vocabulary. Apply
+        // this guard after every catalog fallback, not only desktop strings.
+        if ((source.includes('TDrive') && !translated.includes('TDrive')) ||
+            (source.includes('Telegram') && !translated.includes('Telegram'))) {
+            translated = source;
+        }
+        return interpolate(translated, values);
     };
 }
 
