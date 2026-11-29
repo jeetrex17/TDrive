@@ -12,7 +12,7 @@ afterEach(() => setLocalePreference("system"));
 describe("humanizeBackendError", () => {
     it("localizes known error copy using the selected desktop language", () => {
         setLocalePreference("hi");
-        expect(humanizeBackendError("tg client not ready")).toBe("Telegram अभी उपलब्ध नहीं है। फिर कोशिश करें।");
+        expect(toAppError("Could not load your drive").message).toBe("आपका ड्राइव लोड नहीं कर सका");
     });
     it("strips the Error: prefix", () => {
         expect(humanizeBackendError("Error: something broke")).toBe("something broke");
