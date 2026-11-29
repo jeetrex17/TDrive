@@ -18,6 +18,14 @@ describe('recovering saved notification copy', () => {
         expect(recoverLegacyNoticeCopy('ड्राइव में शामिल हो गए।', 'body')).toEqual({ source: 'Joined the drive.' });
     });
 
+    it('recovers both fields from a mixed-language legacy removal notice', () => {
+        const sourceName = 'QA Archive {name}';
+        expect(recoverLegacyNotice(`हटा दिया ${sourceName}`, 'टेलीग्राम से कुछ भी नहीं हटाया गया।')).toEqual({
+            title: { source: 'Removed {name}', values: { name: sourceName } },
+            body: { source: 'Nothing was removed from Telegram.' },
+        });
+    });
+
     it('recovers drive names and filenames literally', () => {
         expect(recoverLegacyNoticeCopy('ड्राइव “Archive {count} $&” बन गई', 'title')).toEqual({
             source: 'Drive "{name}" created', values: { name: 'Archive {count} $&' },
