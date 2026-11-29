@@ -52,5 +52,5 @@ export function formatBytes(bytes: number, locale?: string): string {
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     const magnitude = Number.parseFloat((bytes / Math.pow(k, i)).toFixed(1));
-    return `${locale ? magnitude.toLocaleString(locale, { maximumFractionDigits: 1 }) : magnitude} ${sizes[i]}`;
+    return `${locale ? magnitude.toLocaleString(locale, { maximumFractionDigits: 1, useGrouping: false }) : magnitude} ${sizes[i]}`;
 }
