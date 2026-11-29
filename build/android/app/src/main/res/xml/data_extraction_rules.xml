@@ -6,5 +6,6 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="TDrive/" />
+        <exclude domain="root" path=".config/TDrive/" />
     </device-transfer>
 </data-extraction-rules>
