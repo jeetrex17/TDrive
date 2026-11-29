@@ -95,7 +95,7 @@ func (s *Service) IsLoggedIn(ctx context.Context) bool {
 	}
 	login, err := coreauth.CheckLogin(ctx)
 	if err != nil {
-		fmt.Println("error auto login", err)
+		slog.Warn("auth: session check failed")
 		return false
 	}
 	return login
