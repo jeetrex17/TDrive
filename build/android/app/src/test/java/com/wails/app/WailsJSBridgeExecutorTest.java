@@ -24,11 +24,11 @@ public final class WailsJSBridgeExecutorTest {
         };
 
         try {
-            // Two core workers, a 128-item queue, then six additional workers.
-            for (int i = 0; i < 136; i++) executor.execute(blocked);
+            // Two core workers, a 32-item queue, then six additional workers.
+            for (int i = 0; i < 40; i++) executor.execute(blocked);
             assertTrue("all bounded workers should start", started.await(5, TimeUnit.SECONDS));
             assertEquals(8, executor.getPoolSize());
-            assertEquals(128, executor.getQueue().size());
+            assertEquals(32, executor.getQueue().size());
 
             try {
                 executor.execute(blocked);
