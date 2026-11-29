@@ -127,7 +127,7 @@ describe('desktop copy', () => {
         const hasWord = (value: string) => /[\p{L}\p{N}]/u.test(value);
         for (const [language, sources] of Object.entries(checkedSourcesByLocale) as
             [keyof typeof checkedSourcesByLocale, readonly string[]][]) {
-            const messages = catalogs[language];
+            const messages = (catalogs as Readonly<Record<string, Readonly<Record<string, string>>>>)[language];
             for (const source of sources) {
                 const first = /\{[a-zA-Z][a-zA-Z0-9_]*\}/.exec(source);
                 if (!first) continue;
