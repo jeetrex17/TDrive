@@ -1,8 +1,13 @@
 package com.wails.app;
 
 import android.util.Log;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import android.content.Context;
 import android.content.Intent;
 import android.webkit.JavascriptInterface;
@@ -21,8 +26,22 @@ import org.json.JSONObject;
 public class WailsJSBridge {
     private static final String TAG = "WailsJSBridge";
     private static final boolean DEBUG = BuildConfig.DEBUG;
-    // Pooled threads avoid unbounded thread creation under high call volume.
-    private static final ExecutorService executor = Executors.newCachedThreadPool();
+    // Keep native work bounded even if a WebView page floods the bridge.
+    private static final ExecutorService executor = newBridgeExecutor();
+
+    static ThreadPoolExecutor newBridgeExecutor() {
+        AtomicInteger sequence = new AtomicInteger();
+        ThreadFactory factory = task -> {
+            Thread thread = new Thread(task, "TDrive-JS-Bridge-" + sequence.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
+        return new ThreadPoolExecutor(
+                2, 8, 30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(128),
+                factory,
+                new ThreadPoolExecutor.AbortPolicy());
+    }
 
     private final WailsBridge bridge;
     private final WebView webView;
@@ -89,17 +108,28 @@ public class WailsJSBridge {
     @JavascriptInterface
     public void invokeAsync(final String callbackId, final String payload) {
         if (DEBUG) Log.d(TAG, "InvokeAsync called");
+        if (callbackId == null || callbackId.length() > 128) return;
+        if (payload == null || payload.length() > (1 << 20)) {
+            sendCallback(callbackId, null, "runtime request is invalid or too large");
+            return;
+        }
 
-        // Handle off the JS thread so we don't block the WebView.
-        executor.execute(() -> {
-            try {
-                String response = bridge.handleRuntimeCall(payload);
-                sendCallback(callbackId, response, null);
-            } catch (Exception e) {
-                Log.e(TAG, "Error in async invoke", e);
-                sendCallback(callbackId, null, e.getMessage());
-            }
-        });
+        // Handle off the JS thread so we don't block the WebView. Both worker
+        // count and queued work are capped; saturation is returned to JS rather
+        // than creating unbounded native threads or silently dropping a call.
+        try {
+            executor.execute(() -> {
+                try {
+                    String response = bridge.handleRuntimeCall(payload);
+                    sendCallback(callbackId, response, null);
+                } catch (Exception e) {
+                    Log.e(TAG, "Error in async invoke", e);
+                    sendCallback(callbackId, null, e.getMessage());
+                }
+            });
+        } catch (RejectedExecutionException error) {
+            sendCallback(callbackId, null, "too many pending native requests");
+        }
     }
 
     /**
