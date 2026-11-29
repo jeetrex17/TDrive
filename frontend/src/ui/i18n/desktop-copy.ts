@@ -54,3 +54,18 @@ export const desktopCopy = derived(desktopLocale, desktopCopyFor);
 export function desktopText(source: string, values?: DesktopValues): string {
     return get(desktopCopy)(source, values);
 }
+
+
+export type DesktopPluralForms = Readonly<Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }>;
+
+/** Selects the locale's CLDR plural category before translating a count message. */
+export function desktopPluralFor(
+    targetLocale: Locale,
+    count: number,
+    forms: DesktopPluralForms,
+    values: DesktopValues = {},
+): string {
+    const category = new Intl.PluralRules(targetLocale).select(count);
+    const source = forms[category] ?? forms.other;
+    return desktopCopyFor(targetLocale)(source, { ...values, count });
+}
