@@ -1,6 +1,7 @@
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it } from 'vitest';
 import catalogs from './catalogs/desktop';
+import { workspaceEnglish } from './catalogs/workspace/en';
 import { desktopCopy, desktopCopyFor, desktopPluralFor, desktopText, englishCopy } from './desktop-copy';
 import { setLocalePreference } from './locale-store';
 import { localeOptions } from './messages';
@@ -50,6 +51,10 @@ describe('desktop copy', () => {
     it('preserves product names verbatim in rendered copy for every locale', () => {
         for (const language of localeOptions.filter((option) => option.id !== 'en').map((option) => option.id)) {
             const copy = desktopCopyFor(language);
+            for (const source of Object.values(workspaceEnglish)) {
+                if (source.includes('TDrive')) expect(copy(source)).toContain('TDrive');
+                if (source.includes('Telegram')) expect(copy(source)).toContain('Telegram');
+            }
             for (const strings of Object.values(catalogs)) {
                 for (const source of Object.keys(strings)) {
                     if (source.includes('TDrive')) expect(copy(source)).toContain('TDrive');
