@@ -78,11 +78,11 @@ describe('desktop copy', () => {
             '{first}–{last} of {count}',
             '{start}–{end} of {total}',
         ];
-        const hasWord = (value: string) => /[\\p{L}\\p{N}]/u.test(value);
+        const hasWord = (value: string) => /[\p{L}\p{N}]/u.test(value);
         for (const language of checkedLocales) {
             const messages = catalogs[language];
             for (const source of checkedSources) {
-                const first = /\\{[a-zA-Z][a-zA-Z0-9_]*\\}/.exec(source);
+                const first = /\{[a-zA-Z][a-zA-Z0-9_]*\}/.exec(source);
                 if (!first) continue;
                 const secondStart = source.indexOf('{', first.index + first[0].length);
                 if (secondStart < 0) continue;
