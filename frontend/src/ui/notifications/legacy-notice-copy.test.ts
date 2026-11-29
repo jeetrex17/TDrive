@@ -18,6 +18,18 @@ describe('recovering saved notification copy', () => {
         });
     });
 
+    it('recovers snapshots written before catalog wording was corrected', () => {
+        const oldTitles = ['2 3 चालें विफल', '2 3 চালনা ব্যর্থ হয়েছে৷', '2 3 이동 실패'];
+        for (const title of oldTitles) {
+            expect(recoverLegacyNoticeCopy(title, 'title')).toEqual({
+                source: '{count} of {length} moves failed', values: { count: '2', length: '3' },
+            });
+        }
+        expect(recoverLegacyNoticeCopy('tdrive v2.3.0 جاهز', 'title')).toEqual({
+            source: 'TDrive {version} is ready', values: { version: 'v2.3.0' },
+        });
+    });
+
     it('identifies known English and Hindi notices without the saved locale', () => {
         expect(recoverLegacyNoticeCopy('Could not join drive', 'title')).toEqual({ source: 'Could not join drive' });
         expect(recoverLegacyNoticeCopy('अनुरोध स्वीकृत', 'title')).toEqual({ source: 'Request approved' });

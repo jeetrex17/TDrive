@@ -1,6 +1,6 @@
 import { desktopCopyFor } from '../i18n/desktop-copy';
 import { localeOptions } from '../i18n/messages';
-import catalogs from '../i18n/catalogs/desktop';
+import { historicalNoticeCopy } from './historical-notice-copy';
 import { noticeList, type NoticeCopy, type NoticeMessage } from './notice-copy';
 
 type NoticeField = 'title' | 'body';
@@ -117,8 +117,11 @@ const noticeSources: Readonly<Record<NoticeField, readonly string[]>> = {
 
 const MAX_LEGACY_TEXT_LENGTH = 300;
 const copies = localeOptions.map(({ id }) => desktopCopyFor(id));
-const rawCatalogs = catalogs as Readonly<Record<string, Readonly<Record<string, string>>>>;
 const PLACEHOLDER = /\{([a-zA-Z][a-zA-Z0-9_]*)\}/g;
+
+function noticeVariants(source: string): Set<string> {
+    return new Set([...copies.map((copy) => copy(source)), ...(historicalNoticeCopy[source] ?? [])]);
+}
 
 interface Template {
     source: string;
@@ -139,13 +142,7 @@ function indexNoticeSources(sources: readonly string[]): NoticeIndex {
     const exact = new Map<string, string | null>();
     const templates: Template[] = [];
     for (const source of sources) {
-        const variants = new Set([
-            ...copies.map((copy) => copy(source)),
-            // Older notifications may contain catalog text that current product
-            // wording intentionally leaves untranslated (for example Telegram).
-            ...Object.values(rawCatalogs).flatMap((catalog) => typeof catalog[source] === 'string' ? [catalog[source]] : []),
-        ]);
-        for (const text of variants) {
+        for (const text of noticeVariants(source)) {
             const [first, ...rest] = text.matchAll(PLACEHOLDER);
             if (first) {
                 const last = rest[rest.length - 1] ?? first;
@@ -263,7 +260,7 @@ export function recoverLegacyNotice(title: string, body: string): NoticeCopy | u
         const cancellation = bodyCopy.source === 'The upload is still running.' ? 'Could not cancel upload'
             : bodyCopy.source === 'Your uploads are still running.' ? 'Could not cancel uploads'
             : undefined;
-        if (cancellation && copies.some((copy) => copy(cancellation) === title)) titleCopy = { source: cancellation };
+        if (cancellation && noticeVariants(cancellation).has(title)) titleCopy = { source: cancellation };
     }
     if (!titleCopy && !bodyCopy) return;
     return { ...(titleCopy && { title: titleCopy }), ...(bodyCopy && { body: bodyCopy }) };

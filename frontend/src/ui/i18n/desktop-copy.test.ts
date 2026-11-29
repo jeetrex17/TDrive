@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { afterEach, describe, expect, it } from 'vitest';
 import catalogs from './catalogs/desktop';
 import { workspaceEnglish } from './catalogs/workspace/en';
-import { desktopCopy, desktopCopyFor, desktopPluralFor, desktopText, englishCopy } from './desktop-copy';
+import { desktopCopy, desktopCopyFor, desktopText, englishCopy } from './desktop-copy';
 import { setLocalePreference } from './locale-store';
 import { localeOptions } from './messages';
 
@@ -48,20 +48,37 @@ describe('desktop copy', () => {
         expect(desktopText('__proto__')).toBe('__proto__');
     });
 
-    it('preserves product names verbatim in rendered copy for every locale', () => {
-        for (const language of localeOptions.filter((option) => option.id !== 'en').map((option) => option.id)) {
+    it('preserves product names in the translations themselves', () => {
+        for (const { id: language } of localeOptions) {
+            if (language === 'en') continue;
             const copy = desktopCopyFor(language);
             for (const source of Object.values(workspaceEnglish)) {
-                if (source.includes('TDrive')) expect(copy(source)).toContain('TDrive');
-                if (source.includes('Telegram')) expect(copy(source)).toContain('Telegram');
+                if (source.includes('TDrive')) expect(copy(source), `${language}: ${source}`).toContain('TDrive');
+                if (source.includes('Telegram')) expect(copy(source), `${language}: ${source}`).toContain('Telegram');
             }
-            for (const strings of Object.values(catalogs)) {
-                for (const source of Object.keys(strings)) {
-                    if (source.includes('TDrive')) expect(copy(source)).toContain('TDrive');
-                    if (source.includes('Telegram')) expect(copy(source)).toContain('Telegram');
-                }
+            for (const [source, translated] of Object.entries(catalogs[language])) {
+                if (source.includes('TDrive')) expect(translated, `${language}: ${source}`).toContain('TDrive');
+                if (source.includes('Telegram')) expect(translated, `${language}: ${source}`).toContain('Telegram');
+                if (language === 'de' && source.includes('Telegram')) expect(translated, source).not.toMatch(/\bTelegramms?\b/u);
             }
         }
+    });
+
+    it('keeps the irreversible-delete and password-hint warnings in Chinese', () => {
+        const deleteWarning = "This deletes the file from Telegram right away. It can't be undone.";
+        const hintWarning = "This hint is shown when TDrive asks for your encryption password. It is not encrypted, so don't put the password itself here.";
+        for (const language of ['zh-CN', 'zh-TW'] as const) {
+            const copy = desktopCopyFor(language);
+            expect(copy(deleteWarning)).toBe(catalogs[language][deleteWarning]);
+            expect(copy(deleteWarning)).toMatch(/\p{Script=Han}/u);
+            expect(copy(hintWarning)).toBe(catalogs[language][hintWarning]);
+            expect(copy(hintWarning)).toMatch(/\p{Script=Han}/u);
+        }
+    });
+
+    it('uses the file-saving action vocabulary in the Activity progress label', () => {
+        expect(desktopCopyFor('hi')('Saving…')).toBe('सहेजा जा रहा है…');
+        expect(desktopCopyFor('zh-TW')('Saving…')).toBe('正在儲存…');
     });
 
     it('uses CLDR one/few/many forms for Russian, Ukrainian and Polish counts', () => {
@@ -74,12 +91,16 @@ describe('desktop copy', () => {
         expect(desktopCopyFor('pl')('{count} files', { count: 5 })).toBe('5 plików');
     });
 
-    it('selects plural forms using each locale plural rules', () => {
-        const forms = { one: '{count} singular QA item', few: '{count} few QA items', many: '{count} many QA items', other: '{count} other QA items' };
-        expect(desktopPluralFor('ru', 1, forms)).toBe('1 singular QA item');
-        expect(desktopPluralFor('ru', 2, forms)).toBe('2 few QA items');
-        expect(desktopPluralFor('ru', 5, forms)).toBe('5 many QA items');
-        expect(desktopPluralFor('en', 2, forms)).toBe('2 other QA items');
+    it('keeps the start, end and total separate in both pagers across all locales', () => {
+        for (const { id } of localeOptions) {
+            const copy = desktopCopyFor(id);
+            const activity = copy('{first}–{last} of {count}', { first: '1', last: '20', count: '200' });
+            const failed = copy('{start}–{end} of {total}', { start: '1', end: '20', total: '200' });
+            for (const label of [activity, failed]) {
+                expect(label, id).toMatch(/(?:^|\D)1\s*[-–—~〜～至]\s*20(?:\D|$)/u);
+                expect(label, id).toMatch(/(?:^|\D)200(?:\D|$)/u);
+            }
+        }
     });
 
     // This table covers all 56 placeholder-connector defects enumerated in review #203.
@@ -125,27 +146,25 @@ describe('desktop copy', () => {
             ],
         } as const;
         const hasWord = (value: string) => /[\p{L}\p{N}]/u.test(value);
-        for (const [language, sources] of Object.entries(checkedSourcesByLocale) as
-            [keyof typeof checkedSourcesByLocale, readonly string[]][]) {
-            const messages = (catalogs as Readonly<Record<string, Readonly<Record<string, string>>>>)[language];
+        const tokens = /\{[a-zA-Z][a-zA-Z0-9_]*\}/g;
+        const indexedCatalogs: Readonly<Partial<Record<string, Readonly<Partial<Record<string, string>>>>>> = catalogs;
+        for (const [language, sources] of Object.entries(checkedSourcesByLocale)) {
             for (const source of sources) {
-                const first = /\{[a-zA-Z][a-zA-Z0-9_]*\}/.exec(source);
-                if (!first) continue;
-                const secondStart = source.indexOf('{', first.index + first[0].length);
-                if (secondStart < 0) continue;
-                const secondEnd = source.indexOf('}', secondStart) + 1;
-                const sourceGap = source.slice(first.index + first[0].length, secondStart);
-                if (!hasWord(sourceGap)) continue;
-                const target = messages[source];
-                const secondToken = source.slice(secondStart, secondEnd);
-                const translatedFirst = target.indexOf(first[0]);
-                const translatedSecond = target.indexOf(secondToken);
-                expect(translatedFirst, `${language}: ${source}`).toBeGreaterThanOrEqual(0);
-                expect(translatedSecond, `${language}: ${source}`).toBeGreaterThanOrEqual(0);
-                const between = translatedFirst < translatedSecond
-                    ? target.slice(translatedFirst + first[0].length, translatedSecond)
-                    : target.slice(translatedSecond + secondToken.length, translatedFirst);
-                expect(hasWord(between), `${language}: ${source} => ${target}`).toBe(true);
+                const target = indexedCatalogs[language]?.[source];
+                if (!target) throw new Error(`Missing ${language} translation for ${source}`);
+                const sourceTokens = [...source.matchAll(tokens)];
+                const pairsWithWords = sourceTokens.slice(0, -1).flatMap((first, index) => {
+                    const second = sourceTokens[index + 1];
+                    return hasWord(source.slice(first.index + first[0].length, second.index)) ? [[first[0], second[0]]] : [];
+                });
+                expect(pairsWithWords.length, `${language}: ${source}`).toBeGreaterThan(0);
+                for (const pair of pairsWithWords) {
+                    const ordered = pair.map((token) => ({ token, index: target.indexOf(token) })).sort((a, b) => a.index - b.index);
+                    const [first, second] = ordered;
+                    expect(first.index, `${language}: ${source}`).toBeGreaterThanOrEqual(0);
+                    const between = target.slice(first.index + first.token.length, second.index).replace(tokens, '');
+                    expect(hasWord(between), `${language}: ${source} => ${target}`).toBe(true);
+                }
             }
         }
     });
