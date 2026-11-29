@@ -204,6 +204,7 @@ function recoverField(text: string, { exact, templates }: NoticeIndex): NoticeMe
 const IMPORT_SEPARATOR = ' · ';
 let importedIndex: NoticeIndex | undefined;
 let failedIndex: NoticeIndex | undefined;
+let removedTelegramIndex: NoticeIndex | undefined;
 
 function recoverImportSummary(text: string): NoticeCopy['title'] {
     const separatorAt = text.indexOf(IMPORT_SEPARATOR);
@@ -250,7 +251,16 @@ export function recoverLegacyNotice(title: string, body: string): NoticeCopy | u
     let titleCopy = recoverLegacyNoticeCopy(title, 'title');
     const isImport = titleCopy && ('parts' in titleCopy ||
         ['Import failed', 'Imported 1 file', 'Imported {count} files'].includes(titleCopy.source));
-    const bodyCopy = (isImport ? recoverLegacyImportBody(body) : undefined) ?? recoverLegacyNoticeCopy(body, 'body');
+    // This exact sentence can be shared by unrelated translations in the
+    // full catalogue. Resolve it against its own source key before leaving it
+    // as untranslated legacy text.
+    const removedTelegram = recoverField(
+        body,
+        removedTelegramIndex ??= indexNoticeSources(['Nothing was removed from Telegram.']),
+    );
+    const bodyCopy = (isImport ? recoverLegacyImportBody(body) : undefined)
+        ?? removedTelegram
+        ?? recoverLegacyNoticeCopy(body, 'body');
     if (!titleCopy && bodyCopy && 'source' in bodyCopy) {
         // Some translations use the same title for canceling one or all uploads.
         const cancellation = bodyCopy.source === 'The upload is still running.' ? 'Could not cancel upload'
