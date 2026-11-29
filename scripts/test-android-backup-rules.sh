@@ -5,7 +5,6 @@ python3 - <<'PY'
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ANDROID = "{http://schemas.android.com/apk/res/android}"
 root = Path("build/android/app/src/main/res/xml")
 
 def exclusions(path, section=None):
@@ -14,7 +13,7 @@ def exclusions(path, section=None):
     if parent is None:
         raise SystemExit(f"{path}: missing {section}")
     return {
-        (node.attrib.get(ANDROID + "domain"), node.attrib.get(ANDROID + "path"))
+        (node.attrib.get("domain"), node.attrib.get("path"))
         for node in parent.findall("exclude")
     }
 
