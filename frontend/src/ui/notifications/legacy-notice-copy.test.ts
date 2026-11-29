@@ -12,6 +12,12 @@ describe('recovering saved notification copy', () => {
             body: { source: 'Your uploads are still running.' },
         });
     });
+    it('recovers a historical Simplified Chinese Telegram notice', () => {
+        expect(recoverLegacyNoticeCopy('电报中没有任何内容被删除。', 'body')).toEqual({
+            source: 'Nothing was removed from Telegram.',
+        });
+    });
+
     it('identifies known English and Hindi notices without the saved locale', () => {
         expect(recoverLegacyNoticeCopy('Could not join drive', 'title')).toEqual({ source: 'Could not join drive' });
         expect(recoverLegacyNoticeCopy('अनुरोध स्वीकृत', 'title')).toEqual({ source: 'Request approved' });
