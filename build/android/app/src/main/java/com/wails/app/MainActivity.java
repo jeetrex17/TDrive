@@ -347,6 +347,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (!request.isForMainFrame()) return true;
                 return handleWebViewNavigation(request.getUrl().toString());
             }
 
