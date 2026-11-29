@@ -277,9 +277,10 @@ public class MainActivity extends AppCompatActivity {
             @Nullable
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                // Handle wails.localhost requests
-                if (request.getUrl().getHost() != null &&
-                        request.getUrl().getHost().equals(WAILS_HOST)) {
+                // The native JavaScript bridge is attached to every frame.
+                // Only serve the app origin and its scoped loopback media
+                // capabilities; never load remote pages or subframes here.
+                if (WebViewOriginPolicy.isAppOrigin(request.getUrl())) {
 
                     // For wails API calls (runtime, capabilities, etc.) pass the
                     // full URL including the query string, because
@@ -331,7 +332,27 @@ public class MainActivity extends AppCompatActivity {
                     return assetLoader.shouldInterceptRequest(request.getUrl());
                 }
 
-                return super.shouldInterceptRequest(view, request);
+                if (WebViewOriginPolicy.isLoopbackMediaOrigin(request.getUrl())) {
+                    return super.shouldInterceptRequest(view, request);
+                }
+
+                return new WebResourceResponse(
+                        "text/plain",
+                        "UTF-8",
+                        403,
+                        "Forbidden",
+                        new java.util.HashMap<>(),
+                        new java.io.ByteArrayInputStream(new byte[0]));
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return handleWebViewNavigation(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleWebViewNavigation(Uri.parse(url));
             }
 
             @Override
@@ -403,6 +424,22 @@ public class MainActivity extends AppCompatActivity {
         String script = "window.__tdriveSystemTextScale=" + scale
                 + ";window.dispatchEvent(new CustomEvent('tdrive:system-text-scale',{detail:{scale:window.__tdriveSystemTextScale}}));";
         webView.evaluateJavascript(script, null);
+    }
+
+    private boolean handleWebViewNavigation(Uri uri) {
+        if (WebViewOriginPolicy.isAppOrigin(uri)) return false;
+        if (WebViewOriginPolicy.isExternalWebLink(uri)) {
+            // Open external HTTP(S) links outside the WebView. The native
+            // JavaScript bridge must never be exposed to third-party pages.
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (Exception error) {
+                Log.w(TAG, "Could not open external link");
+            }
+        }
+        // Block file:, content:, javascript:, intent: and every other
+        // non-app scheme from becoming a WebView document.
+        return true;
     }
 
     private void loadApplication() {
