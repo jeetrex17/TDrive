@@ -96,7 +96,7 @@ describe('FileList', () => {
 
         expect(body).toContain('data-family="video"');
         // The glyph cannot tell mkv from mp4, so the extension stays in the name.
-        expect(body).toContain('<span class="row-label">clip.mkv</span>');
+        expect(body).toContain('<span class="row-label"><bdi>clip.mkv</bdi></span>');
         expect(body).not.toContain('file-ext-text');
     });
 
@@ -120,6 +120,6 @@ describe('FileList', () => {
         const { body } = render(FileList);
 
         expect(body).toContain(`title="${longName}"`);
-        expect(body).toContain('<span class="row-label">@Jesseverse_The_Mentalist');
+        expect(body).toContain(`<span class="row-label"><bdi>${longName}</bdi></span>`);
     });
 });

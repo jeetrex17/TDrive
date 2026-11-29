@@ -1544,8 +1544,9 @@ async function runDesktopImport(paths: string[], parentID: string, encrypt: bool
         }
     } catch (error) {
         if (generation !== transferSurfaceGeneration) return;
-        importError = humanizeBackendError(error);
-        if (!state.cancelingUpload && !importCompletion) notify({ level: 'error', title: noticeMessage('Import failed'), body: importError });
+        const body = backendErrorNotice(error);
+        importError = renderNoticeText(body);
+        if (!state.cancelingUpload && !importCompletion) notify({ level: 'error', title: noticeMessage('Import failed'), body });
         if (!importCompletion && !state.importBatch) pushTransferStart({ id: IMPORT_TRANSFER_ID, direction: 'up', name: desktopText('Import failed'), total: 0 });
     } finally {
         if (generation === transferSurfaceGeneration) {

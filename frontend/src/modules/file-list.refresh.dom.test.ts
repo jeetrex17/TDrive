@@ -239,6 +239,36 @@ it.each([true, false])('shows an actionable navigation failure (offline=%s)', as
     expect(deps.refresh).toHaveBeenCalledTimes(1);
 });
 
+it('retranslates an open folder permission error when the language changes', async () => {
+    setLocalePreference('hi');
+    api.getFolderContents.mockRejectedValue(new Error('permission denied'));
+    refreshFiles();
+    await expectText('आपके पास यह कार्रवाई करने की अनुमति नहीं है।');
+
+    const description = list.querySelector('.file-state-body');
+    expect(description?.getAttribute('lang')).toBe('hi');
+
+    setLocalePreference('en');
+    flushSync();
+
+    expect(description?.getAttribute('lang')).toBe('en');
+    expect(description?.textContent).toBe("You don't have permission to do that.");
+    expect(api.getFolderContents).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an unrecognized folder diagnostic literal when the language changes', async () => {
+    const diagnostic = 'Local index generation 42 is unavailable';
+    api.getFolderContents.mockRejectedValue(new Error(diagnostic));
+    refreshFiles();
+    await expectText(diagnostic);
+
+    setLocalePreference('hi');
+    flushSync();
+
+    expect(list.querySelector('.file-state-body')?.textContent).toBe(diagnostic);
+    expect(api.getFolderContents).toHaveBeenCalledTimes(1);
+});
+
 it('offers the upload picker and New folder in an empty desktop folder', async () => {
     api.getFolderContents.mockResolvedValue({ folders: [], files: [] });
     refreshFiles(); await expectText('This folder is empty');

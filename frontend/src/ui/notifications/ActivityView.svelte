@@ -1,6 +1,6 @@
 <script lang="ts">
     import { desktopCopy, desktopLocale, type DesktopTranslator } from '../i18n/desktop-copy';
-    import { localizeNotice } from './notice-copy';
+    import { localizeNotice, type NoticeText } from './notice-copy';
     import { onDestroy, tick } from 'svelte';
     import { readable } from 'svelte/store';
     import { MediaQuery } from 'svelte/reactivity';
@@ -69,9 +69,23 @@
     const localizedNotices = $derived($historyEvents
         .filter((entry): entry is NoticeEvent => entry.kind === 'event')
         .map((entry) => localizeNotice(entry, $desktopCopy)));
+    function matchesLiteral(value: NoticeText, term: string): boolean {
+        if (typeof value === 'string') return value.toLowerCase().includes(term);
+        if ('parts' in value) return value.parts.some((part) => matchesLiteral(part, term));
+        return Object.values(value.values ?? {}).some((part) => typeof part === 'string' && part.toLowerCase().includes(term));
+    }
+
     const notices = $derived.by(() => {
-        const term = query.trim().toLocaleLowerCase($desktopLocale);
-        return term ? localizedNotices.filter((entry) => `${entry.title} ${entry.body}`.toLocaleLowerCase($desktopLocale).includes(term)) : localizedNotices;
+        const term = query.trim();
+        if (!term) return localizedNotices;
+        const language = $desktopLocale;
+        const localTerm = term.toLocaleLowerCase(language);
+        // Filenames and diagnostics can use a different language than the UI.
+        const literalTerm = term.toLowerCase();
+        return localizedNotices.filter((entry) =>
+            `${entry.title} ${entry.body}`.toLocaleLowerCase(language).includes(localTerm)
+            || matchesLiteral(entry.copy?.title ?? entry.title, literalTerm)
+            || matchesLiteral(entry.copy?.body ?? entry.body, literalTerm));
     });
     // The bell's rows open a batch by its aggregate transfer id.
     const selectedTransfer = $derived(transfers.find((entry) => entry.id === selectedId || (entry.kind === 'batch' && entry.batch.transferId === selectedId)) ?? transfers[0]);

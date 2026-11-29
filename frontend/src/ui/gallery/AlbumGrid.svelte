@@ -4,6 +4,7 @@
     // media folders costs a viewport of DOM rather than a tile per folder.
     import { onMount, tick } from 'svelte';
     import { rowOffset, rowWindowFor } from '../file-list/row-window';
+    import { inlineArrowStep } from '../i18n/inline-arrow';
     import AlbumTileView from './AlbumTile.svelte';
     import { albumsView } from './gallery-store';
     import { showPhotos } from '../../modules/gallery';
@@ -67,11 +68,10 @@
         const index = Number(tile.dataset.index ?? focusedIndex);
         const perScreen = metrics.columns * Math.max(1, Math.floor(height / metrics.rowPitch));
         const steps: Record<string, number> = {
-            ArrowLeft: -1, ArrowRight: 1,
             ArrowUp: -metrics.columns, ArrowDown: metrics.columns,
             PageUp: -perScreen, PageDown: perScreen,
         };
-        const step = steps[event.key];
+        const step = inlineArrowStep(event.key, grid ?? tile) || steps[event.key];
         if (step === undefined && event.key !== 'Home' && event.key !== 'End') return;
         event.preventDefault();
         const target = Math.max(0, Math.min(tiles.length - 1, event.key === 'Home' ? 0 : event.key === 'End' ? tiles.length - 1 : index + step));

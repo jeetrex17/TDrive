@@ -15,10 +15,37 @@ const importBodyGroups = [
     ['1 item had errors', '{count} items had errors'],
 ] as const;
 
-// Version 1 saved only the rendered fields, including the language selected at
-// the time. Limit recovery to copy that first-party notice producers emitted.
-// The rest can contain a filename, a server diagnostic, or app copy whose
-// surrounding context was lost. Keep its recorded wording.
+// Legacy records saved the rendered fields without their original templates.
+// Match a body only when its title identifies a producer that used that template.
+// A matching body alone might be a filename or diagnostic.
+const noticeBodies: ReadonlyMap<string, string> = new Map([
+    ['Choose one file', 'Select the original file for this upload.'],
+    ['Could not cancel download', 'Your download is still running.'],
+    ['Could not cancel upload', 'The upload is still running.'],
+    ['Could not cancel uploads', 'Your uploads are still running.'],
+    ['Could not delete {count} files', '{detail} Open Transfers for the rest.'],
+    ['Could not delete {count} folders', '{detail} Open Transfers for the rest.'],
+    ['Could not delete {count} items', '{detail} Open Transfers for the rest.'],
+    ['Could not eject Tdrive', 'The drive could not be ejected. Try again.'],
+    ['Could not load drives', 'The drive list could not be loaded.'],
+    ['Could not load your drive', 'Your TDrive is configured, but its local view could not be opened. Try refreshing.'],
+    ['Could not mount {name}', 'The drive could not be mounted. Try again.'],
+    ['Could not reach your Downloads folder', '{name} is saved inside TDrive. Try saving it again from Transfers.'],
+    ['Could not read the selection', 'Please try again.'],
+    ['Download unavailable', 'Refresh the drive and select the items again.'],
+    ['Drive refresh is unavailable', 'Showing the local view. Check your connection and refresh again.'],
+    ['Encryption status is unavailable', 'Uploads stay unavailable until the drive status can be refreshed.'],
+    ['Removed {name}', 'Nothing was removed from Telegram.'],
+    ['Request approved', 'Joined the drive.'],
+    ['Review biometric enrollment', 'Biometric enrollment could not be removed. Open encryption settings and disable biometric unlock before trying again.'],
+    ['Screen recovery needed', "TDrive couldn't finish drawing this screen. Your stored files are safe."],
+    ['TDrive {version} is available', 'Open the account menu to update.'],
+    ['TDrive {version} is ready', 'Restart to update from the account menu.'],
+    ['Too many downloads', 'Select up to {count} items at a time.'],
+    ["You're offline", 'Saved files are available. Reconnect to sync.'],
+]);
+const importFallback = 'The import stopped before it could finish.';
+
 const noticeSources: Readonly<Record<NoticeField, readonly string[]>> = {
     title: [
         'Choose one file',
@@ -87,32 +114,7 @@ const noticeSources: Readonly<Record<NoticeField, readonly string[]>> = {
         '{count} of {length} moves failed',
         '{name} files cannot be opened yet',
     ],
-    body: [
-        ...importBodyGroups.flat(),
-        'Biometric enrollment could not be removed. Open encryption settings and disable biometric unlock before trying again.',
-        'Joined the drive.',
-        'Nothing was removed from Telegram.',
-        'Open the account menu to update.',
-        'Please try again.',
-        'Refresh the drive and select the items again.',
-        'Restart to update from the account menu.',
-        'Saved files are available. Reconnect to sync.',
-        'Select the original file for this upload.',
-        'Select up to {count} items at a time.',
-        'Showing the local view. Check your connection and refresh again.',
-        'The drive could not be ejected. Try again.',
-        'The drive could not be mounted. Try again.',
-        'The drive list could not be loaded.',
-        'The import stopped before it could finish.',
-        'The upload is still running.',
-        "TDrive couldn't finish drawing this screen. Your stored files are safe.",
-        'Uploads stay unavailable until the drive status can be refreshed.',
-        'Your download is still running.',
-        'Your TDrive is configured, but its local view could not be opened. Try refreshing.',
-        'Your uploads are still running.',
-        '{detail} Open Transfers for the rest.',
-        '{name} is saved inside TDrive. Try saving it again from Transfers.',
-    ],
+    body: [...new Set(noticeBodies.values()), ...importBodyGroups.flat(), importFallback],
 };
 
 const MAX_LEGACY_TEXT_LENGTH = 300;
@@ -254,14 +256,19 @@ export function recoverLegacyNotice(title: string, body: string): NoticeCopy | u
     let titleCopy = recoverLegacyNoticeCopy(title, 'title');
     const isImport = titleCopy && ('parts' in titleCopy ||
         ['Import failed', 'Imported 1 file', 'Imported {count} files'].includes(titleCopy.source));
-    const bodyCopy = (isImport ? recoverLegacyImportBody(body) : undefined) ?? recoverLegacyNoticeCopy(body, 'body');
-    if (!titleCopy && bodyCopy && 'source' in bodyCopy) {
+    const matchedBody = recoverLegacyNoticeCopy(body, 'body');
+    const bodySource = matchedBody && 'source' in matchedBody ? matchedBody.source : undefined;
+    if (!titleCopy && bodySource) {
         // Some translations use the same title for canceling one or all uploads.
-        const cancellation = bodyCopy.source === 'The upload is still running.' ? 'Could not cancel upload'
-            : bodyCopy.source === 'Your uploads are still running.' ? 'Could not cancel uploads'
-            : undefined;
-        if (cancellation && noticeVariants(cancellation).has(title)) titleCopy = { source: cancellation };
+        const cancellation = ['Could not cancel upload', 'Could not cancel uploads']
+            .find((source) => noticeBodies.get(source) === bodySource && noticeVariants(source).has(title));
+        if (cancellation) titleCopy = { source: cancellation };
     }
-    if (!titleCopy && !bodyCopy) return;
-    return { ...(titleCopy && { title: titleCopy }), ...(bodyCopy && { body: bodyCopy }) };
+    if (!titleCopy) return;
+
+    const titleSource = 'source' in titleCopy ? titleCopy.source : '';
+    const expectedBody = isImport ? importFallback : noticeBodies.get(titleSource);
+    const bodyCopy = (isImport ? recoverLegacyImportBody(body) : undefined)
+        ?? (bodySource && bodySource === expectedBody ? matchedBody : undefined);
+    return { title: titleCopy, ...(bodyCopy && { body: bodyCopy }) };
 }

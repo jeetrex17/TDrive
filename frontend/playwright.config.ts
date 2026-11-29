@@ -37,7 +37,7 @@ export default defineConfig({
         // visibility and the screenshot guard in the engine Apple apps use.
         {
             name: 'webkit-media',
-            testMatch: /(video|biometric|scrollbars|visual)\.spec\.ts/,
+            testMatch: /(video|biometric|scrollbars|visual|rtl-layout)\.spec\.ts/,
             use: {
                 ...devices['Desktop Safari'],
                 viewport: { width: 1280, height: 800 },

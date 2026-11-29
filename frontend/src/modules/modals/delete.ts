@@ -102,7 +102,7 @@ async function undoDelete(objectIds: string[], channelId: number): Promise<void>
         return;
     }
     let restored = 0;
-    const reasons: string[] = [];
+    let reason: string | NoticeMessage | undefined;
     let switchedDrive = false;
     for (const objectId of objectIds) {
         if (activeChannelId() !== channelId) {
@@ -112,9 +112,9 @@ async function undoDelete(objectIds: string[], channelId: number): Promise<void>
         try {
             const result = await restoreFromTrash(channelId, objectId);
             if (result.ok) restored += 1;
-            else reasons.push(humanizeBackendError(result.error));
+            else reason ??= backendErrorNotice(result.error);
         } catch (error) {
-            reasons.push(humanizeBackendError(error));
+            reason ??= backendErrorNotice(error);
         }
     }
     if (restored > 0) {
@@ -124,8 +124,8 @@ async function undoDelete(objectIds: string[], channelId: number): Promise<void>
     if (switchedDrive) {
         notify({ level: 'info', title: desktopText('Switch back to that drive to restore from the Trash') });
     }
-    if (reasons.length > 0) {
-        notify({ level: 'error', title: noticeMessage('Could not restore from the Trash'), body: reasons[0] });
+    if (reason !== undefined) {
+        notify({ level: 'error', title: noticeMessage('Could not restore from the Trash'), body: reason });
     }
 }
 

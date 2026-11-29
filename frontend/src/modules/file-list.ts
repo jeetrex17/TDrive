@@ -3,7 +3,7 @@
 import { state, resetFolderCaches } from '../state';
 import { splitNameAndExt, formatDate, formatBytes, isApplePlatform } from '../utils';
 import { isOffline } from './connectivity';
-import { humanizeBackendError } from './errors';
+import { backendErrorNotice } from './errors';
 import { tick } from 'svelte';
 import { get, readonly, writable } from 'svelte/store';
 import { breadcrumbPath } from '../ui/chrome/breadcrumb-store';
@@ -44,6 +44,7 @@ import { openMoveModal } from './modals/move';
 import { showRowContextMenu } from './context-menu';
 import type { FileCommandItem, FileListAction, FileListFileRow, FileListRow, FileListUploaderChip, FileThumbnailIdentity, FolderCommandItem, FolderListRow, PendingFolderListRow } from '../ui/file-list/types';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { inlineArrowStep } from '../ui/i18n/inline-arrow';
 
 type FileRowInput = {
     id?: string | number;
@@ -891,7 +892,7 @@ function publishRefreshError(list: HTMLElement, request: FileRefreshRequest, err
         list,
         'error',
         { key: offline ? 'offline' : 'folderLoadError' },
-        offline ? { key: 'offlineFolderHelp' } : humanizeBackendError(error),
+        offline ? { key: 'offlineFolderHelp' } : backendErrorNotice(error),
         { label: { key: 'retry' }, onClick: () => appActions().refreshFiles() },
     );
 }
@@ -1119,9 +1120,8 @@ function handleListKeyDown(e: KeyboardEvent) {
     const action = target?.closest<HTMLButtonElement>('.row-actions button');
     if (action) {
         if (e.altKey || e.ctrlKey || e.metaKey) return;
-        if (e.key !== 'ArrowLeft' && e.key !== 'Escape') return;
         const row = action.closest<HTMLElement>('.drive-row');
-        if (!row) return;
+        if (!row || (e.key !== 'Escape' && inlineArrowStep(e.key, row) !== -1)) return;
         e.preventDefault();
         setFocusedRow(row, { preventScroll: true });
         return;
@@ -1175,7 +1175,9 @@ function handleListKeyDown(e: KeyboardEvent) {
         case 'End':
             targetIndex = logicalRows.length - 1;
             break;
+        case 'ArrowLeft':
         case 'ArrowRight': {
+            if (inlineArrowStep(e.key, current) !== 1) return;
             const firstAction = current.querySelector<HTMLButtonElement>('.row-actions button:not(:disabled)');
             if (!firstAction) return;
             e.preventDefault();

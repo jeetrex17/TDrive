@@ -1,4 +1,5 @@
 import type { WorkspaceKey, WorkspaceValues } from '../i18n/workspace-messages';
+import type { NoticeMessage } from '../notifications/notice-copy';
 
 export type FileListActionKind = 'open' | 'play' | 'download' | 'restore' | 'purge';
 
@@ -103,7 +104,7 @@ export type PendingFolderListRow = {
 
 export type FileListRow = FolderListRow | FileListFileRow | PendingFolderListRow;
 
-export type FileListText = string | Readonly<{
+export type FileListText = string | NoticeMessage | Readonly<{
     key: WorkspaceKey;
     values?: WorkspaceValues;
 }>;

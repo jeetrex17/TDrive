@@ -1,6 +1,7 @@
 <script lang="ts">
     import FolderIcon from '@lucide/svelte/icons/folder';
     import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+    import { desktopCopyFor } from '../i18n/desktop-copy';
     import type { Locale } from '../i18n/messages';
     import { workspaceText } from '../i18n/workspace-messages';
     import type { FileListStateAction, FileListText } from './types';
@@ -23,8 +24,12 @@
         locale = 'en',
     }: FileStateProps = $props();
 
+    const desktopText = $derived(desktopCopyFor(locale));
+
     function text(value: FileListText): string {
-        return typeof value === 'string' ? value : workspaceText(value.key, locale, value.values);
+        if (typeof value === 'string') return value;
+        if ('key' in value) return workspaceText(value.key, locale, value.values);
+        return desktopText(value.source, value.values);
     }
 </script>
 

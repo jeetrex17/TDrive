@@ -292,7 +292,7 @@ test('canceling native authentication keeps encrypted work stopped and discards 
     await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
 });
 
-test('canceled enrollment reports remaining device access when native cleanup fails', async ({ page }) => {
+test('canceled enrollment saves cleanup guidance that follows the selected desktop language', async ({ page }) => {
     const mock = await bootTDrive(page, {
         EncryptionStatus: resolves(locked), BiometricStatus: resolves(biometric),
         EnableBiometricUnlock: deferred('cleanup-failure', { ok: false, error: { code: 'biometric_cleanup_required', message: 'Private native details' } }),
@@ -306,10 +306,28 @@ test('canceled enrollment reports remaining device access when native cleanup fa
     await expect.poll(async () => (await mock.calls('EnableBiometricUnlock')).length).toBe(1);
     await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(settings).toBeHidden();
+
+    await openSettingsSection(page, 'Language');
+    await page.locator('#settings-language').selectOption('hi');
+    await page.keyboard.press('Escape');
     await mock.release('cleanup-failure');
-    await expect(page.getByText('Biometric enrollment could not be removed. Open encryption settings and disable biometric unlock before trying again.', { exact: true })).toBeVisible();
+    const hindiDetail = 'बायोमेट्रिक पंजीकरण हटाया नहीं जा सका। फिर कोशिश करने से पहले एन्क्रिप्शन सेटिंग खोलें और बायोमेट्रिक अनलॉक बंद करें।';
+    await expect(page.locator('.toast-error')).toContainText(hindiDetail);
     await expect(page.getByText('Private native details', { exact: true })).toHaveCount(0);
-    await expect(settings).toBeHidden();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('tdrive.transfers.v1'))).toContain(hindiDetail);
+
+    await page.locator('#profile-trigger').click();
+    await page.locator('#profile-menu-settings').click();
+    await page.locator('#settings-nav-language').click();
+    await page.locator('#settings-language').selectOption('en');
+    await page.reload();
+    await page.locator('#notif-bell').click();
+    const activity = page.getByRole('dialog', { name: 'Activity', exact: true });
+    await activity.getByRole('tab', { name: 'Notifications', exact: true }).click();
+    await activity.getByRole('button', { name: 'View Review biometric enrollment', exact: true }).click();
+    const details = activity.getByRole('region', { name: 'Details for Review biometric enrollment', exact: true });
+    await expect(details).toContainText('Biometric enrollment could not be removed. Open encryption settings and disable biometric unlock before trying again.');
+    await expect(details).not.toContainText('Private native details');
 });
 
 for (const platform of ['desktop', 'android'] as const) {

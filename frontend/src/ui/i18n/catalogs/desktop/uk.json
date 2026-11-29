@@ -621,7 +621,7 @@
   "This file changed in Telegram. Start a fresh download from Files.": "Цей файл змінено в Telegram. Почніть нове завантаження з файлів.",
   "This file was canceled.": "Цей файл скасовано.",
   "This folder may be out of date.": "Ця папка може бути застарілою.",
-  "This hint is shown when TDrive asks for your encryption password. It is not encrypted, so don't put the password itself here.": "Ця підказка відображається, коли TDrive запитує ваш пароль шифрування. Він не зашифрований, тому не вставляйте тут сам пароль.",
+  "This hint is shown when TDrive asks for your encryption password. It is not encrypted, so don't put the password itself here.": "Ця підказка відображається, коли TDrive запитує пароль шифрування. Підказка не шифрується, тому не вказуйте в ній сам пароль.",
   "This photo could not be shown.": "Це фото не вдалося показати.",
   "This track uses image-based subtitles. Saved text styles won't change it.": "Цей трек використовує субтитри на основі зображень. Збережені стилі тексту не змінять його.",
   "This video can't be played on this device.": "Це відео не можна відтворювати на цьому пристрої.",

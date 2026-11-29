@@ -15,7 +15,7 @@ import type { TrashEntry } from '../../api/trash';
 import { buildFileRow, buildFolderRow, fileThumbnailIdentity, renderFileListRows, renderFileState } from '../file-list';
 import { askPurgeTrashEntry, loadTrash, restoreEntry, trashEntries } from './controller';
 import { entryOrigin, purgeCountdown } from '../../ui/trash/trash-view';
-import type { FileListAction, FileListFileRow, FolderListRow } from '../../ui/file-list/types';
+import type { FileListAction, FileListFileRow, FileListText, FolderListRow } from '../../ui/file-list/types';
 import { setFileThumbnailsActive } from '../../ui/file-list/file-thumbnail-controller';
 import { fileListColumnMode } from '../../ui/file-list/column-mode-store';
 import { clearSidebarVirtualView, setSidebarVirtualView } from '../../ui/sidebar/sidebar-store';
@@ -155,7 +155,7 @@ export function renderTrashRows(): void {
  * The trash could not be read. It is the file list's own error state, with a
  * retry, so a failure here looks like a failure anywhere else in the drive.
  */
-export function renderTrashError(message: string): void {
+export function renderTrashError(message: FileListText): void {
     const list = document.getElementById('file-list');
     if (!list) return;
     renderFileState(list, 'error', 'The trash could not be opened', message, {

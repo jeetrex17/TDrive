@@ -13,8 +13,9 @@ describe('recovering saved notification copy', () => {
         });
     });
     it('recovers a historical Simplified Chinese Telegram notice', () => {
-        expect(recoverLegacyNoticeCopy('电报中没有任何内容被删除。', 'body')).toEqual({
-            source: 'Nothing was removed from Telegram.',
+        expect(recoverLegacyNotice('Removed Archive', '电报中没有任何内容被删除。')).toEqual({
+            title: { source: 'Removed {name}', values: { name: 'Archive' } },
+            body: { source: 'Nothing was removed from Telegram.' },
         });
     });
 
@@ -27,6 +28,25 @@ describe('recovering saved notification copy', () => {
         }
         expect(recoverLegacyNoticeCopy('tdrive v2.3.0 جاهز', 'title')).toEqual({
             source: 'TDrive {version} is ready', values: { version: 'v2.3.0' },
+        });
+    });
+
+    it.each([
+        ['Copy did not finish', 'Please try again.'],
+        ['Could not join drive', 'Nothing was removed from Telegram.'],
+        ['Could not cancel download', 'The upload is still running.'],
+    ])('leaves the literal body of %s untranslated', (title, body) => {
+        expect(recoverLegacyNotice(title, body)).toEqual({ title: { source: title } });
+    });
+
+    it('does not translate a matching diagnostic when the producer is unknown', () => {
+        expect(recoverLegacyNotice('Unrecognized failure', 'Please try again.')).toBeUndefined();
+    });
+
+    it('recovers a genuine old retry instruction from the selection producer', () => {
+        expect(recoverLegacyNotice('Could not read the selection', 'Please try again.')).toEqual({
+            title: { source: 'Could not read the selection' },
+            body: { source: 'Please try again.' },
         });
     });
 
@@ -94,6 +114,10 @@ describe('recovering saved notification copy', () => {
             separator: '  ·  ',
         });
         expect(recoverLegacyImportBody('rpc error  ·  4 विफल')).toBeUndefined();
+        expect(recoverLegacyNotice('Import failed', '2 विफल  ·  rpc error')).toEqual({
+            title: { source: 'Import failed' },
+            body: { parts: [{ source: '{count} failed', values: { count: '2' } }, 'rpc error'], separator: '  ·  ' },
+        });
     });
 
     it('leaves unrecognized text, unrelated catalog strings, and partial matches alone', () => {

@@ -81,6 +81,53 @@ describe('desktop copy', () => {
         expect(desktopCopyFor('zh-TW')('Saving…')).toBe('正在儲存…');
     });
 
+    it.each([
+        ['fr', 'Keep', 'Conserver'],
+        ['fr', 'Discard bytes', 'Supprimer les données téléchargées'],
+        ['fr', 'Discard parts', 'Supprimer les parties déjà téléversées'],
+        ['fr', 'Cancel upload', 'Annuler le téléversement'],
+        ['fr', 'Cancel all uploads', 'Annuler tous les téléversements'],
+        ['fr', 'Stop saving', 'Arrêter l’enregistrement'],
+        ['ko', 'Join', '참여'],
+        ['ko', 'Leave', '나가기'],
+        ['ru', 'Stop saving', 'Остановить сохранение'],
+        ['ur', 'Unlock', 'ان لاک کریں'],
+        ['zh-CN', 'Refresh', '刷新'],
+        ['zh-CN', 'Stop saving', '停止保存'],
+        ['zh-TW', 'Continue', '繼續'],
+        ['zh-TW', 'Join', '加入'],
+        ['zh-TW', 'Leave', '離開'],
+        ['zh-TW', 'Stop saving', '停止儲存'],
+        ['zh-TW', 'Unlock', '解鎖'],
+    ] as const)('uses the intended desktop action in %s for %s', (language, label, expected) => {
+        expect(desktopCopyFor(language)(label)).toBe(expected);
+    });
+
+    it.each([
+        ['fr', 'Cet indice n’est pas chiffré'],
+        ['pl', 'Wskazówka nie jest zaszyfrowana'],
+        ['pt-BR', 'A dica não é criptografada'],
+        ['pt-PT', 'A dica não é encriptada'],
+        ['ru', 'Подсказка не шифруется'],
+        ['uk', 'Підказка не шифрується'],
+    ] as const)('names the unencrypted hint explicitly in %s', (language, hintClause) => {
+        const warning = "This hint is shown when TDrive asks for your encryption password. It is not encrypted, so don't put the password itself here.";
+        expect(desktopCopyFor(language)(warning)).toContain(hintClause);
+    });
+
+    it('distinguishes the Japanese oversized-file count from the per-file limit', () => {
+        const warning = desktopCopyFor('ja')(
+            "{count} files over {limit} will be skipped (Telegram's per-file limit).",
+            { count: 2, limit: '2.0 GB' },
+            { formatCount: true },
+        );
+        expect(warning).toBe('2.0 GB を超えるファイル 2 件はスキップされます（Telegram のファイルごとの上限）。');
+    });
+
+    it('identifies the completed and total file counts in Polish transfer progress', () => {
+        expect(desktopCopyFor('pl')('{done} of {total} files', { done: 2, total: 10 })).toBe('2 z 10 plików');
+    });
+
     it('uses CLDR one/few/many forms for Russian, Ukrainian and Polish counts', () => {
         expect(desktopCopyFor('ru')('{count} files', { count: 1 })).toBe('1 файл');
         expect(desktopCopyFor('ru')('{count} files', { count: 2 })).toBe('2 файла');

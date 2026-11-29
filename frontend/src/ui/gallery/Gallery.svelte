@@ -5,6 +5,7 @@
     import { isMobilePlatform } from '../../api';
     import { appActions } from '../../modules/app-actions';
     import { chooseFilesForCurrentFolder } from '../../modules/transfers';
+    import { inlineArrowStep } from '../i18n/inline-arrow';
     import GalleryCell from './GalleryCell.svelte';
     import { galleryView } from './gallery-store';
     import { createGalleryLayout, createGalleryScrollSpace, galleryWindow, indexAtOffset, offsetForIndex } from './gallery-layout';
@@ -74,20 +75,25 @@
     }
 
     async function onKeydown(event: KeyboardEvent): Promise<void> {
-        if (!source || event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+        if (!root || !source || event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
         const cell = (event.target as HTMLElement).closest<HTMLElement>('button.gallery-cell');
         if (!cell && event.target !== root) return;
         const index = Number(cell?.dataset.index ?? focusedIndex);
-        const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -layout.columns, ArrowDown: layout.columns, PageUp: -layout.columns * Math.max(1, Math.floor(height / layout.rowPitch)), PageDown: layout.columns * Math.max(1, Math.floor(height / layout.rowPitch)) };
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? source.timeline.totalCount - 1 : index + (offsets[event.key] ?? 0);
-        if (!(event.key in offsets) && event.key !== 'Home' && event.key !== 'End') return;
+        const perScreen = layout.columns * Math.max(1, Math.floor(height / layout.rowPitch));
+        const offsets: Record<string, number> = {
+            ArrowUp: -layout.columns, ArrowDown: layout.columns,
+            PageUp: -perScreen, PageDown: perScreen,
+        };
+        const step = inlineArrowStep(event.key, root) || offsets[event.key];
+        if (step === undefined && event.key !== 'Home' && event.key !== 'End') return;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? source.timeline.totalCount - 1 : index + step;
         event.preventDefault();
         const request = ++keyboardRequest;
         const target = Math.max(0, Math.min(source.timeline.totalCount - 1, next));
         const current = source;
         focusedIndex = target;
         const top = offsetForIndex(layout, target);
-        if (root && (top < scrollTop + layout.headerHeight || top + layout.cellSize > scrollTop + height)) {
+        if (top < scrollTop + layout.headerHeight || top + layout.cellSize > scrollTop + height) {
             root.scrollTop = scrollSpace.toPhysical(Math.max(0, top - layout.headerHeight));
             physicalScrollTop = root.scrollTop;
             scrollTop = scrollSpace.toLogical(root.scrollTop);

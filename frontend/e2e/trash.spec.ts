@@ -160,6 +160,25 @@ test('a trash that cannot be read offers a way to try again', async ({ page }) =
     await expect(list.locator('.drive-row')).toHaveCount(3);
 });
 
+test('an open Trash load error follows a language change without retrying', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('tdrive.locale.v1', 'hi'));
+    const mock = await bootTDrive(page, { ListTrash: rejects('permission denied') });
+    const list = await openTrash(page, 'desktop');
+    const description = list.locator('.file-state-body');
+    await expect(description).toHaveText('आपके पास यह कार्रवाई करने की अनुमति नहीं है।');
+    await expect(description).toHaveAttribute('lang', 'hi');
+
+    await page.locator('#profile-trigger').click();
+    await page.locator('#profile-menu-settings').click();
+    await page.locator('#settings-nav-language').click();
+    await page.locator('#settings-language').selectOption('en');
+    await page.keyboard.press('Escape');
+
+    await expect(description).toHaveText("You don't have permission to do that.");
+    await expect(description).toHaveAttribute('lang', 'en');
+    expect(await mock.calls('ListTrash')).toHaveLength(1);
+});
+
 test('the trash reads as the drive: same header, no folder trail, nothing to upload into', async ({ page }) => {
     await bootTDrive(page, { ListTrash: resolves(trashRows(Date.now())) });
     await openTrash(page, 'desktop');

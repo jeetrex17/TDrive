@@ -84,6 +84,8 @@
     <ErrorBoundary>
             <div
                 id="auth-wrapper"
+                lang="en"
+                dir="ltr"
                 hidden={$appView.kind !== 'auth'}
                 aria-hidden={$appView.kind === 'auth' ? undefined : 'true'}
             >

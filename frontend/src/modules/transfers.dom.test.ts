@@ -258,6 +258,21 @@ describe('aggregate import completion', () => {
         expect(errorNotifications[0].body).toContain('folder projection failed');
     });
 
+    it('publishes unexpected import failures with a translatable reason for Activity', async () => {
+        app.ImportPathsWithRetryForDrive.mockResolvedValueOnce({
+            result: { ok: false, error: { code: 'permission_denied', message: 'Private backend details' } },
+            retryFiles: [],
+        });
+
+        await importFolderWithParentID('');
+
+        expect(mocks.notify).toHaveBeenCalledWith({
+            level: 'error',
+            title: { source: 'Import failed' },
+            body: { source: "You don't have permission to do that." },
+        });
+    });
+
     it('keeps cancellation authoritative over a late fatal status', () => {
         handlers.get('import_start')?.();
         state.cancelingUpload = true;

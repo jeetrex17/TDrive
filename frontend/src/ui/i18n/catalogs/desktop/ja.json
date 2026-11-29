@@ -752,7 +752,7 @@
   "{count} files didn't upload": "{count} ファイルがアップロードされませんでした",
   "{count} files didn't upload to {drive}.": "{count}ファイルが{drive}にアップロードされませんでした。",
   "{count} files failed": "{count} ファイルが失敗しました",
-  "{count} files over {limit} will be skipped (Telegram's per-file limit).": "{count}{limit}以上のファイルはスキップされます（Telegram のファイルごとの制限）。",
+  "{count} files over {limit} will be skipped (Telegram's per-file limit).": "{limit} を超えるファイル {count} 件はスキップされます（Telegram のファイルごとの上限）。",
   "{count} files selected": "{count} ファイルが選択されました",
   "{count} files skipped (same name)": "{count}ファイルがスキップされた (同じ名前)",
   "{count} folders": "{count}フォルダ",

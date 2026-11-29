@@ -14,7 +14,7 @@ import { closeChannel } from '../../ui/channels/channel-store';
 import { noticeMessage, type NoticeMessage } from '../../ui/notifications/notice-copy';
 import { renderTrashError, renderTrashRows } from './view';
 import { appActions } from '../app-actions';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import { notify } from '../notifications';
 
 /** The busy key for an operation that spans the whole trash, not one row. */
@@ -25,7 +25,7 @@ export type TrashStatus = 'idle' | 'loading' | 'ready' | 'error';
 /** Always sorted newest-deleted first; nothing downstream re-sorts. */
 export const trashEntries = writable<TrashEntry[]>([]);
 export const trashStatus = writable<TrashStatus>('idle');
-export const trashError = writable('');
+const trashError = writable<string | NoticeMessage>('');
 /**
  * The object id of the row whose mutation is in flight, EMPTY_TRASH_KEY while
  * the whole trash is being emptied, or '' when idle. One key is enough: the
@@ -75,7 +75,7 @@ export async function loadTrash(): Promise<void> {
         if (generation !== loadGeneration) return;
         trashEntries.set([]);
         trashStatus.set('error');
-        trashError.set(humanizeBackendError(error));
+        trashError.set(backendErrorNotice(error));
         publishTrashRows();
     }
 }
@@ -151,7 +151,7 @@ async function mutate(
         }
         return true;
     } catch (error) {
-        reportMutationRefusal(failureTitle, humanizeBackendError(error));
+        reportMutationRefusal(failureTitle, backendErrorNotice(error));
         return false;
     } finally {
         trashBusyKey.set('');
@@ -166,7 +166,7 @@ async function mutate(
  * different request failed. As a dialog this was an inline alert; as a full view
  * the equivalent is a toast.
  */
-function reportMutationRefusal(title: NoticeMessage, message: string): void {
+function reportMutationRefusal(title: NoticeMessage, message: string | NoticeMessage): void {
     trashError.set(message);
     if (state.virtualView !== 'trash') return;
     notify({ level: 'error', title, body: message });

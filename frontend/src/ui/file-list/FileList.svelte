@@ -494,7 +494,7 @@
                     <span class="folder-chip" aria-hidden="true">
                         <FolderIcon size={20} strokeWidth={1.5} aria-hidden="true" />
                     </span>
-                    <span class="row-label">{row.name}</span>
+                    <span class="row-label"><bdi>{row.name}</bdi></span>
                     <span class="pending-indicator" aria-hidden="true"><LoaderCircleIcon size={12} strokeWidth={2.25} aria-hidden="true" /></span>
                 </div>
                 <div class="row-meta" role="gridcell" aria-colindex="2">Creating...</div>
@@ -524,7 +524,7 @@
                         <span class="folder-chip" aria-hidden="true">
                             <FolderIcon size={20} strokeWidth={1.5} aria-hidden="true" />
                         </span>
-                        <span class="row-label">{row.name}</span>
+                        <span class="row-label"><bdi>{row.name}</bdi></span>
                     {:else}
                         {@render fileIcon(row, 1.5)}
                         {#if row.encrypted}
@@ -533,7 +533,7 @@
                             </span>
                         {/if}
                         <span class="row-text file-row-title">
-                            <span class="row-label">{row.name}</span>
+                            <span class="row-label"><bdi>{row.name}</bdi></span>
                             {#if row.thumbnail && fileTypeFamily(row.ext) === 'video'}
                                 <FileWatchProgress identity={row.thumbnail} />
                             {/if}
