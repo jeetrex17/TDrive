@@ -3,7 +3,7 @@
 .upload-menu {
     position: absolute;
     top: calc(100% + 6px);
-    right: 0;
+    inset-inline-end: 0;
     z-index: var(--z-popover);
     display: flex;
     flex-direction: column;
@@ -18,6 +18,7 @@
     --motion-enter-scale: 0.985;
     animation: tdrive-surface-enter var(--motion-med) var(--ease-enter) both;
 }
+.upload-menu:dir(rtl) { transform-origin: top left; }
 .upload-menu-item {
     display: flex;
     align-items: center;
@@ -31,7 +32,7 @@
     color: var(--text-main);
     font-size: var(--type-base);
     font-weight: var(--weight-medium);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }

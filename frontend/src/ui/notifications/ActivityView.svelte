@@ -418,26 +418,28 @@
     .stacked .activity-back { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-md); margin: var(--space-2) var(--space-3) 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text-muted); font-size: var(--type-sm); }
     .stacked .notice-details { padding: var(--space-4); }
 
-    /* Desktop: docked to the right of the content panel, under its top bar,
+    /* Desktop: docked at the inline end of the content panel, under its top bar,
        full height. It is a column of the window rather than a window over it,
        so it has an edge and no shadow or scrim. */
     .activity-panel {
         position: absolute;
         /* The top bar's 48px and its hairline. */
         top: 49px;
-        right: 0;
+        inset-inline-end: 0;
         bottom: 0;
         z-index: calc(var(--z-selection) + 1);
         width: var(--activity-panel-width, 400px);
         display: flex;
         flex-direction: column;
-        border-left: 1px solid var(--color-border-soft);
+        border-inline-start: 1px solid var(--color-border-soft);
         background: var(--color-surface-0);
         color: var(--color-text-soft);
+        --activity-slide-x: 12px;
         animation: activity-panel-in var(--motion-med) var(--ease-enter);
     }
+    .activity-panel:dir(rtl) { --activity-slide-x: -12px; }
 
-    .activity-panel .activity-header { padding: var(--space-3) var(--space-2) var(--space-2) var(--space-4); }
+    .activity-panel .activity-header { padding-block: var(--space-3) var(--space-2); padding-inline: var(--space-4) var(--space-2); }
     .activity-panel h2 { font-size: var(--type-base); font-weight: var(--weight-semibold); }
     .activity-panel .clear-question { display: none; }
     .activity-panel .activity-toolbar { border-bottom: 0; padding-bottom: 0; gap: var(--space-2); }
@@ -450,7 +452,7 @@
     .activity-panel .activity-empty { padding: var(--space-4); }
 
     @keyframes activity-panel-in {
-        from { opacity: 0; transform: translateX(12px); }
+        from { opacity: 0; transform: translateX(var(--activity-slide-x)); }
     }
 
     @media (prefers-reduced-motion: reduce) {

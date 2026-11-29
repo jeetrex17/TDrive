@@ -190,6 +190,65 @@ test('Arabic mirrors Settings and keeps the selected language after reload', asy
     expect(ltrNav.x).toBeLessThan(ltrContent.x);
 });
 
+for (const [language, direction, width] of [['en', 'ltr', 1280], ['ar', 'rtl', 800], ['he', 'rtl', 1280]] as const) {
+    test(`desktop toolbar popups stay in view in ${language}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 600 });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.addInitScript((locale) => localStorage.setItem('tdrive.locale.v1', locale), language);
+        await bootTDrive(page);
+        await expect(page.locator('html')).toHaveAttribute('dir', direction);
+
+        const workspace = await page.locator('.main-content').boundingBox();
+        if (!workspace) throw new Error('Desktop workspace did not render');
+        const bell = page.locator('#notif-bell');
+
+        for (const [triggerId, menuId] of [['profile-trigger', 'profile-menu'], ['upload-btn', 'upload-menu']]) {
+            await test.step(`open ${menuId}`, async () => {
+                const trigger = page.locator(`#${triggerId}`);
+                const menu = page.locator(`#${menuId}`);
+                await trigger.click();
+                const bounds = await menu.boundingBox();
+                if (!bounds) throw new Error(`${menuId} did not open`);
+                expect.soft(bounds.x).toBeGreaterThanOrEqual(workspace.x);
+                expect.soft(bounds.x + bounds.width).toBeLessThanOrEqual(workspace.x + workspace.width);
+                await page.keyboard.press('Escape');
+                await expect(menu).toBeHidden();
+                await expect(trigger).toBeFocused();
+            });
+        }
+
+        await bell.hover();
+        const preview = page.locator('#notif-panel');
+        await expect(preview).toBeVisible();
+        const notificationBounds = await preview.boundingBox();
+        const bellBounds = await bell.boundingBox();
+        if (!notificationBounds || !bellBounds) throw new Error('Notification preview did not open');
+        expect.soft(notificationBounds.x).toBeGreaterThanOrEqual(12);
+        expect.soft(notificationBounds.x + notificationBounds.width).toBeLessThanOrEqual(width - 12);
+        const previewEdge = direction === 'rtl' ? notificationBounds.x : notificationBounds.x + notificationBounds.width;
+        const anchorEdge = direction === 'rtl' ? bellBounds.x : bellBounds.x + bellBounds.width;
+        expect.soft(previewEdge).toBeCloseTo(anchorEdge, 0);
+
+        await bell.click();
+        await expect(preview).toBeHidden();
+        const activity = page.locator('.main-content > .activity-panel[role="dialog"]');
+        await expect(activity).toBeVisible();
+        const panelBounds = await activity.boundingBox();
+        const fileListBounds = await page.locator('#file-list').boundingBox();
+        if (!panelBounds || !fileListBounds) throw new Error('Docked Activity did not render');
+        if (direction === 'rtl') {
+            expect.soft(panelBounds.x).toBeCloseTo(workspace.x + 1, 0);
+            expect.soft(fileListBounds.x).toBeGreaterThanOrEqual(panelBounds.x + panelBounds.width);
+        } else {
+            expect.soft(panelBounds.x + panelBounds.width).toBeCloseTo(workspace.x + workspace.width - 1, 0);
+            expect.soft(fileListBounds.x + fileListBounds.width).toBeLessThanOrEqual(panelBounds.x);
+        }
+        await page.keyboard.press('Escape');
+        await expect(activity).toBeHidden();
+        await expect(bell).toBeFocused();
+    });
+}
+
 test('Hindi applies to shared-drive forms, notifications, and Activity', async ({ page }) => {
     const mock = await bootTDrive(page, {
         CreateSharedDrive: resolves({ id: 0, title: 'QA drive', kind: 'shared' }),

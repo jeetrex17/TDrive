@@ -1,6 +1,7 @@
 <script lang="ts">
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
-    import { onDestroy } from 'svelte';
+    import { onDestroy, tick } from 'svelte';
+    import { localeDirection } from '../i18n/messages';
     import BellIcon from '@lucide/svelte/icons/bell';
     import FailedUploadReports from './FailedUploadReports.svelte';
     import { failedUploadReports, dismissFailedUploadReport } from '../modals/failed-uploads-store';
@@ -54,7 +55,8 @@
 
     let bellEl = $state<HTMLButtonElement | null>(null);
     let panelEl = $state<HTMLElement | null>(null);
-    let anchor = $state({ top: 0, right: 0 });
+    let anchor = $state({ top: 0, inlineEnd: 0 });
+    const direction = $derived(localeDirection($desktopLocale));
     // One timer for both directions: the pointer is only ever arriving or
     // leaving, and a single slot makes the second intent cancel the first.
     let hoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -83,14 +85,20 @@
               : workspaceText('notifications', $desktopLocale),
     );
 
-    function reanchor(): void {
+    function reanchor(inlineDirection = direction): void {
         if (!bellEl) return;
         const rect = bellEl.getBoundingClientRect();
         anchor = {
             top: rect.bottom + 10,
-            right: Math.max(12, window.innerWidth - rect.right),
+            inlineEnd: inlineDirection === 'rtl' ? rect.left : window.innerWidth - rect.right,
         };
     }
+
+    $effect(() => {
+        const inlineDirection = direction;
+        // Wait for the toolbar to move before measuring after a locale change.
+        if ($notifPanelOpen) void tick().then(() => reanchor(inlineDirection));
+    });
 
     function clearHoverTimer(): void {
         if (!hoverTimer) return;
@@ -211,7 +219,7 @@
     onDestroy(clearHoverTimer);
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} onresize={reanchor} />
+<svelte:window onkeydown={onWindowKeydown} onresize={() => reanchor()} />
 <svelte:document onmousedown={onDocumentMousedown} />
 
 <button
@@ -249,8 +257,10 @@
         aria-modal="false"
         aria-labelledby="notif-panel-title"
         lang={$desktopLocale}
+        dir={direction}
         tabindex="-1"
-        style={`top:${anchor.top}px; right:${anchor.right}px;`}
+        style:top={`${anchor.top}px`}
+        style:--notif-anchor={`${anchor.inlineEnd}px`}
         use:portal
         onmouseenter={clearHoverTimer}
         onmouseleave={scheduleClosePanel}
