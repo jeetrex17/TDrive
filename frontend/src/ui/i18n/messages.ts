@@ -28,7 +28,7 @@ const localeIds = Object.keys(catalogs) as Locale[];
 
 export const localeOptions = localeIds.map((id) => ({
     id,
-    name: catalogs[id].name,
+    name: id === 'en' || id === 'hi' ? catalogs[id].name : `${catalogs[id].name} (beta)`,
     direction: localeDirection(id),
 }));
 
