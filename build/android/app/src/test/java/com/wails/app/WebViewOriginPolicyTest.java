@@ -2,13 +2,11 @@ package com.wails.app;
 
 import static org.junit.Assert.*;
 
-import android.net.Uri;
-
 import org.junit.Test;
 
 public final class WebViewOriginPolicyTest {
     @Test public void acceptsOnlyTheExactPackagedApplicationOrigin() {
-        assertTrue(WebViewOriginPolicy.isAppOrigin(Uri.parse("https://wails.localhost/")));
+        assertTrue(WebViewOriginPolicy.isAppOrigin("https://wails.localhost/"));
         assertTrue(WebViewOriginPolicy.isAppOrigin(Uri.parse("https://WAILS.LOCALHOST:443/settings")));
         assertFalse(WebViewOriginPolicy.isAppOrigin(Uri.parse("http://wails.localhost/")));
         assertFalse(WebViewOriginPolicy.isAppOrigin(Uri.parse("https://wails.localhost.evil.example/")));
