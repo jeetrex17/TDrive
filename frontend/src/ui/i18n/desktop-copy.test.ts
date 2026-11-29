@@ -67,6 +67,7 @@ describe('desktop copy', () => {
         expect(desktopPluralFor('en', 2, forms)).toBe('2 other QA items');
     });
 
+    // This table covers all 56 placeholder-connector defects enumerated in review #203.
     it('keeps connector words between adjacent placeholders in reviewed catalogs', () => {
         const checkedSourcesByLocale = {
             ru: [
