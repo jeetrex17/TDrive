@@ -3,6 +3,10 @@ import { formatBytes, splitNameAndExt, formatDate, escapeHtml } from "./utils";
 
 describe("formatBytes", () => {
     it("formats zero", () => expect(formatBytes(0)).toBe("0 B"));
+    it("keeps byte grouping consistent across localized and default displays", () => {
+        expect(formatBytes(1010 * 1024 * 1024)).toBe("1010 MB");
+        expect(formatBytes(1010 * 1024 * 1024, "en")).toBe("1010 MB");
+    });
     it("formats across units", () => {
         expect(formatBytes(512)).toBe("512 B");
         expect(formatBytes(1024)).toBe("1 KB");
