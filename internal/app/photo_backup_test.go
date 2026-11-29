@@ -36,6 +36,8 @@ func TestPhotoBackupScopeDoesNotQueryTelegramBeforeDriveSelection(t *testing.T) 
 }
 
 func TestPhotoBackupAcceptsAndroidNamedStage(t *testing.T) {
+	_ = datadir.SetActiveAccount("")
+	t.Cleanup(func() { _ = datadir.SetActiveAccount("") })
 	datadir.SetCache(t.TempDir())
 	t.Cleanup(func() { datadir.SetCache("") })
 	cache, err := datadir.CacheDir()

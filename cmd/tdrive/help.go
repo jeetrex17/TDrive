@@ -56,7 +56,7 @@ func isHelpFlag(arg string) bool {
 
 func isHelpGroup(arg string) bool {
 	switch arg {
-	case "daemon", "drive", "mount", "vault":
+	case "daemon", "drive", "mount", "vault", "account":
 		return true
 	default:
 		return false
@@ -221,6 +221,18 @@ The CLI will ask for the login code and optional 2FA password.
 If no personal drive is configured, it then lists channels you created and
 asks you to choose one, or explicitly create a new TDrive channel.
 Telegram code and optional 2FA password still require interactive login.
+`,
+	"account": `
+tdrive account <command>
+
+Manage local Telegram accounts. Account mutations require the TDrive app and
+daemon to be stopped, because the daemon owns one backend process at a time.
+
+Commands:
+  list, ls              List accounts
+  add                   Add an account slot and make it active
+  use <user-id>         Switch to an account
+  remove <user-id>      Remove an account and its local data
 `,
 	"logout": `
 tdrive logout [--soft|--full]

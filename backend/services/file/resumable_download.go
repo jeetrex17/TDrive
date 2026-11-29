@@ -64,7 +64,7 @@ type downloadRun struct {
 func (s *Service) downloadStageRoot() (string, error) {
 	root := s.DownloadStagingDir
 	if root == "" {
-		dataDir, err := datadir.Dir()
+		dataDir, err := datadir.AccountDir()
 		if err != nil {
 			return "", err
 		}

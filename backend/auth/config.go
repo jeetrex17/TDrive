@@ -28,7 +28,7 @@ func SaveConfig(id int64) error {
 		return err
 	}
 
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return fmt.Errorf("error getting config dir: %v", err)
 	}
@@ -41,7 +41,7 @@ func SaveConfig(id int64) error {
 }
 
 func LoadConfig() (int64, error) {
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return 0, fmt.Errorf("error getting config dir: %v", err)
 	}

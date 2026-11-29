@@ -27,7 +27,7 @@ func (p FileSortPreference) valid() bool {
 }
 
 func (a *App) GetFileSortPreference() (*FileSortPreference, error) {
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (a *App) SetFileSortPreference(preference FileSortPreference) error {
 	if !preference.valid() {
 		return errors.New("invalid file sort preference")
 	}
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return err
 	}
