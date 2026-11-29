@@ -153,20 +153,35 @@ export function flushRuntimeEvents(timeoutMs = 2000): Promise<void> {
     });
 }
 
-/** Opens a URL natively when available and otherwise uses the browser fallback. */
+/** Opens an absolute HTTP(S) URL natively when available, otherwise in the browser. */
 export function openExternalUrl(url: string): void {
+    const safeUrl = normalizeExternalWebUrl(url);
+    if (!safeUrl) return;
     if (isGatewayReady()) {
-        void Browser.OpenURL(url).catch((cause) => {
+        void Browser.OpenURL(safeUrl).catch((cause) => {
             console.warn("Browser.OpenURL failed:", cause);
-            openExternalUrlInBrowser(url);
+            openExternalUrlInBrowser(safeUrl);
         });
         return;
     }
-    openExternalUrlInBrowser(url);
+    openExternalUrlInBrowser(safeUrl);
 }
 
 function openExternalUrlInBrowser(url: string): void {
-    if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
+    const safeUrl = normalizeExternalWebUrl(url);
+    if (safeUrl && typeof window !== "undefined") window.open(safeUrl, "_blank", "noopener,noreferrer");
+}
+
+function normalizeExternalWebUrl(value: string): string | null {
+    if (typeof value !== "string" || value.length === 0 || value.length > 8192) return null;
+    try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+        if (parsed.username || parsed.password || !parsed.hostname) return null;
+        return parsed.href;
+    } catch {
+        return null;
+    }
 }
 
 /**
