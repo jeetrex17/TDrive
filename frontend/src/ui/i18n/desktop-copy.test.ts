@@ -14,7 +14,8 @@ describe('desktop copy', () => {
         expect(Object.keys(catalogs).sort()).toEqual(
             localeOptions.filter((option) => option.id !== 'en').map((option) => option.id).sort(),
         );
-        for (const [language, strings] of Object.entries(catalogs)) {
+        const localizedCatalogs: Readonly<Record<string, Readonly<Record<string, string>>>> = catalogs;
+        for (const [language, strings] of Object.entries(localizedCatalogs)) {
             const messages: Readonly<Record<string, string>> = strings;
             for (const source of sources) {
                 const translated = messages[source];
