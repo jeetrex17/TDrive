@@ -96,7 +96,7 @@ const countNouns: Partial<Record<'ru' | 'uk' | 'pl', readonly PluralNounRule[]>>
 };
 
 function applyCountPlural(source: string, translated: string, count: number, targetLocale: Locale): string {
-    const sourceNoun = /\\{count\\}\\s+([a-z]+)/i.exec(source)?.[1]?.toLowerCase();
+    const sourceNoun = /\{count\}\s+([a-z]+)/i.exec(source)?.[1]?.toLowerCase();
     if (!sourceNoun || !Number.isFinite(count)) return translated;
     const rule = countNouns[targetLocale as 'ru' | 'uk' | 'pl']?.find(({ source: nouns }) => nouns.includes(sourceNoun));
     if (!rule) return translated;
