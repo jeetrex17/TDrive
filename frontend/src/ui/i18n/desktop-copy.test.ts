@@ -46,4 +46,50 @@ describe('desktop copy', () => {
         expect(desktopText('User-provided text <file>')).toBe('User-provided text <file>');
         expect(desktopText('__proto__')).toBe('__proto__');
     });
+
+    it('preserves product names verbatim in every locale', () => {
+        for (const [language, strings] of Object.entries(catalogs)) {
+            for (const [source, translated] of Object.entries(strings)) {
+                if (source.includes('TDrive')) {
+                    expect(translated.includes('TDrive'), `${language}: ${source}`).toBe(true);
+                }
+                if (source.includes('Telegram')) {
+                    expect(translated.includes('Telegram'), `${language}: ${source}`).toBe(true);
+                }
+            }
+        }
+    });
+
+    it('keeps connector words between adjacent placeholders in reviewed catalogs', () => {
+        const checkedLocales = ['ru', 'uk', 'ko', 'tr', 'bn', 'hi'] as const;
+        const checkedSources = [
+            'Page {page} of {total}',
+            'Playlist ({position} of {count})',
+            'Playlist, {position} of {count}',
+            'Uploaded {count} of {total}.',
+            '{done} of {total}',
+            '{first}–{last} of {count}',
+            '{start}–{end} of {total}',
+        ];
+        const hasWord = (value: string) => /[\\p{L}\\p{N}]/u.test(value);
+        for (const language of checkedLocales) {
+            const messages = catalogs[language];
+            for (const source of checkedSources) {
+                const first = /\\{[a-zA-Z][a-zA-Z0-9_]*\\}/.exec(source);
+                if (!first) continue;
+                const secondStart = source.indexOf('{', first.index + first[0].length);
+                if (secondStart < 0) continue;
+                const secondEnd = source.indexOf('}', secondStart) + 1;
+                const sourceGap = source.slice(first.index + first[0].length, secondStart);
+                if (!hasWord(sourceGap)) continue;
+                const target = messages[source];
+                const translatedFirst = target.indexOf(first[0]);
+                const translatedSecond = target.indexOf(target.slice(secondStart, secondEnd), translatedFirst + first[0].length);
+                expect(translatedFirst, `${language}: ${source}`).toBeGreaterThanOrEqual(0);
+                expect(translatedSecond, `${language}: ${source}`).toBeGreaterThan(translatedFirst);
+                expect(hasWord(target.slice(translatedFirst + first[0].length, translatedSecond)),
+                    `${language}: ${source} => ${target}`).toBe(true);
+            }
+        }
+    });
 });
