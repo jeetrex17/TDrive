@@ -65,6 +65,43 @@ func TestCacheDirDefaultsToUserCacheDir(t *testing.T) {
 	assertPrivateDir(t, got)
 }
 
+func TestResolveTightensExistingDataAndCacheDirectories(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows os.FileMode does not represent ACL permissions")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		set    func(string)
+		resolve func() (string, error)
+	}{
+		{name: "data", set: Set, resolve: Dir},
+		{name: "cache", set: SetCache, resolve: CacheDir},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearOverride(t)
+			root := t.TempDir()
+			dir := filepath.Join(root, "TDrive")
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatalf("create permissive directory: %v", err)
+			}
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatalf("make directory permissive: %v", err)
+			}
+			tc.set(root)
+
+			got, err := tc.resolve()
+			if err != nil {
+				t.Fatalf("resolve private directory: %v", err)
+			}
+			if got != dir {
+				t.Fatalf("directory = %q, want %q", got, dir)
+			}
+			assertPrivateDir(t, got)
+		})
+	}
+}
+
 func TestOverridesAreIndependent(t *testing.T) {
 	clearOverride(t)
 	home := t.TempDir()
