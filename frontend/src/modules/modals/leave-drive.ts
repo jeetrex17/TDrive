@@ -1,8 +1,10 @@
 // "Leave drive" confirm modal.
 
+import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { leaveSharedDrive } from '../channels';
 import { notify, dismissNotification } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import {
     closeLeaveDriveModalView,
     openLeaveDriveModalView,
@@ -20,7 +22,7 @@ export async function confirmLeaveDrive(target: LeaveDriveTarget): Promise<void>
     const progressId = notify({
         id: 'leaving-drive',
         level: 'info',
-        title: 'Leaving drive…',
+        title: desktopText('Leaving drive…'),
         spinner: true,
     });
 
@@ -30,15 +32,15 @@ export async function confirmLeaveDrive(target: LeaveDriveTarget): Promise<void>
         dismissNotification(progressId);
         notify({
             level: 'success',
-            title: 'Left drive',
+            title: desktopText('Left drive'),
             body: target.title ? String(target.title) : '',
         });
     } catch (err) {
         dismissNotification(progressId);
         notify({
             level: 'error',
-            title: 'Could not leave drive',
-            body: humanizeBackendError(err),
+            title: noticeMessage('Could not leave drive'),
+            body: backendErrorNotice(err),
         });
     } finally {
         inFlight = false;

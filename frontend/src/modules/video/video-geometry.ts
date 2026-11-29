@@ -7,6 +7,8 @@ import {
     type NativeMediaOpenResult,
     type NativeMediaRect,
 } from '../../api';
+import { desktopText } from '../../ui/i18n/desktop-copy';
+import { desktopVideoText } from '../../ui/i18n/catalogs/desktop/surface-copy';
 import { setNativeVideoLayerActive } from './native-video-layer';
 import type { VideoDOM } from './video-dom';
 
@@ -219,8 +221,9 @@ export class VideoGeometryController {
         dom.modal?.classList.toggle('is-video-fullscreen', this.isWindowFullscreen);
         if (!dom.fullscreenButton) return;
         dom.fullscreenButton.dataset.state = this.isWindowFullscreen ? 'fullscreen' : 'windowed';
-        dom.fullscreenButton.setAttribute('aria-label', this.isWindowFullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
-        dom.fullscreenButton.title = this.isWindowFullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
+        const label = this.isWindowFullscreen ? desktopVideoText('exitFullscreen') : desktopText('Enter fullscreen');
+        dom.fullscreenButton.setAttribute('aria-label', label);
+        dom.fullscreenButton.title = label;
         dom.fullscreenButton.disabled = !this.canUseFullscreen();
         dom.fullscreenButton.setAttribute('aria-disabled', dom.fullscreenButton.disabled ? 'true' : 'false');
     }

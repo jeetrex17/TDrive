@@ -10,6 +10,8 @@
 // components only render the stores and drive the open/close UI state.
 
 import { get } from 'svelte/store';
+import { englishCopy } from '../ui/i18n/desktop-copy';
+import { noticeMessage, renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
 import { state } from '../state';
 import { cancelDownload, cancelUpload, cancelUploadById } from '../api';
 import { clearDownloadSharePaths, forgetDownloadSharePath } from '../ui/mobile/mobile-shell-store';
@@ -71,14 +73,18 @@ export function forgetResumableUpload(uploadId: number): void {
 // pushHistoryEvent enqueues a non-transfer event (folder created, drive
 // joined, error, etc.). Returns the event id so callers can dedupe by
 // reusing the same id, though that's rarely needed.
-export function pushHistoryEvent({ level = 'info', title = '', body = '', ts }: { level?: string; title?: string; body?: string; ts?: number } = {}) {
+export function pushHistoryEvent({ level = 'info', title = '', body = '', ts }: { level?: string; title?: NoticeText; body?: NoticeText; ts?: number } = {}) {
     const id = `evt:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
     const entry: NoticeEvent = {
         kind: 'event',
         id,
         level,
-        title: String(title || ''),
-        body: String(body || ''),
+        title: renderNoticeText(title),
+        body: renderNoticeText(body),
+        copy: {
+            ...(typeof title !== 'string' && { title }),
+            ...(typeof body !== 'string' && { body }),
+        },
         ts: ts || Date.now(),
     };
     historyEvents.update((events) => {
@@ -89,7 +95,10 @@ export function pushHistoryEvent({ level = 'info', title = '', body = '', ts }: 
         // arrival order and an older identical notice keeps its own place.
         const newest = events[0];
         if (newest?.kind === 'event' && newest.level === entry.level
-            && newest.title === entry.title && newest.body === entry.body) {
+            && Boolean(newest.copy?.title) === Boolean(entry.copy?.title)
+            && Boolean(newest.copy?.body) === Boolean(entry.copy?.body)
+            && renderNoticeText(newest.copy?.title ?? newest.title, englishCopy) === renderNoticeText(title, englishCopy)
+            && renderNoticeText(newest.copy?.body ?? newest.body, englishCopy) === renderNoticeText(body, englishCopy)) {
             const folded: NoticeEvent = {
                 ...newest,
                 ts: entry.ts,
@@ -383,7 +392,7 @@ export function cancelTransfersInDirection(direction: TransferDirection): void {
         void cancelDownload().catch(() => {
             state.cancelingDownload = false;
             restoreCanceledTransfers(canceling);
-            pushHistoryEvent({ level: 'error', title: 'Could not cancel download', body: 'Your download is still running.' });
+            pushHistoryEvent({ level: 'error', title: noticeMessage('Could not cancel download'), body: noticeMessage('Your download is still running.') });
         });
         return;
     }
@@ -393,7 +402,7 @@ export function cancelTransfersInDirection(direction: TransferDirection): void {
     void cancelUpload().catch(() => {
         state.cancelingUpload = false;
         restoreCanceledTransfers(canceling);
-        pushHistoryEvent({ level: 'error', title: 'Could not cancel uploads', body: 'Your uploads are still running.' });
+        pushHistoryEvent({ level: 'error', title: noticeMessage('Could not cancel uploads'), body: noticeMessage('Your uploads are still running.') });
     });
 }
 
@@ -408,7 +417,7 @@ export function cancelSingleUpload(uploadId: number): void {
     void cancelUploadById(uploadId).catch(() => {
         canceledUploads.delete(uploadId);
         restoreCanceledTransfers(canceling);
-        pushHistoryEvent({ level: 'error', title: 'Could not cancel upload', body: 'The upload is still running.' });
+        pushHistoryEvent({ level: 'error', title: noticeMessage('Could not cancel upload'), body: noticeMessage('The upload is still running.') });
     });
 }
 

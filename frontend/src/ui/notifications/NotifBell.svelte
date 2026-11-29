@@ -1,5 +1,7 @@
 <script lang="ts">
-    import { onDestroy } from 'svelte';
+    import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
+    import { onDestroy, tick } from 'svelte';
+    import { localeDirection } from '../i18n/messages';
     import BellIcon from '@lucide/svelte/icons/bell';
     import FailedUploadReports from './FailedUploadReports.svelte';
     import { failedUploadReports, dismissFailedUploadReport } from '../modals/failed-uploads-store';
@@ -9,6 +11,7 @@
     import ResumableUploadRow from './ResumableUploadRow.svelte';
     import ResumableDownloadRow from './ResumableDownloadRow.svelte';
     import { resumableDownloads } from '../../modules/resumable-downloads';
+    import { workspaceText } from '../i18n/workspace-messages';
     import { hasActiveModal } from '../modals/modal-a11y';
     import { portal } from './portal';
     import { activityView, closeActivity, openActivity } from './activity-store';
@@ -52,7 +55,8 @@
 
     let bellEl = $state<HTMLButtonElement | null>(null);
     let panelEl = $state<HTMLElement | null>(null);
-    let anchor = $state({ top: 0, right: 0 });
+    let anchor = $state({ top: 0, inlineEnd: 0 });
+    const direction = $derived(localeDirection($desktopLocale));
     // One timer for both directions: the pointer is only ever arriving or
     // leaving, and a single slot makes the second intent cancel the first.
     let hoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -70,22 +74,31 @@
     const activeCount = $derived($visibleActive.length + $resumableUploads.length + $resumableDownloads.length + queued.length);
     const bellLabel = $derived(
         $bellMode === 'error'
-            ? `Notifications, ${$notifUnreadErrors} ${$notifUnreadErrors === 1 ? 'error' : 'errors'}`
+            ? ($notifUnreadErrors === 1 ? $desktopCopy('Notifications, {count} error', { count: $notifUnreadErrors })
+                : $desktopCopy('Notifications, {count} errors', { count: $notifUnreadErrors }))
             : activeCount > 0
               ? $resumableUploads.length + $resumableDownloads.length > 0
-                  ? `Notifications, ${activeCount} transfer${activeCount === 1 ? '' : 's'} in progress or waiting`
-                  : `Notifications, ${activeCount} transfer${activeCount === 1 ? '' : 's'} in progress`
-              : 'Notifications',
+                  ? (activeCount === 1 ? $desktopCopy('Notifications, {count} transfer in progress or waiting', { count: activeCount })
+                      : $desktopCopy('Notifications, {count} transfers in progress or waiting', { count: activeCount }))
+                  : (activeCount === 1 ? $desktopCopy('Notifications, {count} transfer in progress', { count: activeCount })
+                      : $desktopCopy('Notifications, {count} transfers in progress', { count: activeCount }))
+              : workspaceText('notifications', $desktopLocale),
     );
 
-    function reanchor(): void {
+    function reanchor(inlineDirection = direction): void {
         if (!bellEl) return;
         const rect = bellEl.getBoundingClientRect();
         anchor = {
             top: rect.bottom + 10,
-            right: Math.max(12, window.innerWidth - rect.right),
+            inlineEnd: inlineDirection === 'rtl' ? rect.left : window.innerWidth - rect.right,
         };
     }
+
+    $effect(() => {
+        const inlineDirection = direction;
+        // Wait for the toolbar to move before measuring after a locale change.
+        if ($notifPanelOpen) void tick().then(() => reanchor(inlineDirection));
+    });
 
     function clearHoverTimer(): void {
         if (!hoverTimer) return;
@@ -206,7 +219,7 @@
     onDestroy(clearHoverTimer);
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} onresize={reanchor} />
+<svelte:window onkeydown={onWindowKeydown} onresize={() => reanchor()} />
 <svelte:document onmousedown={onDocumentMousedown} />
 
 <button
@@ -219,6 +232,7 @@
     aria-controls={$notifPanelOpen ? 'notif-panel' : 'activity-modal'}
     aria-expanded={$notifPanelOpen || $activityView.open ? 'true' : 'false'}
     aria-label={bellLabel}
+    lang={$desktopLocale}
     onclick={(event) => {
         event.stopPropagation();
         toggleActivity();
@@ -242,8 +256,11 @@
         role="dialog"
         aria-modal="false"
         aria-labelledby="notif-panel-title"
+        lang={$desktopLocale}
+        dir={direction}
         tabindex="-1"
-        style={`top:${anchor.top}px; right:${anchor.right}px;`}
+        style:top={`${anchor.top}px`}
+        style:--notif-anchor={`${anchor.inlineEnd}px`}
         use:portal
         onmouseenter={clearHoverTimer}
         onmouseleave={scheduleClosePanel}
@@ -251,7 +268,7 @@
         onclick={(event) => event.stopPropagation()}
     >
         <div class="notif-panel-header">
-            <h2 id="notif-panel-title" class="notif-panel-title">Notifications</h2>
+            <h2 id="notif-panel-title" class="notif-panel-title">{workspaceText('notifications', $desktopLocale)}</h2>
             <div class="notif-panel-actions">
                 <button
                     class="notif-panel-clear"
@@ -259,14 +276,14 @@
                     disabled={$visibleRecent.length === 0 && !finishedBatches}
                     onclick={() => { onClearHistory(); clearUploadActivityHistory(); }}
                 >
-                    Clear
+                    {$desktopCopy('Clear')}
                 </button>
             </div>
         </div>
         <div class="notif-panel-body">
             <FailedUploadReports reports={$failedUploadReports} onReview={reviewFailedUploads} onDismiss={dismissFailedUploadReport} />
             {#if activeCount > 0}
-                <h3 id="notif-section-active" class="notif-section-label">{$resumableUploads.length + $resumableDownloads.length > 0 ? 'Transfers' : 'Active'}</h3>
+                <h3 id="notif-section-active" class="notif-section-label">{$resumableUploads.length + $resumableDownloads.length > 0 ? $desktopCopy('Transfers') : $desktopCopy('Active')}</h3>
                 <div class="notif-section" role="list" aria-labelledby="notif-section-active">
                     {#each $resumableUploads as job (job.jobId)}
                         <div role="listitem"><ResumableUploadRow {job} onOpen={() => openFullActivity(`upload:${job.jobId}`)} /></div>
@@ -288,7 +305,7 @@
                 </div>
             {/if}
             {#if $visibleRecent.length > 0}
-                <h3 id="notif-section-recent" class="notif-section-label">Recent</h3>
+                <h3 id="notif-section-recent" class="notif-section-label">{$desktopCopy('Recent')}</h3>
                 <div class="notif-section" role="list" aria-labelledby="notif-section-recent">
                     {#each $visibleRecent.slice(0, 50) as entry (entry.id)}
                         {#if entry.kind === 'transfer'}
@@ -303,12 +320,12 @@
                     <div class="notif-empty-glyph">
                         <BellIcon size={48} strokeWidth={1.8} aria-hidden="true" />
                     </div>
-                    <div class="notif-empty-title">All caught up</div>
-                    <div class="notif-empty-body">Folder activity, uploads, and shared-drive events will show up here.</div>
+                    <div class="notif-empty-title">{$desktopCopy('All caught up')}</div>
+                    <div class="notif-empty-body">{$desktopCopy('Folder activity, uploads, and shared-drive events will show up here.')}</div>
                 </div>
             {/if}
         </div>
-        <button class="view-all-activity" type="button" onclick={() => openFullActivity()}>View all activity</button>
+        <button class="view-all-activity" type="button" onclick={() => openFullActivity()}>{$desktopCopy('View all activity')}</button>
     </div>
 {/if}
 

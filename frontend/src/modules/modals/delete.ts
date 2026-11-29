@@ -13,10 +13,12 @@ import { invalidateFolderIndex, state } from '../../state';
 import { clearSelection } from '../selection';
 import { ensureNotInsideDeletedFolder } from '../navigation';
 import { dismissNotification, notify } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice, humanizeBackendError } from '../errors';
 import { appActions } from '../app-actions';
 import { callWithPasswordRetry } from './encryption-password';
 import { markRowsBusy } from '../../ui/file-list/busy-rows';
+import { desktopText } from '../../ui/i18n/desktop-copy';
+import { noticeMessage, type NoticeMessage } from '../../ui/notifications/notice-copy';
 import type {
     FileCommandItem,
     FileCommandTarget,
@@ -27,19 +29,19 @@ import type {
  * toasts into a stack that holds two on a phone, so eleven of them evicted each
  * other on the way past and the user read whichever happened to be last.
  */
-function failureBatchTitle(items: FileCommandItem[]): string {
+function failureBatchTitle(items: FileCommandItem[]): NoticeMessage {
     if (items.length === 1) return failureTitle(items[0]);
     const folders = items.filter(isFolder).length;
     const files = items.length - folders;
-    if (folders === 0) return `Could not delete ${files} files`;
-    if (files === 0) return `Could not delete ${folders} folders`;
-    return `Could not delete ${items.length} items`;
+    if (folders === 0) return noticeMessage('Could not delete {count} files', { count: files });
+    if (files === 0) return noticeMessage('Could not delete {count} folders', { count: folders });
+    return noticeMessage('Could not delete {count} items', { count: items.length });
 }
 
-function failureTitle(item: FileCommandItem): string {
+function failureTitle(item: FileCommandItem): NoticeMessage {
     const name = item.name.trim();
-    if (!name) return item.type === 'folder' ? 'Could not delete folder' : 'Could not delete file';
-    return item.type === 'folder' ? `Could not delete folder "${name}"` : `Could not delete "${name}"`;
+    if (!name) return noticeMessage(item.type === 'folder' ? 'Could not delete folder' : 'Could not delete file');
+    return noticeMessage(item.type === 'folder' ? 'Could not delete folder "{name}"' : 'Could not delete "{name}"', { name });
 }
 
 function isFolder(item: FileCommandItem): item is FolderCommandItem {
@@ -75,14 +77,14 @@ export function moveToTrash(target: FileCommandTarget): Promise<void> {
         : [target.channelId ?? activeId];
     const channelId = channels[0] ?? activeId;
     if (channelId !== activeId || channels.some((id) => id !== channelId)) {
-        notify({ level: 'info', title: 'Switch back to that drive to delete this item' });
+        notify({ level: 'info', title: desktopText('Switch back to that drive to delete this item') });
         return Promise.resolve();
     }
     if (target.type !== 'bulk') return runMoveToTrash(target, channelId, 0);
 
     const allowed = target.items.filter((item) => item.canDelete !== false);
     if (allowed.length === 0) {
-        notify({ level: 'info', title: 'You can only delete items you uploaded' });
+        notify({ level: 'info', title: desktopText('You can only delete items you uploaded') });
         return Promise.resolve();
     }
     return runMoveToTrash({ ...target, items: allowed }, channelId, target.items.length - allowed.length);
@@ -96,11 +98,11 @@ export function moveToTrash(target: FileCommandTarget): Promise<void> {
  */
 async function undoDelete(objectIds: string[], channelId: number): Promise<void> {
     if (activeChannelId() !== channelId) {
-        notify({ level: 'info', title: 'Switch back to that drive to restore from the Trash' });
+        notify({ level: 'info', title: desktopText('Switch back to that drive to restore from the Trash') });
         return;
     }
     let restored = 0;
-    const reasons: string[] = [];
+    let reason: string | NoticeMessage | undefined;
     let switchedDrive = false;
     for (const objectId of objectIds) {
         if (activeChannelId() !== channelId) {
@@ -110,9 +112,9 @@ async function undoDelete(objectIds: string[], channelId: number): Promise<void>
         try {
             const result = await restoreFromTrash(channelId, objectId);
             if (result.ok) restored += 1;
-            else reasons.push(humanizeBackendError(result.error));
+            else reason ??= backendErrorNotice(result.error);
         } catch (error) {
-            reasons.push(humanizeBackendError(error));
+            reason ??= backendErrorNotice(error);
         }
     }
     if (restored > 0) {
@@ -120,10 +122,10 @@ async function undoDelete(objectIds: string[], channelId: number): Promise<void>
         if (activeChannelId() === channelId) appActions().refreshFiles();
     }
     if (switchedDrive) {
-        notify({ level: 'info', title: 'Switch back to that drive to restore from the Trash' });
+        notify({ level: 'info', title: desktopText('Switch back to that drive to restore from the Trash') });
     }
-    if (reasons.length > 0) {
-        notify({ level: 'error', title: 'Could not restore from the Trash', body: reasons[0] });
+    if (reason !== undefined) {
+        notify({ level: 'error', title: noticeMessage('Could not restore from the Trash'), body: reason });
     }
 }
 
@@ -131,13 +133,13 @@ async function undoDelete(objectIds: string[], channelId: number): Promise<void>
 function notifyMovedToTrash(items: FileCommandItem[], channelId: number, skipped = 0): void {
     if (items.length === 0) return;
     const objectIds = items.map(trashObjectId);
-    const title = items.length === 1 ? 'Moved to Trash' : `Moved ${items.length} items to Trash`;
+    const title = items.length === 1 ? desktopText('Moved to Trash') : desktopText('Moved {count} items to Trash', { count: items.length });
     const toastId = notify({
         level: 'success',
         title,
-        body: skipped > 0 ? `Skipped ${skipped} you didn't upload.` : '',
+        body: skipped > 0 ? desktopText("Skipped {count} you didn't upload.", { count: skipped }) : '',
         action: {
-            label: 'Undo',
+            label: desktopText('Undo'),
             run: () => {
                 dismissNotification(toastId);
                 void undoDelete(objectIds, channelId);
@@ -197,7 +199,7 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
             }
 
             if (interrupted || activeChannelId() !== channelId) {
-                notify({ level: 'info', title: 'Switch back to that drive to finish deleting' });
+                notify({ level: 'info', title: desktopText('Switch back to that drive to finish deleting') });
             }
 
             clearSelection();
@@ -211,7 +213,7 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
                     title: failureBatchTitle(failures.map((entry) => entry.item)),
                     body: failures.length === 1
                         ? first.error
-                        : `${first.error} Open Transfers for the rest.`,
+                        : noticeMessage('{detail} Open Transfers for the rest.', { detail: first.error }),
                 });
             }
             if (succeeded.length > 0) {
@@ -230,7 +232,7 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
             notify({
                 level: 'error',
                 title: failureTitle(target),
-                body: humanizeBackendError(result.error),
+                body: backendErrorNotice(result.error),
             });
             appActions().refreshFiles();
             return;
@@ -243,8 +245,8 @@ async function runMoveToTrash(target: FileCommandTarget, channelId: number, skip
         console.error('Delete failed:', error);
         notify({
             level: 'error',
-            title: 'Delete failed',
-            body: humanizeBackendError(error),
+            title: noticeMessage('Delete failed'),
+            body: backendErrorNotice(error),
         });
     } finally {
         // A row left marked is a row the user can no longer touch.

@@ -10,6 +10,8 @@
     import ErrorFallback from '../errors/ErrorFallback.svelte';
     import AppSkeleton from './AppSkeleton.svelte';
     import { appView, showFatalView, type AppLifecycle } from './app-store';
+    import { desktopLocale } from '../i18n/desktop-copy';
+    import { localeDirection } from '../i18n/messages';
     interface Props {
         lifecycle: AppLifecycle;
     }
@@ -52,6 +54,12 @@
         };
     });
 
+    $effect(() => {
+        const language = $desktopLocale;
+        document.documentElement.lang = language;
+        document.documentElement.dir = localeDirection(language);
+    });
+
     function reload(): void {
         location.reload();
     }
@@ -76,6 +84,8 @@
     <ErrorBoundary>
             <div
                 id="auth-wrapper"
+                lang="en"
+                dir="ltr"
                 hidden={$appView.kind !== 'auth'}
                 aria-hidden={$appView.kind === 'auth' ? undefined : 'true'}
             >

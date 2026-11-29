@@ -15,7 +15,7 @@ import { openNewDriveModal } from './modals/new-drive';
 import { openJoinDriveModal } from './modals/join-drive';
 import { openJoinRequestsModal } from './modals/join-requests';
 import { notify } from './notifications';
-import { humanizeBackendError } from './errors';
+import { backendErrorNotice } from './errors';
 import { enterPhotos, exitPhotos } from './gallery';
 import { closeChannel } from '../ui/channels/channel-store';
 import { closeTrash } from './trash/controller';
@@ -25,6 +25,9 @@ import {
     type SidebarActionMenuRequest,
 } from '../ui/sidebar/sidebar-store';
 import type { DriveChannel, PendingJoin } from '../types';
+import { desktopText } from '../ui/i18n/desktop-copy';
+import { desktopMenuText } from '../ui/i18n/catalogs/desktop/surface-copy';
+import { noticeMessage } from '../ui/notifications/notice-copy';
 
 
 export function activateSidebar(): () => void {
@@ -94,23 +97,23 @@ export async function handlePendingClick(inviteHash: string): Promise<void> {
         if (result?.status === 'joined') {
             notify({
                 level: 'success',
-                title: 'Request approved',
-                body: 'Joined the drive.',
+                title: noticeMessage('Request approved'),
+                body: noticeMessage('Joined the drive.'),
                 history: true,
             });
         } else {
             const lastError = result?.pending?.lastError.trim() ?? '';
             notify({
                 level: lastError ? 'error' : 'info',
-                title: lastError ? 'Could not check request' : 'Still waiting for approval',
+                title: lastError ? noticeMessage('Could not check request') : desktopText('Still waiting for approval'),
                 body: lastError,
             });
         }
     } catch (err) {
         notify({
             level: 'error',
-            title: 'Could not check request',
-            body: humanizeBackendError(err),
+            title: noticeMessage('Could not check request'),
+            body: backendErrorNotice(err),
         });
     }
 }
@@ -118,7 +121,7 @@ export async function handlePendingClick(inviteHash: string): Promise<void> {
 export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: DriveChannel): void {
     const items: ContextMenuItem[] = [
         {
-            label: 'Copy invite link',
+            label: desktopMenuText('copyInvite'),
             action: async () => {
                 try {
                     const link = await getInviteLink(Number(c.id));
@@ -126,14 +129,14 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: 'Could not get invite link',
-                        body: humanizeBackendError(err),
+                        title: noticeMessage('Could not get invite link'),
+                        body: backendErrorNotice(err),
                     });
                 }
             },
         },
         {
-            label: 'Copy approval link',
+            label: desktopMenuText('copyApproval'),
             action: async () => {
                 try {
                     const link = await getApprovalInviteLink(Number(c.id));
@@ -141,18 +144,18 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: 'Could not get approval link',
-                        body: humanizeBackendError(err),
+                        title: noticeMessage('Could not get approval link'),
+                        body: backendErrorNotice(err),
                     });
                 }
             },
         },
         {
-            label: 'Join requests',
+            label: desktopText('Join requests'),
             action: () => openJoinRequestsModal({ id: Number(c.id), title: c.title }),
         },
         {
-            label: 'Leave drive',
+            label: desktopMenuText('leaveDrive'),
             danger: true,
             action: () => openLeaveDriveModal({ id: Number(c.id), title: c.title }),
         },
@@ -163,7 +166,7 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
 export function showPendingActionsMenu(request: SidebarActionMenuRequest, p: PendingJoin): void {
     showContextMenu(request.x, request.y, [
         {
-            label: 'Check now',
+            label: desktopMenuText('checkNow'),
             action: async () => {
                 try {
                     const result = await checkPendingJoin(p.inviteHash);
@@ -171,34 +174,34 @@ export function showPendingActionsMenu(request: SidebarActionMenuRequest, p: Pen
                     notify({
                         level: result?.status === 'joined' ? 'success' : (lastError ? 'error' : 'info'),
                         title: result?.status === 'joined'
-                            ? 'Request approved'
-                            : (lastError ? 'Could not check request' : 'Still waiting for approval'),
-                        body: result?.status === 'joined' ? 'Joined the drive.' : lastError,
+                            ? desktopText('Request approved')
+                            : (lastError ? noticeMessage('Could not check request') : desktopText('Still waiting for approval')),
+                        body: result?.status === 'joined' ? desktopText('Joined the drive.') : lastError,
                     });
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: 'Could not check request',
-                        body: humanizeBackendError(err),
+                        title: noticeMessage('Could not check request'),
+                        body: backendErrorNotice(err),
                     });
                 }
             },
         },
         {
-            label: 'Remove request',
+            label: desktopMenuText('removeRequest'),
             danger: true,
             action: async () => {
                 try {
                     await removePendingJoin(p.inviteHash);
                     notify({
                         level: 'success',
-                        title: 'Pending request removed',
+                        title: desktopText('Pending request removed'),
                     });
                 } catch (err) {
                     notify({
                         level: 'error',
-                        title: 'Could not remove request',
-                        body: humanizeBackendError(err),
+                        title: noticeMessage('Could not remove request'),
+                        body: backendErrorNotice(err),
                     });
                 }
             },

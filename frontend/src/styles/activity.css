@@ -28,7 +28,7 @@
 .notif-bell-dot {
     position: absolute;
     top: 7px;
-    right: 7px;
+    inset-inline-end: 7px;
     width: 8px;
     height: 8px;
     border-radius: var(--radius-pill);
@@ -62,8 +62,10 @@
 .notif-panel {
     position: fixed;
     z-index: var(--z-popover);
-    width: 380px;
-    max-width: calc(100vw - 24px);
+    --notif-gutter: 12px;
+    --notif-width: min(380px, calc(100% - 2 * var(--notif-gutter)));
+    inline-size: var(--notif-width);
+    inset-inline-end: clamp(var(--notif-gutter), var(--notif-anchor), calc(100% - var(--notif-width) - var(--notif-gutter)));
     max-height: min(560px, calc(100vh - 80px));
     border-radius: var(--radius-lg);
     background: var(--glass-bg);
@@ -80,6 +82,7 @@
     --motion-enter-scale: 0.985;
     animation: tdrive-surface-enter var(--motion-med) var(--ease-enter) both;
 }
+.notif-panel:dir(rtl) { transform-origin: top left; }
 .notif-panel-header {
     flex-shrink: 0;
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2);
@@ -95,7 +98,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-left: auto;
+    margin-inline-start: auto;
 }
 .notif-panel-clear {
     background: transparent;

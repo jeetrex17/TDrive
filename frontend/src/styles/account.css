@@ -1,4 +1,4 @@
-/* Profile (avatar) dropdown in the top-right header. */
+/* Profile (avatar) dropdown at the end of the header. */
 .header-actions { position: relative; }
 
 .profile-trigger {
@@ -47,7 +47,7 @@
 .profile-menu {
     position: absolute;
     top: calc(100% + 8px);
-    right: 0;
+    inset-inline-end: 0;
     min-width: 260px;
     background: var(--glass-bg);
     border: 1px solid var(--glass-border);
@@ -61,6 +61,7 @@
     --motion-enter-scale: 0.985;
     animation: tdrive-surface-enter var(--motion-med) var(--ease-enter) both;
 }
+.profile-menu:dir(rtl) { transform-origin: top left; }
 .profile-menu[hidden] { display: none; }
 .profile-menu-header {
     display: flex;
@@ -105,7 +106,7 @@
     color: var(--text-main);
     font-size: var(--type-base);
     cursor: pointer;
-    text-align: left;
+    text-align: start;
 }
 .profile-menu-item[hidden] { display: none; }
 @media (hover: hover) {
@@ -127,7 +128,7 @@
     flex-shrink: 0;
 }
 .profile-menu-value {
-    margin-left: auto;
+    margin-inline-start: auto;
     color: var(--text-muted);
     font-size: var(--type-sm);
 }

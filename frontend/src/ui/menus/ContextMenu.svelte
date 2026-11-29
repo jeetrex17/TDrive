@@ -31,6 +31,8 @@
     import { isMobilePlatform } from '../../api';
     import { hapticPress } from '../mobile/haptics';
     import { installModalA11y } from '../modals/modal-a11y';
+    import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
+    import { workspaceText } from '../i18n/workspace-messages';
 
     // The store names an icon; this module owns what that name looks like, so
     // the action builders never import a component.
@@ -283,7 +285,7 @@
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={$contextMenuState.header ? 'action-sheet-title' : undefined}
-                aria-label={$contextMenuState.header ? undefined : 'Actions'}
+                aria-label={$contextMenuState.header ? undefined : workspaceText('actions', $desktopLocale)}
                 tabindex="-1"
                 bind:this={sheet}
             >
@@ -293,7 +295,7 @@
             <button
                 type="button"
                 class="action-sheet-close"
-                aria-label="Close"
+                aria-label={$desktopCopy('Close')}
                 onclick={() => { void dismissAndRestoreFocus(); }}
             >
                 <XIcon size={20} strokeWidth={2} aria-hidden="true" />
@@ -400,7 +402,7 @@
             bind:this={panel}
             class="context-menu-panel"
             role="menu"
-            aria-label="Actions"
+            aria-label={workspaceText('actions', $desktopLocale)}
             style:left={`${left}px`}
             style:top={`${top}px`}
         >

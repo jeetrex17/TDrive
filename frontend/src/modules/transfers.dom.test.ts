@@ -70,11 +70,24 @@ vi.mock('../ui/mount', () => ({ mountSvelte: vi.fn() }));
 
 import { activateTransferSurfaces, importFolderWithParentID, uploadWithParentID } from './transfers';
 import { activateResumableUploads, resumeUpload } from './resumable-uploads';
+import { englishCopy } from '../ui/i18n/desktop-copy';
+import { renderNoticeText, type NoticeText } from '../ui/notifications/notice-copy';
 
 interface TestNotice {
     level?: string;
-    title?: string;
-    body?: string;
+    title?: NoticeText;
+    body?: NoticeText;
+}
+
+function renderedNotices() {
+    return mocks.notify.mock.calls.map(([value]) => {
+        const notice = value as TestNotice;
+        return {
+            level: notice.level,
+            title: renderNoticeText(notice.title, englishCopy),
+            body: renderNoticeText(notice.body, englishCopy),
+        };
+    });
 }
 
 const handlers = eventListeners;
@@ -218,7 +231,7 @@ describe('aggregate import completion', () => {
         const note = 'About 97 files were never attempted.';
         expect(get(uploadActivities)[0]).toMatchObject({ status: 'failed', error: expect.stringContaining(note) });
         expect(get(failedUploadReports)[0]).toMatchObject({ importInterruption: expect.stringContaining(note) });
-        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ body: expect.stringContaining(note) }));
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({ body: expect.stringContaining(note) }));
     });
 
     it('reports a fatal completion once even when ImportPaths subsequently rejects', async () => {
@@ -239,12 +252,25 @@ describe('aggregate import completion', () => {
             name: 'Import failed',
         });
 
-        const errorNotifications = mocks.notify.mock.calls
-            .map(([notice]) => notice as TestNotice)
-            .filter((notice) => notice?.level === 'error');
+        const errorNotifications = renderedNotices().filter((notice) => notice.level === 'error');
         expect(errorNotifications).toHaveLength(1);
         expect(errorNotifications[0].title).toBe('Import failed');
         expect(errorNotifications[0].body).toContain('folder projection failed');
+    });
+
+    it('publishes unexpected import failures with a translatable reason for Activity', async () => {
+        app.ImportPathsWithRetryForDrive.mockResolvedValueOnce({
+            result: { ok: false, error: { code: 'permission_denied', message: 'Private backend details' } },
+            retryFiles: [],
+        });
+
+        await importFolderWithParentID('');
+
+        expect(mocks.notify).toHaveBeenCalledWith({
+            level: 'error',
+            title: { source: 'Import failed' },
+            body: { source: "You don't have permission to do that." },
+        });
     });
 
     it('keeps cancellation authoritative over a late fatal status', () => {
@@ -289,8 +315,14 @@ describe('aggregate import completion', () => {
         });
         expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
             level: 'error',
-            title: 'Imported 999 files · 1 failed',
-            body: expect.stringContaining('1 failed'),
+            title: {
+                parts: [
+                    { source: 'Imported {count} files', values: { count: 999 } },
+                    { source: '{count} failed', values: { count: 1 } },
+                ],
+                separator: ' · ',
+            },
+            body: { parts: [{ source: '{count} failed', values: { count: 1 } }], separator: '  ·  ' },
         }));
     });
 
@@ -315,7 +347,7 @@ describe('aggregate import completion', () => {
             itemsTotal: 3,
         }));
         expect(mocks.markTransferDone).toHaveBeenCalledWith(expect.objectContaining({ status: 'done' }));
-        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
             level: 'info',
             title: 'Imported 1 file',
             body: '2 files skipped (same name)',
@@ -415,7 +447,7 @@ describe('aggregate import completion', () => {
             error: `3 uploads failed: ${rpc}`, errors: [`skg_events_1.toc: ${rpc}`],
         });
 
-        const notice = mocks.notify.mock.calls.map(([value]) => value as TestNotice).find((value) => value.title === 'Import failed');
+        const notice = renderedNotices().find((value) => value.title === 'Import failed');
         expect(notice?.body).toContain('2 empty files skipped');
         expect(notice?.body).not.toContain('rpc error');
         expect(notice?.body?.match(/Empty files can't be uploaded\./g)).toHaveLength(1);
@@ -441,12 +473,12 @@ describe('aggregate import completion', () => {
             direction: 'up',
             status: 'done',
         });
-        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
             level: 'info',
             title: 'Imported 2 files',
             body: expect.stringContaining('1 skipped (too large)'),
         }));
-        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
             body: expect.stringContaining('Photos/cache.tmp was ignored'),
         }));
     });
@@ -663,7 +695,7 @@ describe('the picker window', () => {
         expect(app.RetryUploadToDriveFS).not.toHaveBeenCalled();
         expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
             level: 'error',
-            title: 'Could not read the selection',
+            title: { source: 'Could not read the selection' },
         }));
     });
 
@@ -1093,7 +1125,7 @@ describe('pausing and cancelling single files', () => {
         const { setUploadsPaused } = await import('./transfers');
         await setUploadsPaused(true);
         expect(get(store.uploadsPaused)).toBe(false);
-        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', title: 'Could not pause uploads' }));
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', title: { source: 'Could not pause uploads' } }));
     });
 
     it('marks a file Telegram accepted as saving, not uploading', async () => {

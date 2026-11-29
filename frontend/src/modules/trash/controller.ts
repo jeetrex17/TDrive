@@ -11,9 +11,10 @@ import type { OperationResult } from '../../types';
 import { invalidateFolderIndex, state } from '../../state';
 import { clearSearch } from '../search';
 import { closeChannel } from '../../ui/channels/channel-store';
+import { noticeMessage, type NoticeMessage } from '../../ui/notifications/notice-copy';
 import { renderTrashError, renderTrashRows } from './view';
 import { appActions } from '../app-actions';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import { notify } from '../notifications';
 
 /** The busy key for an operation that spans the whole trash, not one row. */
@@ -24,7 +25,7 @@ export type TrashStatus = 'idle' | 'loading' | 'ready' | 'error';
 /** Always sorted newest-deleted first; nothing downstream re-sorts. */
 export const trashEntries = writable<TrashEntry[]>([]);
 export const trashStatus = writable<TrashStatus>('idle');
-export const trashError = writable('');
+const trashError = writable<string | NoticeMessage>('');
 /**
  * The object id of the row whose mutation is in flight, EMPTY_TRASH_KEY while
  * the whole trash is being emptied, or '' when idle. One key is enough: the
@@ -74,14 +75,14 @@ export async function loadTrash(): Promise<void> {
         if (generation !== loadGeneration) return;
         trashEntries.set([]);
         trashStatus.set('error');
-        trashError.set(humanizeBackendError(error));
+        trashError.set(backendErrorNotice(error));
         publishTrashRows();
     }
 }
 
 export async function restoreEntry(objectId: string): Promise<void> {
     const channelId = Number(state.activeChannel?.id ?? 0);
-    if (await mutate(objectId, 'Could not restore from the Trash', () => restoreFromTrash(channelId, objectId))) {
+    if (await mutate(objectId, noticeMessage('Could not restore from the Trash'), () => restoreFromTrash(channelId, objectId))) {
         // The item is back in a folder the user may be looking at.
         invalidateFolderIndex();
         if (state.activeChannel?.id === channelId) {
@@ -99,7 +100,13 @@ export function askPurgeTrashEntry(entry: TrashEntry): void {
 }
 
 export function askEmptyTrash(): void {
-    trashConfirmModal.open({ kind: 'empty', summary: trashSummary(get(trashEntries)) });
+    const entries = get(trashEntries);
+    trashConfirmModal.open({
+        kind: 'empty',
+        summary: trashSummary(entries),
+        count: entries.length,
+        bytes: entries.reduce((total, entry) => total + entry.size, 0),
+    });
 }
 
 /**
@@ -112,13 +119,13 @@ export async function confirmTrashAction(): Promise<void> {
     trashConfirmModal.close();
     if (!target) return;
     if (target.kind === 'empty') {
-        if (await mutate(EMPTY_TRASH_KEY, 'Could not empty the Trash', emptyTrash)) {
+        if (await mutate(EMPTY_TRASH_KEY, noticeMessage('Could not empty the Trash'), emptyTrash)) {
             trashEntries.set([]);
             publishTrashRows();
         }
         return;
     }
-    if (await mutate(target.objectId, 'Could not delete permanently', () => deleteFromTrashPermanently(target.objectId))) {
+    if (await mutate(target.objectId, noticeMessage('Could not delete permanently'), () => deleteFromTrashPermanently(target.objectId))) {
         dropEntry(target.objectId);
     }
 }
@@ -130,7 +137,7 @@ export async function confirmTrashAction(): Promise<void> {
  */
 async function mutate(
     key: string,
-    failureTitle: string,
+    failureTitle: NoticeMessage,
     run: () => Promise<OperationResult>,
 ): Promise<boolean> {
     if (get(trashBusyKey)) return false;
@@ -144,7 +151,7 @@ async function mutate(
         }
         return true;
     } catch (error) {
-        reportMutationRefusal(failureTitle, humanizeBackendError(error));
+        reportMutationRefusal(failureTitle, backendErrorNotice(error));
         return false;
     } finally {
         trashBusyKey.set('');
@@ -159,7 +166,7 @@ async function mutate(
  * different request failed. As a dialog this was an inline alert; as a full view
  * the equivalent is a toast.
  */
-function reportMutationRefusal(title: string, message: string): void {
+function reportMutationRefusal(title: NoticeMessage, message: string | NoticeMessage): void {
     trashError.set(message);
     if (state.virtualView !== 'trash') return;
     notify({ level: 'error', title, body: message });

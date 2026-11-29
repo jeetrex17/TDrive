@@ -1,4 +1,5 @@
 <script lang="ts">
+    import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import CircleUserIcon from '@lucide/svelte/icons/circle-user';
     import CloudUploadIcon from '@lucide/svelte/icons/cloud-upload';
     import DownloadIcon from '@lucide/svelte/icons/download';
@@ -6,6 +7,7 @@
     import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
     import PaletteIcon from '@lucide/svelte/icons/palette';
     import XIcon from '@lucide/svelte/icons/x';
+    import LanguagesIcon from '@lucide/svelte/icons/languages';
     import { tick } from 'svelte';
     import ModalShell from '../modals/ModalShell.svelte';
     import SwitchRow from '../SwitchRow.svelte';
@@ -21,6 +23,8 @@
     import { checkForUpdates } from '../../modules/updates';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
+    import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
+    import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
 
     interface Props {
         // False on phones, which update through their app stores.
@@ -31,23 +35,28 @@
 
     let { updaterAvailable = true, onEncryptionSettings, onLogout }: Props = $props();
 
-    const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string; icon: typeof PaletteIcon }> = [
-        { id: 'account', label: 'Account', icon: CircleUserIcon },
-        { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
-        { id: 'backup', label: 'Photo backup', icon: CloudUploadIcon },
-        { id: 'encryption', label: 'Encryption', icon: LockKeyholeIcon },
-        { id: 'mount', label: 'Mount', icon: HardDriveIcon },
-        { id: 'updates', label: 'Updates', icon: DownloadIcon },
+    const SECTIONS: ReadonlyArray<{ id: SettingsSection; labelKey: MessageKey; icon: typeof PaletteIcon }> = [
+        { id: 'account', labelKey: 'account', icon: CircleUserIcon },
+        { id: 'appearance', labelKey: 'appearance', icon: PaletteIcon },
+        { id: 'language', labelKey: 'language', icon: LanguagesIcon },
+        { id: 'backup', labelKey: 'photoBackup', icon: CloudUploadIcon },
+        { id: 'encryption', labelKey: 'encryption', icon: LockKeyholeIcon },
+        { id: 'mount', labelKey: 'mount', icon: HardDriveIcon },
+        { id: 'updates', labelKey: 'updates', icon: DownloadIcon },
     ];
 
     // Mount only has a setting where drives have letters: Windows.
-    const sections = $derived(SECTIONS.filter((entry) => {
+    const sections = $derived(SECTIONS.map((entry) => ({ ...entry, label: translate(entry.labelKey, $locale) })).filter((entry) => {
         if (entry.id === 'updates') return updaterAvailable;
         if (entry.id === 'mount') return $mountLetter.available;
         return true;
     }));
     const current = $derived(sections.find((entry) => entry.id === $settingsView.section) ?? sections[0]);
-    const displayName = $derived(!$profileLoaded ? 'Loading account…' : $profileUser?.displayName || 'Telegram account');
+    // The embedded panels still render English copy.
+    const bodyLang = $derived(
+        current.id === 'account' || current.id === 'encryption' || current.id === 'language' ? undefined : 'en',
+    );
+    const displayName = $derived(!$profileLoaded ? translate('loadingAccount', $locale) : $profileUser?.displayName || translate('telegramAccount', $locale));
     const handle = $derived(($profileUser?.username || '').trim());
 
     // The update section asks for a fresh check each time it is shown, as the
@@ -110,6 +119,8 @@
     hostId="settings-modal"
     open={$settingsView.open}
     titleId="settings-title"
+    lang={$locale}
+    dir={localeDirection($locale)}
     cardClass="settings-card"
     presentation="dialog"
     initialFocus={`#settings-nav-${current.id}`}
@@ -119,7 +130,7 @@
 >
     <div class="settings-layout">
         <nav class="settings-nav" aria-labelledby="settings-title">
-            <h2 id="settings-title" class="settings-nav-title">Settings</h2>
+            <h2 id="settings-title" class="settings-nav-title">{translate('settings', $locale)}</h2>
             {#each sections as entry, index (entry.id)}
                 {@const Icon = entry.icon}
                 <button
@@ -132,9 +143,9 @@
                     onkeydown={(event) => moveSectionFocus(event, index)}
                 >
                     <Icon size={16} strokeWidth={2} aria-hidden="true" />
-                    <span>{entry.label}</span>
+                    <span class="settings-nav-label">{entry.label}</span>
                     {#if entry.id === 'updates' && $updateBadge === 'ready'}
-                        <span class="settings-nav-dot" aria-label="Update ready"></span>
+                        <span class="settings-nav-dot" role="img" aria-label={translate('updateReady', $locale)}></span>
                     {/if}
                 </button>
             {/each}
@@ -143,29 +154,29 @@
         <section class="settings-content" aria-labelledby="settings-section-title">
             <header class="settings-content-head">
                 <h3 id="settings-section-title" tabindex="-1">{current.label}</h3>
-                <button class="viewer-icon-btn settings-close" type="button" aria-label="Close settings" title="Close" onclick={closeSettings}>
+                <button class="viewer-icon-btn settings-close" type="button" aria-label={translate('closeSettings', $locale)} title={translate('closeSettings', $locale)} onclick={closeSettings}>
                     <XIcon aria-hidden="true" />
                 </button>
             </header>
 
-            <div class="settings-body">
+            <div class="settings-body" lang={bodyLang} dir={bodyLang ? 'ltr' : undefined}>
                 {#if current.id === 'account'}
                     <div class="settings-group">
                         <div class="settings-identity">
                             <Avatar user={$profileUser} />
-                            <div>
-                                <div class="settings-identity-name">{displayName}</div>
-                                {#if handle}<div class="settings-identity-handle">@{handle}</div>{/if}
+                            <div class="settings-identity-copy">
+                                <div class="settings-identity-name"><bdi>{displayName}</bdi></div>
+                                {#if handle}<div class="settings-identity-handle"><bdi dir="ltr">@{handle}</bdi></div>{/if}
                             </div>
                         </div>
                     </div>
                     <div class="settings-group">
                         <div class="settings-row">
                             <div class="settings-row-copy">
-                                <div class="settings-row-title">Log out</div>
-                                <div class="settings-row-description">Sign this device out of Telegram. Your files stay in your Telegram account.</div>
+                                <div class="settings-row-title">{translate('logOut', $locale)}</div>
+                                <div class="settings-row-description">{translate('logOutDescription', $locale)}</div>
                             </div>
-                            <button class="secondary-btn settings-danger" type="button" onclick={() => handOff(onLogout)}>Log out…</button>
+                            <button class="secondary-btn settings-danger" type="button" onclick={() => handOff(onLogout)}>{translate('logOut', $locale)}…</button>
                         </div>
                     </div>
                 {:else if current.id === 'appearance'}
@@ -175,8 +186,8 @@
                 {:else if current.id === 'encryption'}
                     <div class="settings-group">
                         <SwitchRow
-                            title="Encrypt uploads"
-                            description="New uploads to My Drive are encrypted with your password. Names and folders stay visible."
+                            title={translate('encryptUploads', $locale)}
+                            description={translate('encryptUploadsDescription', $locale)}
                             checked={$encryptUploads === true}
                             onchange={(checked) => setEncryptUploads(checked)}
                         />
@@ -184,16 +195,45 @@
                     <div class="settings-group">
                         <div class="settings-row">
                             <div class="settings-row-copy">
-                                <div class="settings-row-title">Password and device unlock</div>
+                                <div class="settings-row-title">{translate('passwordAndDeviceUnlock', $locale)}</div>
                                 <div class="settings-row-description">
                                     {$encryptionEntryVisible
-                                        ? 'Change your encryption password and hint, or unlock with this device.'
-                                        : 'You set a password the first time you encrypt an upload.'}
+                                        ? translate('changeEncryptionPassword', $locale)
+                                        : translate('setEncryptionPassword', $locale)}
                                 </div>
                             </div>
                             {#if $encryptionEntryVisible}
-                                <button class="secondary-btn" type="button" onclick={() => handOff(onEncryptionSettings)}>Manage…</button>
+                                <button class="secondary-btn" type="button" onclick={() => handOff(onEncryptionSettings)}>{translate('manage', $locale)}</button>
                             {/if}
+                        </div>
+                    </div>
+                {:else if current.id === 'language'}
+                    <div class="settings-group">
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <label class="settings-row-title" for="settings-language">{translate('language', $locale)}</label>
+                                <div id="settings-language-description" class="settings-row-description">{translate('languageDescription', $locale)}</div>
+                            </div>
+                            <div class="settings-language-field">
+                                <select
+                                    id="settings-language"
+                                    class="settings-language-select"
+                                    value={$localePreference}
+                                    aria-describedby="settings-language-description"
+                                    onchange={(event) => {
+                                        const value = event.currentTarget.value;
+                                        if (value === 'system' || isLocale(value)) setLocalePreference(value);
+                                    }}
+                                >
+                                    <option value="system">{translate('systemDefault', $locale)}</option>
+                                    {#each localeOptions as option (option.id)}
+                                        <option value={option.id} lang={option.id} dir={option.direction}>{option.name}</option>
+                                    {/each}
+                                </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                            </div>
                         </div>
                     </div>
                 {:else if current.id === 'mount'}
@@ -229,9 +269,11 @@
         display: flex;
         flex-direction: column;
         gap: 2px;
+        min-block-size: 0;
+        overflow-y: auto;
         padding: var(--space-4) var(--space-2);
         background: var(--color-canvas);
-        border-right: 1px solid var(--color-border-soft);
+        border-inline-end: 1px solid var(--color-border-soft);
     }
 
     .settings-nav-title {
@@ -255,7 +297,7 @@
         font: inherit;
         font-size: var(--type-sm);
         font-weight: var(--weight-medium);
-        text-align: left;
+        text-align: start;
         cursor: pointer;
         transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
     }
@@ -266,11 +308,14 @@
 
     .settings-nav-item.active { background: var(--color-current-bg); color: var(--color-current-text); }
     .settings-nav-item:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .settings-nav-item :global(svg) { flex: 0 0 auto; }
+    .settings-nav-label { min-inline-size: 0; overflow-wrap: anywhere; }
 
     .settings-nav-dot {
+        flex: 0 0 auto;
         width: 6px;
         height: 6px;
-        margin-left: auto;
+        margin-inline-start: auto;
         border-radius: 50%;
         background: var(--color-accent);
     }
@@ -286,9 +331,10 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: var(--space-2);
         flex: 0 0 auto;
         min-height: 56px;
-        padding: 0 var(--space-3) 0 var(--space-6);
+        padding-inline: var(--space-6) var(--space-3);
     }
 
     .settings-content-head h3 {
@@ -298,9 +344,10 @@
         font-weight: var(--weight-semibold);
         letter-spacing: -0.01em;
         outline: none;
+        overflow-wrap: anywhere;
     }
 
-    .settings-close { color: var(--color-text-muted); }
+    .settings-close { flex: 0 0 auto; color: var(--color-text-muted); }
 
     .settings-body {
         flex: 1 1 auto;
@@ -328,11 +375,55 @@
         padding: 12px 16px;
     }
 
-    .settings-row-copy { min-width: 0; }
+    .settings-row-copy { min-inline-size: 0; overflow-wrap: anywhere; }
     .settings-row-title { color: var(--color-text); font-size: var(--type-sm); font-weight: var(--weight-medium); }
     .settings-row-description { margin-top: 2px; color: var(--color-text-muted); font-size: var(--type-xs); line-height: 1.45; }
     .settings-row .secondary-btn { flex: 0 0 auto; min-height: var(--control-md); padding: 0 var(--space-3); }
     .settings-danger { color: var(--color-danger); }
+
+    .settings-language-field {
+        display: grid;
+        flex: 0 0 min(46%, 12.5rem);
+        min-inline-size: 0;
+    }
+
+    .settings-language-select,
+    .settings-language-chevron { grid-area: 1 / 1; }
+
+    .settings-language-select {
+        -webkit-appearance: none;
+        appearance: none;
+        inline-size: 100%;
+        min-inline-size: 0;
+        min-block-size: var(--control-md);
+        padding-block: var(--space-1);
+        padding-inline: var(--space-3) var(--space-8);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-surface-2);
+        color: var(--color-text);
+        font: inherit;
+        font-size: var(--type-sm);
+        line-height: 1.4;
+        text-align: start;
+        text-overflow: ellipsis;
+        cursor: pointer;
+    }
+
+    @media (hover: hover) {
+        .settings-language-select:hover { border-color: var(--color-text-muted); }
+    }
+
+    .settings-language-select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+    .settings-language-chevron {
+        display: grid;
+        align-self: center;
+        justify-self: end;
+        margin-inline-end: var(--space-3);
+        color: var(--color-text-muted);
+        pointer-events: none;
+    }
 
     .settings-identity {
         display: flex;
@@ -341,6 +432,7 @@
         padding: 14px 16px;
     }
 
+    .settings-identity-copy { min-inline-size: 0; overflow-wrap: anywhere; }
     .settings-identity-name { color: var(--color-text); font-size: var(--type-base); font-weight: var(--weight-semibold); }
     .settings-identity-handle { margin-top: 2px; color: var(--color-text-muted); font-size: var(--type-sm); }
 </style>

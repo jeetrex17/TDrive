@@ -1,9 +1,10 @@
 // New folder modal for TDrive frontend
 
+import { noticeMessage } from '../../ui/notifications/notice-copy';
 import { invalidateFolderIndex, state } from '../../state';
 import { createFolder } from '../../api';
 import { notify } from '../notifications';
-import { humanizeBackendError } from '../errors';
+import { backendErrorNotice } from '../errors';
 import { appActions } from '../app-actions';
 import {
     closeFolderModalView,
@@ -38,8 +39,8 @@ export async function submitFolder(name: string): Promise<void> {
     } catch (err) {
         notify({
             level: 'error',
-            title: 'Could not create folder',
-            body: humanizeBackendError(err),
+            title: noticeMessage('Could not create folder'),
+            body: backendErrorNotice(err),
         });
     } finally {
         // Drop the pending overlay regardless of outcome. The follow-up

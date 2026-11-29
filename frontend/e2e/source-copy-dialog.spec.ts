@@ -14,6 +14,10 @@ const source = {
 };
 
 const longStem = 'Estuary_Field_Recordings_S02E08_Late_Summer_Coast_2160p_Multilingual_Commentary_Directors_Cut';
+const copyFolders = {
+    drive_id: 1,
+    folders: [{ id: 'd:archive', name: 'Field archive', parent_id: '' }],
+};
 
 function copyPlans(names: readonly string[], plannedNames: readonly string[] = names) {
     return {
@@ -37,10 +41,7 @@ function copyPlans(names: readonly string[], plannedNames: readonly string[] = n
             next_offset_id: 0,
             has_more: false,
         }),
-        ListSourceCopyFolders: resolves({
-            drive_id: 1,
-            folders: [{ id: 'd:archive', name: 'Field archive', parent_id: '' }],
-        }),
+        ListSourceCopyFolders: resolves(copyFolders),
         PreviewSourceCopyNames: resolves(plannedNames),
     };
 }
@@ -114,13 +115,20 @@ test('the mobile copy sheet keeps its footer in view with a long selection', asy
 });
 
 test('keyboard focus follows the copy folder editor', async ({ page }) => {
-    await bootTDrive(page, copyPlans(['recording.mkv']));
+    const mock = await bootTDrive(page, {
+        ...copyPlans(['recording.mkv']),
+        ListSourceCopyFolders: deferred('copy-folders', copyFolders),
+    });
     await page.getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
     await page.getByRole('button', { name: /^Play recording/ }).press('Shift+F10');
     await page.getByRole('menuitem', { name: 'Save to My Drive…', exact: true }).press('Enter');
 
     const dialog = page.getByRole('dialog', { name: 'Save to My Drive', exact: true });
     const newFolder = dialog.getByRole('button', { name: 'New folder', exact: true });
+    await expect(newFolder).toBeDisabled();
+    await expect.poll(async () => (await mock.calls('ListSourceCopyFolders'))[0]?.state).toBe('pending');
+    await mock.release('copy-folders');
+    await expect(newFolder).toBeEnabled();
     await newFolder.press('Enter');
     await expect(dialog.getByRole('textbox', { name: 'Folder name', exact: true })).toBeFocused();
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).first().press('Enter');

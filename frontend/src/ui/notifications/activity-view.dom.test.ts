@@ -10,6 +10,8 @@ import { resumableUploads } from '../../modules/resumable-uploads';
 import { resumableDownloads } from '../../modules/resumable-downloads';
 import { failedUploadReports, type FailedUploadsPayload } from '../modals/failed-uploads-store';
 import { sidebarState } from '../sidebar/sidebar-store';
+import { localePreference } from '../i18n/locale-store';
+import { noticeList, noticeMessage } from './notice-copy';
 
 const queue = vi.hoisted(() => ({ removeQueuedUpload: vi.fn() }));
 const actions = vi.hoisted(() => ({ reviewFailedUploads: vi.fn(), switchActiveChannel: vi.fn(), setUploadsPaused: vi.fn(), cancelActivityFile: vi.fn() }));
@@ -125,6 +127,41 @@ describe('full activity view', () => {
         search.value = 'tax-return'; search.dispatchEvent(new Event('input', { bubbles: true })); await settle();
         expect(host.querySelector('[aria-label="View Documents"]')).not.toBeNull();
         expect(host.querySelector('[aria-label="View Photo selection"]')).toBeNull();
+    });
+
+    it('finds literal filenames and localized words in Turkish notifications', async () => {
+        const previousLocale = get(localePreference);
+        localePreference.set('tr');
+        try {
+            historyEvents.set([
+                { kind: 'event', id: 'literal', title: 'Invoice.txt', body: '', level: 'warning', ts: 1 },
+                {
+                    kind: 'event', id: 'template', title: '', body: '', level: 'error', ts: 2,
+                    copy: {
+                        title: noticeMessage('Could not cancel download'),
+                        body: noticeList([noticeMessage('Could not delete "{name}"', { name: 'Invoice.pdf' }), 'Invoice.md'], ' · '),
+                    },
+                },
+            ]);
+            openActivity({ tab: 'notifications' });
+            await settle();
+            const search = host.querySelector<HTMLInputElement>('#activity-search')!;
+            const titles = () => Array.from(host.querySelectorAll('.activity-item .item-title'), (title) => title.textContent);
+
+            for (const [query, expected] of [
+                ['invoice.txt', 'Invoice.txt'],
+                ['invoice.pdf', 'İndirme iptal edilemedi'],
+                ['invoice.md', 'İndirme iptal edilemedi'],
+                ['indirme', 'İndirme iptal edilemedi'],
+            ]) {
+                search.value = query;
+                search.dispatchEvent(new Event('input', { bubbles: true }));
+                await settle();
+                expect(titles(), query).toEqual([expected]);
+            }
+        } finally {
+            localePreference.set(previousLocale);
+        }
     });
 
     it('shows complete notice text and reports clipboard failure instead of claiming copied', async () => {

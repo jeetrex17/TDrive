@@ -20,6 +20,10 @@ vi.mock('../app-actions', () => ({ appActions: () => appActionMocks }));
 
 import { moveToTrash } from './delete';
 import { busyRowIds } from '../../ui/file-list/busy-rows';
+import { desktopCopyFor } from '../../ui/i18n/desktop-copy';
+import { setLocalePreference } from '../../ui/i18n/locale-store';
+import { localizeNotice } from '../../ui/notifications/notice-copy';
+import { historyEvents } from '../../ui/notifications/notif-store';
 import { toasts } from '../../ui/notifications/toast-store';
 import { get } from 'svelte/store';
 import { state } from '../../state';
@@ -33,6 +37,8 @@ afterEach(() => {
     restoreMock.mockReset();
     appActionMocks.refreshFiles.mockReset();
     toasts.set([]);
+    historyEvents.set([]);
+    setLocalePreference('system');
     state.activeChannel = null;
 });
 
@@ -111,6 +117,29 @@ describe('moveToTrash', () => {
         // The just-deleted file is addressed in the trash as `f:<msgId>`.
         await vi.waitFor(() => expect(restoreMock).toHaveBeenCalledWith(11, 'f:43'));
         await vi.waitFor(() => expect(appActionMocks.refreshFiles).toHaveBeenCalledTimes(2));
+    });
+
+    it('retranslates a saved Undo error and keeps literal diagnostics intact', async () => {
+        setLocalePreference('hi');
+        deleteFileMock.mockResolvedValue({ ok: true });
+        restoreMock.mockResolvedValueOnce({ ok: false, error: { code: 'permission_denied', message: 'Private backend details' } });
+        restoreMock.mockRejectedValueOnce(new Error('Restore diagnostic QA-42'));
+
+        await moveToTrash({ type: 'file', id: 43, name: 'one.png' });
+        get(toasts)[0].action?.run();
+        await vi.waitFor(() => expect(get(historyEvents)).toHaveLength(1));
+        const [event] = get(historyEvents);
+        expect(event.kind).toBe('event');
+        if (event.kind !== 'event') throw new Error('Expected a saved Undo notice');
+        expect(event.body).toBe('आपके पास यह कार्रवाई करने की अनुमति नहीं है।');
+        expect(localizeNotice(event, desktopCopyFor('en')).body).toBe("You don't have permission to do that.");
+
+        await moveToTrash({ type: 'file', id: 43, name: 'one.png' });
+        get(toasts).find((toast) => toast.action)?.action?.run();
+        await vi.waitFor(() => expect(get(historyEvents)).toHaveLength(2));
+        const [literal] = get(historyEvents);
+        if (literal.kind !== 'event') throw new Error('Expected a saved Undo notice');
+        expect(localizeNotice(literal, desktopCopyFor('en')).body).toBe('Restore diagnostic QA-42');
     });
 
     it('does not redirect the second bulk Undo restore after a drive switch', async () => {

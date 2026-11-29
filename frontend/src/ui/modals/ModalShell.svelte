@@ -4,6 +4,7 @@
     import { createSheetDragController, FLICK_SPEED } from './sheet-gesture';
     import { isMobilePlatform } from '../../api';
     import { prefersReducedMotion } from '../mobile/motion';
+    import { isLocale, localeDirection } from '../i18n/messages';
 
     interface Props {
         hostId: string;
@@ -11,6 +12,8 @@
         title?: string;
         titleId: string;
         subtitle?: string;
+        lang?: string;
+        dir?: 'ltr' | 'rtl';
         cardClass?: string;
         // actionsClass restyles the footer wrapper for dialogs whose design
         // system class differs from the default .modal-actions.
@@ -38,6 +41,8 @@
         title = '',
         titleId,
         subtitle = '',
+        lang,
+        dir,
         cardClass = '',
         actionsClass = 'modal-actions',
         presentation,
@@ -54,6 +59,7 @@
 
     // Resolve the default once: phones get sheets, everything else dialogs.
     const asSheet = $derived((presentation ?? (isMobilePlatform() ? 'sheet' : 'dialog')) === 'sheet');
+    const textDirection = $derived(dir ?? (isLocale(lang) ? localeDirection(lang) : undefined));
 
     let host = $state<HTMLElement | null>(null);
     let card = $state<HTMLElement | null>(null);
@@ -352,6 +358,8 @@
         class:is-closing={closing}
         class:is-dragging={dragging}
         role="dialog"
+        {lang}
+        dir={textDirection}
         aria-modal="true"
         aria-labelledby={titleId}
     >

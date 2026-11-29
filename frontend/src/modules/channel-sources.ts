@@ -2,6 +2,7 @@
 // never changes the active TDrive drive or imports its messages.
 
 import type { ChannelTopic } from '../ui/channels/channel-topics';
+import { desktopMenuText, desktopSourceMenuText } from '../ui/i18n/catalogs/desktop/surface-copy';
 import { get } from 'svelte/store';
 import {
     connectChannelSource,
@@ -41,6 +42,8 @@ import { exitPhotos } from './gallery';
 import { dismissNotification, notify, notifyAppError } from './notifications';
 import { closeTrash } from './trash/controller';
 import { openSourceCopy } from './source-copies';
+import { desktopText } from '../ui/i18n/desktop-copy';
+import { noticeMessage } from '../ui/notifications/notice-copy';
 
 let loadVersion = 0;
 let activationVersion = 0;
@@ -219,12 +222,12 @@ export function removeChannel(source: ChannelSource): void {
     publishSources();
     pending.toastId = notify({
         level: 'info',
-        title: `Removed ${source.title}`,
-        body: 'Nothing was removed from Telegram.',
+        title: desktopText('Removed {name}', { name: source.title }),
+        body: desktopText('Nothing was removed from Telegram.'),
         history: false,
         onRemoved: () => finishRemoval(key),
         action: {
-            label: 'Undo',
+            label: desktopText('Undo'),
             run: () => undoRemoval(key),
         },
     });
@@ -248,11 +251,11 @@ function finishRemoval(key: string): void {
     const work = disconnectChannelSource(source).then(() => {
         if (activation !== activationVersion) return;
         allConnectedSources = allConnectedSources.filter((current) => peerKey(current) !== key);
-        pushHistoryEvent({ level: 'info', title: `Removed ${source.title}`, body: 'Nothing was removed from Telegram.', ts: Date.now() });
+        pushHistoryEvent({ level: 'info', title: noticeMessage('Removed {name}', { name: source.title }), body: noticeMessage('Nothing was removed from Telegram.'), ts: Date.now() });
     }).catch((error: unknown) => {
         if (activation !== activationVersion) return;
         failed = true;
-        notifyAppError(error, { title: `Could not remove ${source.title}` });
+        notifyAppError(error, { title: noticeMessage('Could not remove {name}', { name: source.title }) });
     }).finally(() => {
         committingRemovals.delete(key);
         if (activation !== activationVersion) {
@@ -273,9 +276,9 @@ export function openInTelegram(url: string): void {
 export function showChannelActions(x: number, y: number, source: ChannelSource): void {
     const url = channelTelegramUrl(source);
     const items: ContextMenuItem[] = [
-        ...(url ? [{ label: 'Open in Telegram', icon: 'external' as const, action: () => openInTelegram(url) }, { type: 'divider' as const }] : []),
-        { label: 'Move to group…', icon: 'move', action: () => openSourceOrganization(source) },
-        { label: 'Remove from TDrive', icon: 'clear', danger: true, action: () => removeChannel(source) },
+        ...(url ? [{ label: desktopSourceMenuText('openInTelegram'), icon: 'external' as const, action: () => openInTelegram(url) }, { type: 'divider' as const }] : []),
+        { label: `${desktopText('Move to group')}…`, icon: 'move', action: () => openSourceOrganization(source) },
+        { label: desktopSourceMenuText('removeSource'), icon: 'clear', danger: true, action: () => removeChannel(source) },
     ];
     showContextMenu(x, y, items);
 }
@@ -289,12 +292,13 @@ export function showPostActions(
     posts: readonly ChannelMediaItem[],
     { suggestedFolder, select, selection }: ChannelPostActions,
 ): void {
-    const saveLabel = selection ? `Save ${selection.count} files to My Drive…` : 'Save to My Drive…';
+    const saveLabel = `${selection ? desktopSourceMenuText('saveFiles', { count: selection.count }) : desktopText('Save to My Drive')}…`;
+    const play = mediaActionLabel(item) === 'Play';
     const items: ContextMenuItem[] = [
-        ...(isOpenable(item) ? [{ label: mediaActionLabel(item), icon: (mediaActionLabel(item) === 'Play' ? 'play' : 'open') as 'play' | 'open', primary: true, action: () => openChannelPost(item, source, posts) }] : []),
+        ...(isOpenable(item) ? [{ label: play ? desktopText('Play') : desktopMenuText('open'), icon: (play ? 'play' : 'open') as 'play' | 'open', primary: true, action: () => openChannelPost(item, source, posts) }] : []),
         ...(canSaveSourceMedia(source, item) ? [{ label: saveLabel, icon: 'folder-new' as const, primary: true, action: selection?.save ?? (() => openSourceCopy(source, [item], suggestedFolder)) }] : []),
-        ...(select ? [{ label: 'Select', icon: 'select' as const, action: select }] : []),
-        ...(item.telegramUrl ? [{ label: 'Open in Telegram', icon: 'external' as const, action: () => openInTelegram(item.telegramUrl) }] : []),
+        ...(select ? [{ label: desktopSourceMenuText('select'), icon: 'select' as const, action: select }] : []),
+        ...(item.telegramUrl ? [{ label: desktopSourceMenuText('openInTelegram'), icon: 'external' as const, action: () => openInTelegram(item.telegramUrl) }] : []),
     ];
     if (items.length === 0) return;
     showContextMenu(x, y, items, {
