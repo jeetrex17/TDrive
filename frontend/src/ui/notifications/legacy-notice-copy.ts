@@ -1,5 +1,6 @@
 import { desktopCopyFor } from '../i18n/desktop-copy';
 import { localeOptions } from '../i18n/messages';
+import catalogs from '../i18n/catalogs/desktop';
 import { noticeList, type NoticeCopy, type NoticeMessage } from './notice-copy';
 
 type NoticeField = 'title' | 'body';
@@ -137,7 +138,12 @@ function indexNoticeSources(sources: readonly string[]): NoticeIndex {
     const exact = new Map<string, string | null>();
     const templates: Template[] = [];
     for (const source of sources) {
-        const variants = new Set(copies.map((copy) => copy(source)));
+        const variants = new Set([
+            ...copies.map((copy) => copy(source)),
+            // Older notifications may contain catalog text that current product
+            // wording intentionally leaves untranslated (for example Telegram).
+            ...Object.values(catalogs).flatMap((catalog) => typeof catalog[source] === 'string' ? [catalog[source]] : []),
+        ]);
         for (const text of variants) {
             const [first, ...rest] = text.matchAll(PLACEHOLDER);
             if (first) {
