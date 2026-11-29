@@ -142,6 +142,8 @@ test('Arabic mirrors Settings and keeps the selected language after reload', asy
     await language.selectOption('ar');
     await expect(dialog).toHaveAttribute('lang', 'ar');
     await expect(dialog).toHaveCSS('direction', 'rtl');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     const nav = dialog.getByRole('navigation');
     const content = dialog.getByRole('region');
     const rtlNav = await nav.boundingBox();
@@ -180,6 +182,8 @@ test('Arabic mirrors Settings and keeps the selected language after reload', asy
     await language.selectOption('en');
     await expect(dialog).toHaveAttribute('lang', 'en');
     await expect(dialog).toHaveCSS('direction', 'ltr');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     const ltrNav = await nav.boundingBox();
     const ltrContent = await content.boundingBox();
     if (!ltrNav || !ltrContent) throw new Error('Settings layout did not render');
