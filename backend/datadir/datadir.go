@@ -138,6 +138,8 @@ func resolve(root string, base func() (string, error)) (string, error) {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return "", err
 	}
-	_ = os.Chmod(dir, dirMode)
+	if err := os.Chmod(dir, dirMode); err != nil {
+		return "", fmt.Errorf("secure TDrive directory: %w", err)
+	}
 	return dir, nil
 }
