@@ -114,7 +114,7 @@ describe('SettingsWindow', () => {
         if (!language) throw new Error('language selector did not render');
         const arabic = language.querySelector('option[value="ar"]');
         const english = language.querySelector('option[value="en"]');
-        expect(arabic?.textContent).toBe('العربية');
+        expect(arabic?.textContent).toBe('العربية (beta)');
         expect(arabic?.getAttribute('lang')).toBe('ar');
         expect(arabic?.getAttribute('dir')).toBe('rtl');
         expect(english?.textContent).toBe('English');
