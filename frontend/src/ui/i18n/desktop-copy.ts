@@ -50,8 +50,65 @@ export function desktopCopyFor(targetLocale: Locale): DesktopTranslator {
             (source.includes('Telegram') && !translated.includes('Telegram'))) {
             translated = source;
         }
+        if (typeof values?.count === 'number') translated = applyCountPlural(source, translated, values.count, targetLocale);
         return interpolate(translated, values);
     };
+}
+
+
+type PluralNounRule = Readonly<{
+    source: readonly string[];
+    forms: Readonly<Partial<Record<Intl.LDMLPluralRule, string>>>;
+    variants: readonly string[];
+}>;
+
+const countNouns: Partial<Record<'ru' | 'uk' | 'pl', readonly PluralNounRule[]>> = {
+    ru: [
+        { source: ['file', 'files'], forms: { one: 'файл', few: 'файла', many: 'файлов', other: 'файла' }, variants: ['файлов', 'файлы', 'файла', 'файл'] },
+        { source: ['folder', 'folders'], forms: { one: 'папка', few: 'папки', many: 'папок', other: 'папки' }, variants: ['папок', 'папки', 'папка'] },
+        { source: ['item', 'items'], forms: { one: 'элемент', few: 'элемента', many: 'элементов', other: 'элемента' }, variants: ['элементов', 'элементы', 'элемента', 'элемент', 'предметы', 'предмет'] },
+        { source: ['archive', 'archives'], forms: { one: 'архив', few: 'архива', many: 'архивов', other: 'архива' }, variants: ['архивов', 'архивы', 'архива', 'архив'] },
+        { source: ['page', 'pages'], forms: { one: 'страница', few: 'страницы', many: 'страниц', other: 'страницы' }, variants: ['страниц', 'страницы', 'страница'] },
+        { source: ['error', 'errors'], forms: { one: 'ошибка', few: 'ошибки', many: 'ошибок', other: 'ошибки' }, variants: ['ошибок', 'ошибки', 'ошибка'] },
+        { source: ['transfer', 'transfers'], forms: { one: 'передача', few: 'передачи', many: 'передач', other: 'передачи' }, variants: ['передач', 'передачи', 'передача'] },
+        { source: ['upload', 'uploads'], forms: { one: 'загрузка', few: 'загрузки', many: 'загрузок', other: 'загрузки' }, variants: ['загрузок', 'загрузки', 'загрузка'] },
+    ],
+    uk: [
+        { source: ['file', 'files'], forms: { one: 'файл', few: 'файли', many: 'файлів', other: 'файли' }, variants: ['файлів', 'файли', 'файл'] },
+        { source: ['folder', 'folders'], forms: { one: 'папка', few: 'папки', many: 'папок', other: 'папки' }, variants: ['папок', 'папки', 'папка'] },
+        { source: ['item', 'items'], forms: { one: 'елемент', few: 'елементи', many: 'елементів', other: 'елементи' }, variants: ['елементів', 'елементи', 'елемент'] },
+        { source: ['archive', 'archives'], forms: { one: 'архів', few: 'архіви', many: 'архівів', other: 'архіви' }, variants: ['архівів', 'архіви', 'архів'] },
+        { source: ['page', 'pages'], forms: { one: 'сторінка', few: 'сторінки', many: 'сторінок', other: 'сторінки' }, variants: ['сторінок', 'сторінки', 'сторінка'] },
+        { source: ['error', 'errors'], forms: { one: 'помилка', few: 'помилки', many: 'помилок', other: 'помилки' }, variants: ['помилок', 'помилки', 'помилка'] },
+        { source: ['transfer', 'transfers'], forms: { one: 'передача', few: 'передачі', many: 'передач', other: 'передачі' }, variants: ['передач', 'передачі', 'передача'] },
+        { source: ['upload', 'uploads'], forms: { one: 'завантаження', few: 'завантаження', many: 'завантажень', other: 'завантаження' }, variants: ['завантажень', 'завантаження'] },
+    ],
+    pl: [
+        { source: ['file', 'files'], forms: { one: 'plik', few: 'pliki', many: 'plików', other: 'pliku' }, variants: ['plików', 'pliki', 'plików', 'plik', 'pliku', 'Pliki', 'Plików'] },
+        { source: ['folder', 'folders'], forms: { one: 'folder', few: 'foldery', many: 'folderów', other: 'folderu' }, variants: ['folderów', 'foldery', 'folder', 'Foldery'] },
+        { source: ['item', 'items'], forms: { one: 'element', few: 'elementy', many: 'elementów', other: 'elementu' }, variants: ['elementów', 'elementy', 'element', 'Przedmioty', 'przedmioty'] },
+        { source: ['archive', 'archives'], forms: { one: 'archiwum', few: 'archiwa', many: 'archiwów', other: 'archiwum' }, variants: ['archiwów', 'archiwa', 'Archiwum', 'archiwum'] },
+        { source: ['page', 'pages'], forms: { one: 'strona', few: 'strony', many: 'stron', other: 'strony' }, variants: ['stron', 'strony', 'Strony', 'strona'] },
+        { source: ['error', 'errors'], forms: { one: 'błąd', few: 'błędy', many: 'błędów', other: 'błędu' }, variants: ['błędów', 'błędy', 'Błędy', 'błąd'] },
+        { source: ['transfer', 'transfers'], forms: { one: 'transfer', few: 'transfery', many: 'transferów', other: 'transferu' }, variants: ['transferów', 'transfery', 'transfer'] },
+        { source: ['upload', 'uploads'], forms: { one: 'przesyłanie', few: 'przesyłania', many: 'przesyłań', other: 'przesyłania' }, variants: ['przesyłań', 'przesyłania', 'przesyłanie'] },
+    ],
+};
+
+function applyCountPlural(source: string, translated: string, count: number, targetLocale: Locale): string {
+    const sourceNoun = /\\{count\\}\\s+([a-z]+)/i.exec(source)?.[1]?.toLowerCase();
+    if (!sourceNoun || !Number.isFinite(count)) return translated;
+    const rule = countNouns[targetLocale as 'ru' | 'uk' | 'pl']?.find(({ source: nouns }) => nouns.includes(sourceNoun));
+    if (!rule) return translated;
+    const category = new Intl.PluralRules(targetLocale).select(count);
+    const form = rule.forms[category] ?? rule.forms.other;
+    if (!form) return translated;
+    const lowered = translated.toLocaleLowerCase(targetLocale);
+    for (const variant of rule.variants) {
+        const index = lowered.indexOf(variant.toLocaleLowerCase(targetLocale));
+        if (index >= 0) return translated.slice(0, index) + form + translated.slice(index + variant.length);
+    }
+    return translated;
 }
 
 export const desktopCopy = derived(desktopLocale, desktopCopyFor);
