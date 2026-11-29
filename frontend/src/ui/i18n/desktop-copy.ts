@@ -31,7 +31,17 @@ export function desktopCopyFor(targetLocale: Locale): DesktopTranslator {
     const copy = desktopCatalogs[targetLocale];
     return (source, values) => {
         if (targetLocale === 'en') return interpolate(source, values);
-        if (copy && Object.prototype.hasOwnProperty.call(copy, source)) return interpolate(copy[source], values);
+        if (copy && Object.prototype.hasOwnProperty.call(copy, source)) {
+            const translated = copy[source];
+            // Product names are proper nouns, not translatable vocabulary. If a
+            // catalog changes one, prefer the complete English source sentence
+            // over shipping a misleading brand name to the user.
+            if ((source.includes('TDrive') && !translated.includes('TDrive')) ||
+                (source.includes('Telegram') && !translated.includes('Telegram'))) {
+                return interpolate(source, values);
+            }
+            return interpolate(translated, values);
+        }
         const workspaceKey = workspaceKeys.get(source);
         if (workspaceKey) return interpolate(workspaceText(workspaceKey, targetLocale), values);
         const settingsKey = settingsKeys.get(source);
