@@ -43,6 +43,7 @@ import {
     isIOSPlatform,
     isMobilePlatform,
     onRuntimeEvent,
+    openExternalUrl,
     RuntimeUnavailableError,
     waitForGatewayReady,
 } from './runtime';
@@ -196,6 +197,33 @@ describe('platform helpers', () => {
 
         expect(isMobilePlatform()).toBe(false);
         expect(fullscreenAvailable()).toBe(true);
+    });
+
+    it('opens only absolute HTTP(S) URLs outside the app', () => {
+        const open = vi.fn();
+        vi.stubGlobal('window', { location: { search: '' }, open });
+
+        openExternalUrl('https://example.com/path?q=1');
+        expect(open).toHaveBeenCalledExactlyOnceWith(
+            'https://example.com/path?q=1',
+            '_blank',
+            'noopener,noreferrer',
+        );
+
+        open.mockClear();
+        for (const unsafe of [
+            'javascript:alert(1)',
+            'data:text/html,<script>alert(1)</script>',
+            'file:///etc/passwd',
+            'intent://example.com',
+            'mailto:someone@example.com',
+            'https://user:password@example.com/',
+            '/relative/path',
+            'https://' + 'a'.repeat(8200) + '.example/',
+        ]) {
+            openExternalUrl(unsafe);
+        }
+        expect(open).not.toHaveBeenCalled();
     });
 
     it('honour the ?mobile browser-preview override ahead of the gateway', () => {
