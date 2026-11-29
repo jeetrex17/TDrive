@@ -1,6 +1,7 @@
 package com.wails.app;
 
-import android.net.Uri;
+import java.net.URI;
+import java.net.URISyntaxException;
 
 /**
  * Defines the only network origins the application WebView may load.
@@ -9,6 +10,9 @@ import android.net.Uri;
  * visible to every frame. Keep remote pages and remote subresources outside
  * this WebView; the app UI is served from wails.localhost and media comes from
  * the app's scoped loopback servers.
+ *
+ * Use java.net.URI rather than android.net.Uri so the policy can be exercised
+ * by ordinary local JVM unit tests without Robolectric.
  */
 final class WebViewOriginPolicy {
     private static final String APP_SCHEME = "https";
@@ -18,29 +22,41 @@ final class WebViewOriginPolicy {
 
     private WebViewOriginPolicy() {}
 
-    static boolean isAppOrigin(Uri uri) {
+    static boolean isAppOrigin(String value) {
+        URI uri = parse(value);
         return uri != null
                 && APP_SCHEME.equalsIgnoreCase(uri.getScheme())
                 && APP_HOST.equalsIgnoreCase(uri.getHost())
                 && (uri.getPort() == -1 || uri.getPort() == 443)
-                && uri.getUserInfo() == null;
+                && uri.getRawUserInfo() == null;
     }
 
-    static boolean isLoopbackMediaOrigin(Uri uri) {
+    static boolean isLoopbackMediaOrigin(String value) {
+        URI uri = parse(value);
         if (uri == null
                 || !MEDIA_SCHEME.equalsIgnoreCase(uri.getScheme())
                 || !LOOPBACK_HOST.equals(uri.getHost())
                 || uri.getPort() <= 0
-                || uri.getUserInfo() != null) {
+                || uri.getRawUserInfo() != null) {
             return false;
         }
         String path = uri.getPath();
         return path != null && (path.startsWith("/media/") || path.startsWith("/gallery/"));
     }
 
-    static boolean isExternalWebLink(Uri uri) {
-        if (uri == null || uri.getHost() == null || isAppOrigin(uri)) return false;
+    static boolean isExternalWebLink(String value) {
+        URI uri = parse(value);
+        if (uri == null || uri.getHost() == null || isAppOrigin(value)) return false;
         String scheme = uri.getScheme();
         return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
+    }
+
+    private static URI parse(String value) {
+        if (value == null || value.isEmpty()) return null;
+        try {
+            return new URI(value);
+        } catch (URISyntaxException error) {
+            return null;
+        }
     }
 }
