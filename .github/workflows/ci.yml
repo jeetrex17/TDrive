@@ -116,6 +116,8 @@ jobs:
           bash -n scripts/android-version-code.sh scripts/test-android-version-code.sh scripts/android-signer-digests.sh scripts/test-android-signer-digests.sh
           bash scripts/test-android-version-code.sh
           bash scripts/test-android-signer-digests.sh
+          bash -n scripts/test-android-backup-rules.sh
+          bash scripts/test-android-backup-rules.sh
 
       - name: Typecheck frontend
         working-directory: frontend
