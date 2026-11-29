@@ -8,6 +8,12 @@ on:
     branches:
       - master
 
+# Keep only the newest validation run for a PR branch. This prevents rapid
+# review-fix commits from leaving stale, expensive platform builds queued.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
