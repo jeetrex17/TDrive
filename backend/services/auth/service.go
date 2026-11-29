@@ -21,7 +21,6 @@ package auth
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 
@@ -72,9 +71,7 @@ func (s *Service) StartLogin(ctx context.Context, phoneNumber string) error {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				slog.Error("auth: login flow panicked", "recovered", r)
-				s.finishAttempt()
-				s.emit("login-error", fmt.Sprintf("login panic: %v", r))
+				s.handleLoginPanic()
 			}
 		}()
 		err := coreauth.StartLogin(ctx, client, s, phoneNumber)
@@ -207,6 +204,14 @@ func (s *Service) resetAttempt(stage loginStage) {
 	drain(s.codech)
 	drain(s.passch)
 	s.mu.Unlock()
+}
+
+// handleLoginPanic deliberately omits the recovered value: a panic from an
+// authentication dependency may include a password, code, or other secret.
+func (s *Service) handleLoginPanic() {
+	slog.Error("auth: login flow panicked")
+	s.finishAttempt()
+	s.emit("login-error", "Login failed unexpectedly. Please try again.")
 }
 
 func (s *Service) finishAttempt() {
