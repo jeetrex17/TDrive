@@ -7,6 +7,7 @@ import { state as appState } from '../../state';
 import { VideoGeometryController } from '../video/video-geometry';
 import { collectVideoDOM, type VideoDOM } from '../video/video-dom';
 import { AUTO_NEXT_STORAGE_KEY } from '../video/video-playlist';
+import { setLocalePreference } from '../../ui/i18n/locale-store';
 import { updatePlaybackPreferences } from './video';
 
 const apiMocks = vi.hoisted(() => ({
@@ -188,6 +189,7 @@ beforeEach(async () => {
 afterEach(async () => {
     deactivateVideo();
     deactivateVideo = () => {};
+    setLocalePreference('system');
     if (videoComponent) await unmount(videoComponent);
     videoComponent = null;
     vi.restoreAllMocks();
@@ -1807,6 +1809,44 @@ describe("playback speed slider", () => {
 });
 
 describe("video finish time", () => {
+    it('keeps transport labels translated through playback and language changes', async () => {
+        setLocalePreference('hi');
+        apiMocks.openMedia.mockResolvedValue(mediaOpenResult(7, SHARED_SESSION_ID));
+        const videoModule = await import('./video');
+        deactivateVideo = videoModule.activateVideoModal();
+        await videoModule.openVideoModal({ id: 7, name: 'clip-7.mp4' });
+
+        const video = document.querySelector<HTMLVideoElement>('#video-player')!;
+        const play = document.querySelector<HTMLButtonElement>('#video-play')!;
+        const mute = document.querySelector<HTMLButtonElement>('#video-mute')!;
+        const fullscreen = document.querySelector<HTMLButtonElement>('#video-fullscreen')!;
+        const endTime = document.querySelector<HTMLButtonElement>('#video-time-display')!;
+        expect(play.getAttribute('aria-label')).toBe('रोकें');
+        expect(mute.getAttribute('aria-label')).toBe('आवाज़ बंद करें');
+        expect(fullscreen.getAttribute('aria-label')).toBe('फ़ुल स्क्रीन करें');
+        apiMocks.isFullscreen.mockResolvedValueOnce(true);
+        window.dispatchEvent(new Event('resize'));
+        await vi.waitFor(() => expect(fullscreen.title).toBe('फ़ुल स्क्रीन से बाहर निकलें'));
+        Object.defineProperty(video, 'duration', { configurable: true, value: 60 });
+        video.pause();
+        expect(play.title).toBe('चलाएँ');
+        video.muted = true;
+        video.dispatchEvent(new Event('volumechange'));
+        expect(mute.getAttribute('aria-label')).toBe('आवाज़ चालू करें');
+        endTime.click();
+        expect(endTime.getAttribute('aria-label')).toBe('खत्म होने का अनुमानित समय छिपाएँ (अगर अभी चलाएँ)');
+        expect(document.querySelector('#video-end-time')?.textContent).toContain('खत्म होने का समय');
+
+        await video.play();
+        setLocalePreference('en');
+        flushSync();
+        expect(play.title).toBe('Pause');
+        expect(mute.getAttribute('aria-label')).toBe('Unmute');
+        expect(fullscreen.getAttribute('aria-label')).toBe('Exit fullscreen');
+        expect(endTime.getAttribute('aria-label')).toBe('Hide estimated finish time');
+        await videoModule.closeVideoModal();
+    });
+
     it("toggles a local estimate and updates for rate, seek, pause, midnight and unknown duration", async () => {
         apiMocks.openMedia.mockResolvedValue(mediaOpenResult(7, SHARED_SESSION_ID));
         const videoModule = await import("./video");

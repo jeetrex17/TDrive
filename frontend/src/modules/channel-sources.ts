@@ -2,6 +2,7 @@
 // never changes the active TDrive drive or imports its messages.
 
 import type { ChannelTopic } from '../ui/channels/channel-topics';
+import { desktopMenuText, desktopSourceMenuText } from '../ui/i18n/catalogs/desktop/surface-copy';
 import { get } from 'svelte/store';
 import {
     connectChannelSource,
@@ -275,9 +276,9 @@ export function openInTelegram(url: string): void {
 export function showChannelActions(x: number, y: number, source: ChannelSource): void {
     const url = channelTelegramUrl(source);
     const items: ContextMenuItem[] = [
-        ...(url ? [{ label: 'Open in Telegram', icon: 'external' as const, action: () => openInTelegram(url) }, { type: 'divider' as const }] : []),
-        { label: 'Move to group…', icon: 'move', action: () => openSourceOrganization(source) },
-        { label: 'Remove from TDrive', icon: 'clear', danger: true, action: () => removeChannel(source) },
+        ...(url ? [{ label: desktopSourceMenuText('openInTelegram'), icon: 'external' as const, action: () => openInTelegram(url) }, { type: 'divider' as const }] : []),
+        { label: `${desktopText('Move to group')}…`, icon: 'move', action: () => openSourceOrganization(source) },
+        { label: desktopSourceMenuText('removeSource'), icon: 'clear', danger: true, action: () => removeChannel(source) },
     ];
     showContextMenu(x, y, items);
 }
@@ -291,12 +292,13 @@ export function showPostActions(
     posts: readonly ChannelMediaItem[],
     { suggestedFolder, select, selection }: ChannelPostActions,
 ): void {
-    const saveLabel = selection ? `Save ${selection.count} files to My Drive…` : 'Save to My Drive…';
+    const saveLabel = `${selection ? desktopSourceMenuText('saveFiles', { count: selection.count }) : desktopText('Save to My Drive')}…`;
+    const play = mediaActionLabel(item) === 'Play';
     const items: ContextMenuItem[] = [
-        ...(isOpenable(item) ? [{ label: mediaActionLabel(item), icon: (mediaActionLabel(item) === 'Play' ? 'play' : 'open') as 'play' | 'open', primary: true, action: () => openChannelPost(item, source, posts) }] : []),
+        ...(isOpenable(item) ? [{ label: play ? desktopText('Play') : desktopMenuText('open'), icon: (play ? 'play' : 'open') as 'play' | 'open', primary: true, action: () => openChannelPost(item, source, posts) }] : []),
         ...(canSaveSourceMedia(source, item) ? [{ label: saveLabel, icon: 'folder-new' as const, primary: true, action: selection?.save ?? (() => openSourceCopy(source, [item], suggestedFolder)) }] : []),
-        ...(select ? [{ label: 'Select', icon: 'select' as const, action: select }] : []),
-        ...(item.telegramUrl ? [{ label: 'Open in Telegram', icon: 'external' as const, action: () => openInTelegram(item.telegramUrl) }] : []),
+        ...(select ? [{ label: desktopSourceMenuText('select'), icon: 'select' as const, action: select }] : []),
+        ...(item.telegramUrl ? [{ label: desktopSourceMenuText('openInTelegram'), icon: 'external' as const, action: () => openInTelegram(item.telegramUrl) }] : []),
     ];
     if (items.length === 0) return;
     showContextMenu(x, y, items, {

@@ -5,6 +5,9 @@ import {
     type NativeMediaOpenResult,
     type NativeMediaRect,
 } from '../../api';
+import { get } from 'svelte/store';
+import { desktopLocale, desktopText } from '../../ui/i18n/desktop-copy';
+import { desktopVideoText } from '../../ui/i18n/catalogs/desktop/surface-copy';
 import {
     coalesceBufferedRanges,
     type PlayerAdapter,
@@ -186,11 +189,12 @@ export class VideoTransportController {
     private syncButtonState(state: PlayerState): void {
         const { playButton, muteButton } = this.context.dom;
         if (!playButton || !muteButton) return;
+        const playbackLabel = desktopText(state.paused ? 'Play' : 'Pause');
         playButton.dataset.state = state.paused ? 'paused' : 'playing';
-        playButton.setAttribute('aria-label', state.paused ? 'Play' : 'Pause');
-        playButton.title = state.paused ? 'Play' : 'Pause';
+        playButton.setAttribute('aria-label', playbackLabel);
+        playButton.title = playbackLabel;
         muteButton.dataset.state = state.muted ? 'muted' : 'unmuted';
-        muteButton.setAttribute('aria-label', state.muted ? 'Unmute' : 'Mute');
+        muteButton.setAttribute('aria-label', desktopText(state.muted ? 'Unmute' : 'Mute'));
     }
 
     private syncEndTime(state: PlayerState): void {
@@ -202,8 +206,8 @@ export class VideoTransportController {
             // The label already carries the meaning for assistive tech, and the
             // button reads as a time display on its own.
             timeDisplay.setAttribute('aria-label', this.showEndTime
-                ? `Hide estimated finish time${state.paused ? ' (if you resume now)' : ''}`
-                : 'Show estimated finish time');
+                ? desktopVideoText(state.paused ? 'hideFinishIfPaused' : 'hideFinish')
+                : desktopText('Show estimated finish time'));
             timeDisplay.setAttribute(
                 'aria-describedby',
                 this.showEndTime ? 'video-time video-duration video-end-time' : 'video-time video-duration',
@@ -220,9 +224,13 @@ export class VideoTransportController {
             && Number.isFinite(finish.getTime());
         const endTimeText = endTime.firstElementChild;
         if (!endTimeText) return;
-        endTimeText.textContent = valid
-            ? ` · Ends at ${new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(finish)}`
-            : ' · End time unavailable';
+        const locale = get(desktopLocale);
+        const label = valid
+            ? desktopVideoText('endsAt', {
+                time: new Intl.DateTimeFormat(locale === 'en' ? undefined : locale, { hour: '2-digit', minute: '2-digit' }).format(finish),
+            }, locale)
+            : desktopVideoText('endUnavailable', undefined, locale);
+        endTimeText.textContent = ` · ${label}`;
     }
 
     private resetEndTime(): void {
@@ -251,9 +259,11 @@ export class VideoTransportController {
     private syncTimeline(state: PlayerState): void {
         const { dom } = this.context;
         const timelineTime = this.scrubPreviewSeconds ?? state.currentTime;
+        const current = formatDuration(timelineTime);
+        const duration = state.duration > 0 ? formatDuration(state.duration) : null;
         this.syncEndTime(state);
-        if (dom.time) dom.time.textContent = formatDuration(timelineTime);
-        if (dom.duration) dom.duration.textContent = state.duration > 0 ? formatDuration(state.duration) : '--:--';
+        if (dom.time) dom.time.textContent = current;
+        if (dom.duration) dom.duration.textContent = duration ?? '--:--';
 
         const played = percent(timelineTime, state.duration);
         if (dom.scrubberPlayed) dom.scrubberPlayed.style.width = `${played}%`;
@@ -264,7 +274,8 @@ export class VideoTransportController {
             timelineTime,
             0,
             Math.max(0, state.duration),
-            `${formatDuration(timelineTime)} of ${state.duration > 0 ? formatDuration(state.duration) : 'unknown'}`,
+            duration === null ? desktopVideoText('timelineUnknown', { current })
+                : desktopVideoText('timelineKnown', { current, duration }),
         );
     }
 

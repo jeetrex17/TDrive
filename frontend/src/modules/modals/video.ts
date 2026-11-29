@@ -1,5 +1,5 @@
 import { state as appState } from '../../state';
-import { desktopText } from '../../ui/i18n/desktop-copy';
+import { desktopLocale, desktopText } from '../../ui/i18n/desktop-copy';
 import { PlaybackResume, playbackResumeKey } from '../video/playback-resume';
 import { acquireScreenProtection, bindViewOnlyGuards } from '../../ui/viewers/view-only-guards';
 import { htmlPictureStyle, loadPlaybackPreferences, normalizePlaybackPreferences, savePlaybackPreferences, type PlaybackPreferences, type PictureMode } from "../video/playback-preferences";
@@ -1871,5 +1871,7 @@ export function activateVideoModal(): () => void {
         unbindTouchGestures = bindTouchGestures(shell, videoTouchHandlers(videoDOM.stage, shell));
     }
     applyState(EMPTY_PLAYER_STATE);
+    const stopLocale = desktopLocale.subscribe(() => transport?.sync(currentState));
+    controlListeners.signal.addEventListener('abort', stopLocale, { once: true });
     return teardownVideoModal;
 }

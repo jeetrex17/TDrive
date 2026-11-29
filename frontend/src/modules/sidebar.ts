@@ -15,7 +15,7 @@ import { openNewDriveModal } from './modals/new-drive';
 import { openJoinDriveModal } from './modals/join-drive';
 import { openJoinRequestsModal } from './modals/join-requests';
 import { notify } from './notifications';
-import { humanizeBackendError } from './errors';
+import { backendErrorNotice } from './errors';
 import { enterPhotos, exitPhotos } from './gallery';
 import { closeChannel } from '../ui/channels/channel-store';
 import { closeTrash } from './trash/controller';
@@ -26,6 +26,7 @@ import {
 } from '../ui/sidebar/sidebar-store';
 import type { DriveChannel, PendingJoin } from '../types';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { desktopMenuText } from '../ui/i18n/catalogs/desktop/surface-copy';
 import { noticeMessage } from '../ui/notifications/notice-copy';
 
 
@@ -112,7 +113,7 @@ export async function handlePendingClick(inviteHash: string): Promise<void> {
         notify({
             level: 'error',
             title: noticeMessage('Could not check request'),
-            body: humanizeBackendError(err),
+            body: backendErrorNotice(err),
         });
     }
 }
@@ -120,7 +121,7 @@ export async function handlePendingClick(inviteHash: string): Promise<void> {
 export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: DriveChannel): void {
     const items: ContextMenuItem[] = [
         {
-            label: 'Copy invite link',
+            label: desktopMenuText('copyInvite'),
             action: async () => {
                 try {
                     const link = await getInviteLink(Number(c.id));
@@ -129,13 +130,13 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
                     notify({
                         level: 'error',
                         title: noticeMessage('Could not get invite link'),
-                        body: humanizeBackendError(err),
+                        body: backendErrorNotice(err),
                     });
                 }
             },
         },
         {
-            label: 'Copy approval link',
+            label: desktopMenuText('copyApproval'),
             action: async () => {
                 try {
                     const link = await getApprovalInviteLink(Number(c.id));
@@ -144,17 +145,17 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
                     notify({
                         level: 'error',
                         title: noticeMessage('Could not get approval link'),
-                        body: humanizeBackendError(err),
+                        body: backendErrorNotice(err),
                     });
                 }
             },
         },
         {
-            label: 'Join requests',
+            label: desktopText('Join requests'),
             action: () => openJoinRequestsModal({ id: Number(c.id), title: c.title }),
         },
         {
-            label: 'Leave drive',
+            label: desktopMenuText('leaveDrive'),
             danger: true,
             action: () => openLeaveDriveModal({ id: Number(c.id), title: c.title }),
         },
@@ -165,7 +166,7 @@ export function showSharedActionsMenu(request: SidebarActionMenuRequest, c: Driv
 export function showPendingActionsMenu(request: SidebarActionMenuRequest, p: PendingJoin): void {
     showContextMenu(request.x, request.y, [
         {
-            label: 'Check now',
+            label: desktopMenuText('checkNow'),
             action: async () => {
                 try {
                     const result = await checkPendingJoin(p.inviteHash);
@@ -181,13 +182,13 @@ export function showPendingActionsMenu(request: SidebarActionMenuRequest, p: Pen
                     notify({
                         level: 'error',
                         title: noticeMessage('Could not check request'),
-                        body: humanizeBackendError(err),
+                        body: backendErrorNotice(err),
                     });
                 }
             },
         },
         {
-            label: 'Remove request',
+            label: desktopMenuText('removeRequest'),
             danger: true,
             action: async () => {
                 try {
@@ -200,7 +201,7 @@ export function showPendingActionsMenu(request: SidebarActionMenuRequest, p: Pen
                     notify({
                         level: 'error',
                         title: noticeMessage('Could not remove request'),
-                        body: humanizeBackendError(err),
+                        body: backendErrorNotice(err),
                     });
                 }
             },

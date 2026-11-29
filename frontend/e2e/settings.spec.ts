@@ -234,15 +234,19 @@ for (const [language, direction, width] of [['en', 'ltr', 1280], ['ar', 'rtl', 8
         const activity = page.locator('.main-content > .activity-panel[role="dialog"]');
         await expect(activity).toBeVisible();
         const panelBounds = await activity.boundingBox();
-        const fileListBounds = await page.locator('#file-list').boundingBox();
-        if (!panelBounds || !fileListBounds) throw new Error('Docked Activity did not render');
+        if (!panelBounds) throw new Error('Docked Activity did not render');
         if (direction === 'rtl') {
             expect.soft(panelBounds.x).toBeCloseTo(workspace.x + 1, 0);
-            expect.soft(fileListBounds.x).toBeGreaterThanOrEqual(panelBounds.x + panelBounds.width);
         } else {
             expect.soft(panelBounds.x + panelBounds.width).toBeCloseTo(workspace.x + workspace.width - 1, 0);
-            expect.soft(fileListBounds.x + fileListBounds.width).toBeLessThanOrEqual(panelBounds.x);
         }
+        await expect.poll(async () => {
+            const fileListBounds = await page.locator('#file-list').boundingBox();
+            if (!fileListBounds) return false;
+            return direction === 'rtl'
+                ? fileListBounds.x >= panelBounds.x + panelBounds.width
+                : fileListBounds.x + fileListBounds.width <= panelBounds.x;
+        }).toBe(true);
         await page.keyboard.press('Escape');
         await expect(activity).toBeHidden();
         await expect(bell).toBeFocused();

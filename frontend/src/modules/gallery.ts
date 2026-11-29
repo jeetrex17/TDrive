@@ -5,6 +5,8 @@
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { state } from '../state';
+import { desktopText } from '../ui/i18n/desktop-copy';
+import { desktopMenuText, desktopSourceMenuText } from '../ui/i18n/catalogs/desktop/surface-copy';
 import { isMobilePlatform } from '../api';
 import {
     getMediaFolderTimeline, getMediaTimelineAnchors, getMediaTimelineSummary,
@@ -399,17 +401,17 @@ function onGalleryContextMenu(event: MouseEvent): void {
     const count = state.selectedItems.size;
     const items: ContextMenuItem[] = count > 1
         ? [
-            { label: `Download ${count} items`, icon: 'download', action: openSelectedItemsDownload },
-            { label: `Move ${count} items…`, icon: 'move', action: openSelectedItemsMove },
+            { label: desktopSourceMenuText('downloadItems', { count }), icon: 'download', action: openSelectedItemsDownload },
+            { label: `${desktopText('Move {count} items', { count })}…`, icon: 'move', action: openSelectedItemsMove },
             { type: 'divider' },
-            { label: `Delete ${count} items`, icon: 'delete', danger: true, action: trashSelectedItems },
+            { label: desktopMenuText('deleteItems', { count }), icon: 'delete', danger: true, action: trashSelectedItems },
         ]
         : [
-            { label: 'Open', icon: isVideoFile(item.name) ? 'play' : 'open', action: () => { clearSelection(); openGalleryItem(item); } },
-            { label: 'Download', icon: 'download', action: openSelectedItemsDownload },
-            { label: 'Move…', icon: 'move', action: openSelectedItemsMove },
+            { label: desktopMenuText('open'), icon: isVideoFile(item.name) ? 'play' : 'open', action: () => { clearSelection(); openGalleryItem(item); } },
+            { label: desktopText('Download'), icon: 'download', action: openSelectedItemsDownload },
+            { label: `${desktopText('Move')}…`, icon: 'move', action: openSelectedItemsMove },
             { type: 'divider' },
-            { label: 'Delete', icon: 'delete', danger: true, action: trashSelectedItems },
+            { label: desktopText('Delete'), icon: 'delete', danger: true, action: trashSelectedItems },
         ];
     showContextMenu(event.clientX, event.clientY, items);
 }

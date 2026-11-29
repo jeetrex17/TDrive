@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { get } from 'svelte/store';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
     import ListVideoIcon from '@lucide/svelte/icons/list-video';
@@ -22,6 +23,8 @@
         onUpdateVideoAutoNext = () => undefined,
     }: Props = $props();
     let preferences = $derived($videoPlaybackPreferences);
+    // The transport controller owns these labels once the controls are bound.
+    const initialControlCopy = get(desktopCopy);
 
     function updatePreferences(value: PlaybackPreferences): void {
         videoPlaybackPreferences.set(value);
@@ -135,7 +138,7 @@
                 <button id="video-skip-back" class="video-icon-btn video-skip-btn" type="button" aria-label={$desktopCopy("Back 10 seconds")} title={$desktopCopy("Back 10 seconds")}>
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 5H6v5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.6 8.3A7 7 0 1112 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><text x="12" y="15.2" text-anchor="middle" fill="currentColor" font-size="6.2" font-weight="800">10</text></svg>
                 </button>
-                <button id="video-play" class="video-icon-btn video-play-btn" type="button" data-state="paused" aria-label={$desktopCopy("Play")} title={$desktopCopy("Play")}>
+                <button id="video-play" class="video-icon-btn video-play-btn" type="button" data-state="paused" aria-label={initialControlCopy("Play")} title={initialControlCopy("Play")}>
                     <PlayIcon class="video-play-symbol video-symbol-play" fill="currentColor" aria-hidden="true" />
                     <PauseIcon class="video-play-symbol video-symbol-pause" fill="currentColor" aria-hidden="true" />
                 </button>
@@ -143,7 +146,7 @@
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 5h5v5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 8.3A7 7 0 1012 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><text x="12" y="15.2" text-anchor="middle" fill="currentColor" font-size="6.2" font-weight="800">10</text></svg>
                 </button>
                 <div class="video-volume-group">
-                    <button id="video-mute" class="video-icon-btn video-mute-btn" type="button" data-state="unmuted" aria-label={$desktopCopy("Mute")}>
+                    <button id="video-mute" class="video-icon-btn video-mute-btn" type="button" data-state="unmuted" aria-label={initialControlCopy("Mute")}>
                         <Volume2Icon class="video-mute-symbol video-symbol-volume" aria-hidden="true" />
                         <VolumeXIcon class="video-mute-symbol video-symbol-muted" aria-hidden="true" />
                     </button>
@@ -158,7 +161,7 @@
                     <Volume2Icon size={20} aria-hidden="true" />
                 </button>
 
-                <button id="video-time-display" class="video-time-display" type="button" aria-pressed="false" aria-label={$desktopCopy("Show estimated finish time")} aria-describedby="video-time video-duration">
+                <button id="video-time-display" class="video-time-display" type="button" aria-pressed="false" aria-label={initialControlCopy("Show estimated finish time")} aria-describedby="video-time video-duration">
                     <span id="video-time" class="video-time">0:00</span><span class="video-time-separator"> / </span><span id="video-duration" class="video-time">--:--</span>
                     <span id="video-end-time" class="video-end-time" aria-hidden="true"><span></span></span>
                 </button>
@@ -197,7 +200,7 @@
                     <RotateCwIcon size={20} aria-hidden="true" />
                 </button>
 
-                <button id="video-fullscreen" class="video-icon-btn video-fullscreen-btn" type="button" data-state="windowed" aria-label={$desktopCopy("Enter fullscreen")} title={$desktopCopy("Enter fullscreen")}>
+                <button id="video-fullscreen" class="video-icon-btn video-fullscreen-btn" type="button" data-state="windowed" aria-label={initialControlCopy("Enter fullscreen")} title={initialControlCopy("Enter fullscreen")}>
                     <MaximizeIcon class="video-fullscreen-symbol video-symbol-fullscreen-enter" aria-hidden="true" />
                     <MinimizeIcon class="video-fullscreen-symbol video-symbol-fullscreen-exit" aria-hidden="true" />
                 </button>

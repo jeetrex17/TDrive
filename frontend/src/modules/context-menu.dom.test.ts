@@ -38,6 +38,7 @@ vi.mock('../ui/menus/context-menu-store', () => menu);
 import { activateContextMenu, showRowContextMenu } from './context-menu';
 import { moveToTrash } from './modals/delete';
 import { showFileListRows, showFileListState } from '../ui/file-list/file-list-store';
+import { setLocalePreference } from '../ui/i18n/locale-store';
 import { state } from '../state';
 import type { FileCommandItem, FileListFileRow } from '../ui/file-list/types';
 
@@ -98,6 +99,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    setLocalePreference('system');
     showFileListState({ stateKind: 'loading', title: 'Loading files' });
     list?.remove();
     list = null;
@@ -107,6 +109,17 @@ afterEach(() => {
 });
 
 describe('the row context menu', () => {
+    it('uses localized commands for an image in a shared drive', () => {
+        setLocalePreference('hi');
+        const row = publishedFileRow({ name: 'photo.png', revision: 3 });
+        showFileListRows([row]);
+        showRowContextMenu(renderRow(row.selectionKey), 10, 20);
+
+        expect(shownLabels()).toEqual(expect.arrayContaining([
+            'खोलें', 'नाम बदलें…', 'किसी और जगह ले जाएँ…', 'मेरी ड्राइव में कॉपी करें…',
+        ]));
+    });
+
     it('offers Delete because the published row allows it, with nothing in the markup to say so', () => {
         showFileListRows([publishedFileRow({ canDelete: true })]);
 
@@ -206,6 +219,31 @@ describe('the row context menu', () => {
             { id: 42, name: 'notes.txt', revision: 3, identity: 'managed' },
             { id: 43, name: 'forwarded.pdf', revision: 0, identity: 'raw:forwarded-file' },
         ]);
+    });
+
+    it('localizes commands with the selected file count', () => {
+        setLocalePreference('zh-TW');
+        const notes = publishedFileRow({ revision: 3 });
+        const report = publishedFileRow({
+            id: '43', key: 'file:fs:43', selectionKey: 'file:43', name: 'report.txt', revision: 3,
+        });
+        showFileListRows([notes, report]);
+        for (const row of [notes, report]) {
+            state.selectedItems.set(row.selectionKey, {
+                type: 'file', id: Number(row.id), name: row.name, source: 'fs', channelId: row.channelId,
+            });
+        }
+        const row = renderRow(notes.selectionKey);
+        const dispose = activateContextMenu();
+        try {
+            row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
+            expect(shownLabels()).toEqual(expect.arrayContaining([
+                '將 2 個檔案複製到我的雲端硬碟…', '刪除 2 個項目',
+            ]));
+        } finally {
+            dispose();
+        }
     });
 
     it('opens nothing for a row the list has already dropped', () => {
