@@ -48,16 +48,26 @@ export PATH="$(dirname "$TDRIVE_LINUXDEPLOY"):$PATH"
 # linuxdeploy excludes these text-rendering libraries as common host files,
 # but hosts without GTK (including the catalog runner) need them in the bundle.
 gtk_libdir="$(pkg-config --variable=libdir gtk+-3.0)"
-# libepoxy dlopens this vendor-neutral GLES interface at runtime. Keep the
-# graphics driver/dispatch stack host-provided, as linuxdeploy's blacklist does.
+# WebKit loads GLES through libepoxy. Keep the GLES shim with the host's EGL
+# and GL dispatch libraries so they can resolve the same graphics provider.
 "$TDRIVE_LINUXDEPLOY" --appdir "$appdir" --plugin gtk \
   --library "$gtk_libdir/libharfbuzz.so.0" \
   --library "$gtk_libdir/libfribidi.so.0" \
-  --library "$gtk_libdir/libGLESv2.so.2" \
+  --exclude-library 'libGLESv2.so*' \
   --exclude-library 'libGLdispatch.so*'
-if find "$appdir/usr/lib" -name 'libGLdispatch.so*' -print -quit | grep -q .; then
-  die 'graphics dispatch library must remain host-provided'
+if find "$appdir/usr/lib" \( -name 'libGLESv2.so*' -o -name 'libGLdispatch.so*' \) -print -quit | grep -q .; then
+  die 'graphics dispatch libraries must remain host-provided'
 fi
+# Keep the shim outside the normal search path for hosts without GLES installed.
+install -D -m 644 "$gtk_libdir/libGLESv2.so.2" "$appdir/usr/lib/tdrive-gles/libGLESv2.so.2"
+
+# linuxdeploy injects a bundle RUNPATH into TDrive and wraps AppRun to source
+# the GTK hook. Restore the original executable and choose the runtime before
+# applying those hooks. AppRun supplies the library path for the bundled mode.
+install -m 755 "$binary" "$appdir/usr/bin/TDrive"
+rm -f "$appdir/AppRun" "$appdir/AppRun.wrapped"
+install -m 755 "$REPO_DIR/build/linux/AppRun" "$appdir/AppRun"
+
 # Capture redistribution notices before adding the separately qualified mpv
 # runtime. Each copied library retains its distro package's copyright file.
 while IFS= read -r -d '' library; do

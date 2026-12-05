@@ -97,11 +97,19 @@ tests run in the Windows CI matrix; they do not prove hardware authentication.
 ## Linux
 
 - `linux/TDrive.desktop` - the `.desktop` entry, packaged into the AppImage.
-- `linux/AppRun` - relocatable launcher for the bundled GUI runtime.
+- `linux/AppRun` - relocatable launcher that selects the GUI runtime.
 - `wails3 task linux:package VERSION=v2.0.1` - build and package the application
   with the same scripts used by CI; the AppImage goes to `build/bin`.
 
 Release AppImages use `scripts/package-appimage.sh` to bundle GTK3, WebKitGTK 4.1, WebKit helpers, GTK/GIO resources, and the mpv media runtime. Build on Ubuntu 22.04 amd64 to preserve the glibc 2.35 minimum. In addition to the native build dependencies above, install `mpv`, `imagemagick`, `librsvg2-dev`, and `libgirepository1.0-dev`.
+
+The launcher prefers the distro's GTK3 and WebKitGTK 4.1 when the executable's
+host dependencies and relocations resolve. This lets WebKit use the matching
+system graphics libraries on recent desktops. On Fedora, install
+`webkit2gtk4.1` to make the system runtime available. The AppImage uses its
+bundled GUI runtime when the host stack is incomplete. The bundled runtime
+uses the host's GLES library when available and loads the private fallback
+only when the system loader cannot resolve GLES.
 
 Run from the repository root on a Linux host:
 
