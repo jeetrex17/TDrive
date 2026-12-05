@@ -136,6 +136,7 @@ let hasError = false;
 let lastPlaybackHintAt = 0;
 let playbackHintTimer: number | null = null;
 let playbackHintInFlight = false;
+let playbackEpoch = 0;
 let mediaMetaBaseText = "";
 let mediaMetaBytes = 0;
 let a11y: ReturnType<typeof installModalA11y> | null = null;
@@ -276,6 +277,7 @@ function setError(message: string, primary: ErrorAction | null = null) {
     releaseScreenProtection?.();
     releaseScreenProtection = null;
     hasError = true;
+    playbackEpoch++;
     errorPrimaryAction = primary;
     if (videoDOM.errorRetryButton) videoDOM.errorRetryButton.textContent = primary ? primary.label : desktopText("Retry");
     loadingStatusOverride = "";
@@ -661,6 +663,7 @@ function applyState(state: PlayerState) {
     const resumePosition = activeResume?.observe(state);
     if (resumePosition != null && activeAdapter) {
         try {
+            playbackEpoch++;
             activeAdapter.seekAbsolute(resumePosition);
             return;
         } catch {
@@ -669,6 +672,9 @@ function applyState(state: PlayerState) {
         }
     }
     const wasPaused = currentState.paused;
+    if ((state.paused && !wasPaused) || (state.loading && !currentState.loading) || (state.seeking && !currentState.seeking)) {
+        playbackEpoch++;
+    }
     currentState = state;
     if (!state.loading && loadingStatusOverride) {
         loadingStatusOverride = "";
@@ -714,6 +720,8 @@ async function sendPlaybackHint(state: PlayerState) {
             currentTime: state.currentTime,
             duration: state.duration,
             bufferAhead: bufferAheadSeconds(state),
+            playbackRate: state.paused || state.loading || state.seeking || hasError ? 0 : state.rate,
+            playbackEpoch,
         });
     } catch (err) {
         console.warn("UpdateMediaPlayback failed:", err);
@@ -753,6 +761,7 @@ async function releaseActive() {
 }
 
 function detachActiveReferences(): PlayerAdapter | null {
+    playbackEpoch++;
     activeResume?.flush();
     activeResume = null;
     const adapter = activeAdapter;
@@ -1803,6 +1812,7 @@ export function activateVideoModal(): () => void {
         markPausedByUser: (paused) => {
             if (activeOpenAttempt) activeOpenAttempt.pausedByUser = paused;
         },
+        beforeSeek: () => { playbackEpoch++; },
         revealChrome,
         scheduleChromeHide,
         geometryChanged: () => {

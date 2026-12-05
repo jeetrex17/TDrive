@@ -96,6 +96,9 @@ func (s *Service) uploadBackup(ctx context.Context, channelID int64, path, paren
 	if meta.MsgID == 0 {
 		return meta, uploadErr
 	}
+	if s.TransferMetrics != nil {
+		s.TransferMetrics.RecordUpload(1, meta.PlaintextSize, true)
+	}
 	projectionStarted := time.Now()
 	projectionErr := s.projectUploaded(channelID, actorID, []uploadedResult{{Meta: meta, Op: op, RawHeader: header}}, observer)
 	reportBackupTiming(ctx, "projection", projectionStarted)

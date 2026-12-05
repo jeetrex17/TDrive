@@ -154,6 +154,7 @@ func (s *Service) DownloadFolder(
 		manifest.TotalStoredBytes, manifest.TotalOutputBytes,
 	)
 	progress.requestID = downloadProgressRequestID(ctx)
+	s.recordTransferActivity()
 	progress.emitInitial()
 	if err := s.downloadFolderFiles(ctx, peer, stagingPath, plan.files, masterKey, progress); err != nil {
 		return folderDownloadFailure(ctx, err)
@@ -168,6 +169,9 @@ func (s *Service) DownloadFolder(
 		return DownloadResult{Status: "error", Message: "Disk Error: " + err.Error(), Err: err}
 	}
 	published = true
+	if s.TransferMetrics != nil && len(plan.files) > 0 {
+		s.TransferMetrics.RecordDownload(int64(len(plan.files)), manifest.TotalOutputBytes)
+	}
 	progress.emitTerminal()
 	return DownloadResult{Status: "success", Message: "Folder download complete", SavedPath: finalPath}
 }

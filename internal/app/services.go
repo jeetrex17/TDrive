@@ -156,5 +156,6 @@ func (a *App) services() []application.Service {
 		application.NewService(a.drives),
 		application.NewService(a.media),
 		application.NewService(a.updates),
+		application.NewService(&AnalyticsService{host: a}),
 	}
 }

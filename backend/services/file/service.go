@@ -122,6 +122,7 @@ type Service struct {
 	encryptStream       encryptStreamFunc
 	CreateFolder        CreateFolderFunc
 	Events              EventSink
+	TransferMetrics     TransferMetrics
 	Warnf               WarnFunc
 	Now                 func() time.Time
 	// MaxUploadBytes overrides the per-file upload limit. 0 uses the standard
@@ -191,13 +192,14 @@ type Service struct {
 }
 
 type Metadata struct {
-	Name          string
-	Size          int64
-	MsgID         int
-	ParentID      string
-	UploadTime    int64
-	Encrypted     bool
-	PlaintextSize int64
+	Name           string
+	Size           int64
+	MsgID          int
+	ParentID       string
+	UploadTime     int64
+	Encrypted      bool
+	PlaintextSize  int64
+	resumableJobID string
 }
 
 type DownloadResult struct {

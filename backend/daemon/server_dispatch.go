@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"TDrive/backend/analytics"
 	"context"
 	"fmt"
 	"log/slog"
@@ -59,13 +60,27 @@ func isStreamingCommand(command string) bool {
 	}
 }
 
-func (s *Server) handleRequest(ctx context.Context, req Request) Frame {
+func (s *Server) handleRequest(ctx context.Context, req Request) (result Frame) {
 	if err := validateRequest(req); err != nil {
 		return ErrorResponse(req.ID, err)
 	}
 	// req.Payload is never logged: several commands (auth.setup, auth.submit_password,
 	// vault.unlock) carry credentials in it. Only the command name is safe to log.
 	slog.Debug("daemon: dispatching command", "command", req.Command)
+	if trackCLIActivity(req.Command) {
+		recorder := s.engine.Analytics()
+		defer func() {
+			if result.OK {
+				recorder.Active()
+				switch req.Command {
+				case CommandMountStart:
+					recorder.Feature(analytics.FeatureMount)
+				case CommandDriveCreate, CommandDriveJoin:
+					recorder.Feature(analytics.FeatureSharedDrive)
+				}
+			}
+		}()
+	}
 
 	switch req.Command {
 	case CommandPing:
@@ -576,5 +591,16 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Frame {
 		return frame
 	default:
 		return ErrorResponse(req.ID, fmt.Errorf("unknown command %q", req.Command))
+	}
+}
+
+func trackCLIActivity(command string) bool {
+	switch command {
+	case CommandDriveUse, CommandDriveCreate, CommandDriveJoin, CommandPersonalDriveSelect, CommandPersonalDriveCreate,
+		CommandCD, CommandList, CommandFind, CommandMkdir, CommandRemove, CommandMove,
+		CommandUpload, CommandDownload, CommandMountStart, CommandSync, CommandRebuild:
+		return true
+	default:
+		return false
 	}
 }

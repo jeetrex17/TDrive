@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	"TDrive/backend/analytics"
 	"TDrive/backend/core"
 	"TDrive/backend/projection"
 	channelservice "TDrive/backend/services/channel"
@@ -118,6 +119,7 @@ func (s *DriveService) CreateSharedDrive(title string, requireApproval bool) (Ch
 	if err != nil {
 		return ChannelInfo{}, err
 	}
+	s.engine().Analytics().Feature(analytics.FeatureSharedDrive)
 	return channelInfo(row, row.ChannelID), nil
 }
 
@@ -133,6 +135,7 @@ func (s *DriveService) JoinSharedDrive(inviteLink string) (JoinDriveResult, erro
 	if err != nil {
 		return JoinDriveResult{}, err
 	}
+	s.engine().Analytics().Feature(analytics.FeatureSharedDrive)
 	return joinDriveResult(result), nil
 }
 

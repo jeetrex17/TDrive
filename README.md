@@ -87,6 +87,14 @@ TDrive stores your API credentials locally; it does not ship a shared project-wi
 
 **Already use TDrive on another device?** Sign into the same Telegram account and select the same personal-drive channel. If encryption is configured, unlock it with your existing vault password. A new device does not need a new encryption password for that drive.
 
+## Usage statistics and privacy
+
+TDrive builds with usage reporting enabled show a notice before sending their first report. Reports measure daily active installations, setup and return rates, aggregate upload and download counts and sizes, streaming time, and features used. A phone and a computer count separately. Transfer sizes and streaming time are rounded on the device, and the reporting token changes each UTC day. The date used to measure Day 7 retention stays on the device.
+
+Reports go to Cloudflare Workers and D1. Cloudflare derives an approximate two-letter country code from the network request. TDrive's collector keeps the country code and does not store the IP address, Telegram identity, filenames, per-file sizes, file contents, or precise location. The app continues to work if the collector is unavailable.
+
+Detailed daily reports expire from the live database within 72 hours after the reporting day. Cloudflare recovery history may hold deleted rows for up to seven additional days. Aggregate statistics are kept for up to 12 months, with small groups hidden in dashboard breakdowns. Builds without a configured endpoint, including iOS, send no reports.
+
 ## Screenshots
 
 <table>

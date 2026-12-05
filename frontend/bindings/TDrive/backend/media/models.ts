@@ -65,6 +65,12 @@ export interface PlaybackUpdate {
      * while the buffer is comfortable and yield to playback as it drains.
      */
     "buffer_ahead": number;
+
+    /**
+     * PlaybackRate is zero for paused, buffering, and seeking samples.
+     */
+    "playback_rate"?: number;
+    "playback_epoch"?: number;
 }
 
 /**

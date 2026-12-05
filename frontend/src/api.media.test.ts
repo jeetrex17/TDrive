@@ -274,6 +274,18 @@ describe("loopback media API boundary", () => {
         });
     });
 
+    it("passes playback rate and discontinuity only to the local media service", async () => {
+        await updateMediaPlayback({ token: loopbackSessionToken, currentTime: 1, duration: 2, bufferAhead: 3, playbackRate: 2, playbackEpoch: 7 });
+        expect(UpdateMediaPlayback).toHaveBeenCalledWith({
+            token: loopbackSessionToken,
+            current_time: 1,
+            duration: 2,
+            buffer_ahead: 3,
+            playback_rate: 2,
+            playback_epoch: 7,
+        });
+    });
+
     it("returns safe zero stats without a token and maps backend stats with one", async () => {
         await expect(getMediaStats("")).resolves.toEqual({
             playback: { bytesPerSecond: 0, recentFloodWait: false, lastFloodWaitSeconds: 0 },

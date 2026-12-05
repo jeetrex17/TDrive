@@ -47,6 +47,7 @@ export interface BufferedRange {
 
 export interface PlayerState {
     paused: boolean;
+    seeking?: boolean;
     currentTime: number;
     duration: number;
     buffered: BufferedRange[];
@@ -386,6 +387,7 @@ export class HtmlVideoAdapter implements PlayerAdapter, TrackSwitching {
         const currentTime = Number.isFinite(this.video.currentTime) ? this.video.currentTime : 0;
         return {
             paused: this.video.paused,
+            seeking: this.video.seeking,
             currentTime,
             duration,
             buffered: bufferedRanges(this.video),

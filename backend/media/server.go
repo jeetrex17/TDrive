@@ -40,6 +40,9 @@ type PlaybackUpdate struct {
 	// playhead. The thumbnail scheduler uses it to steal slack: build aggressively
 	// while the buffer is comfortable and yield to playback as it drains.
 	BufferAhead float64 `json:"buffer_ahead"`
+	// PlaybackRate is zero for paused, buffering, and seeking samples.
+	PlaybackRate  float64 `json:"playback_rate,omitzero"`
+	PlaybackEpoch uint64  `json:"playback_epoch,omitzero"`
 }
 
 type Server struct {

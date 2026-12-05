@@ -49,6 +49,7 @@ import (
 	"sync/atomic"
 
 	"TDrive/backend"
+	"TDrive/backend/analytics"
 	"TDrive/backend/auth"
 	"TDrive/backend/backfill"
 	"TDrive/backend/channelsource"
@@ -128,25 +129,29 @@ type Engine struct {
 	events  EventSink
 	warnf   WarnFunc
 
-	client     *telegram.Client
-	tg         tgclient.Client
-	auth       *authsvc.Service
-	enc        *encservice.Service
-	files      *fileservice.Service
-	folders    *folderservice.Service
-	media      *media.Service
-	sources    *channelsource.Service
-	reads      *readservice.Service
-	lifecycle  *lifecycleservice.Service
-	personal   *personaldriveservice.Service
-	users      *userservice.Service
-	syncEngine *tdsync.Engine
-	liveSync   *livesync.Coordinator
-	active     *lifecycleservice.ActiveDrive
-	selfUserID atomic.Int64
-	thumbs     *thumbnail.Cache
-	maxUploads int
-	policySync func(context.Context, int64) error
+	client             *telegram.Client
+	tg                 tgclient.Client
+	auth               *authsvc.Service
+	enc                *encservice.Service
+	files              *fileservice.Service
+	folders            *folderservice.Service
+	media              *media.Service
+	sources            *channelsource.Service
+	reads              *readservice.Service
+	lifecycle          *lifecycleservice.Service
+	personal           *personaldriveservice.Service
+	users              *userservice.Service
+	syncEngine         *tdsync.Engine
+	liveSync           *livesync.Coordinator
+	active             *lifecycleservice.ActiveDrive
+	selfUserID         atomic.Int64
+	thumbs             *thumbnail.Cache
+	maxUploads         int
+	policySync         func(context.Context, int64) error
+	analytics          *analytics.Recorder
+	analyticsDir       string
+	analyticsDisclosed atomic.Bool
+	stopAnalytics      func()
 
 	projectionChanges projectionChangeBroker
 	// mediaEncryptionMu makes encrypted-session publication atomic with vault
@@ -215,6 +220,7 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 		}
 	}
 
+	e.initAnalytics()
 	e.auth = authsvc.NewService(e.events)
 	e.enc = e.newEncryptionService()
 	e.folders = e.newFolderService()
@@ -248,6 +254,7 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 		}
 	}
 
+	e.startAnalytics()
 	return e, nil
 }
 
@@ -347,6 +354,9 @@ func (e *Engine) Close() {
 		e.tg.Close()
 	}
 	if e != nil {
+		if e.stopAnalytics != nil {
+			e.stopAnalytics()
+		}
 		e.projectionChanges.close()
 		e.ClearEncryptionSession()
 	}
@@ -390,12 +400,17 @@ func (e *Engine) SetActiveChannel(channelID int64) error {
 	if backend.DB == nil {
 		return fmt.Errorf("db not ready")
 	}
-	var got int64
-	err := backend.DB.QueryRow(`SELECT channel_id FROM channels WHERE channel_id = ?`, channelID).Scan(&got)
+	var kind string
+	err := backend.DB.QueryRow(`SELECT kind FROM channels WHERE channel_id = ?`, channelID).Scan(&kind)
 	if err != nil {
 		return fmt.Errorf("channel not known locally")
 	}
 	e.SetActiveChannelID(channelID)
+	recorder := e.Analytics()
+	recorder.Active()
+	if kind == projection.KindShared {
+		recorder.Feature(analytics.FeatureSharedDrive)
+	}
 	return nil
 }
 
@@ -794,9 +809,10 @@ func (e *Engine) newFileService() *fileservice.Service {
 		thumbs = nil
 	}
 	return &fileservice.Service{
-		DB:    backend.DB,
-		TG:    e.tg,
-		Peers: peerResolverFn(e.ResolvePeer),
+		TransferMetrics: e.analytics,
+		DB:              backend.DB,
+		TG:              e.tg,
+		Peers:           peerResolverFn(e.ResolvePeer),
 		EmitOp: func(channelID int64, op projection.Op) (int64, error) {
 			return e.EmitAndProject(channelID, op)
 		},
@@ -912,7 +928,8 @@ func (e *Engine) newPersonalDriveService() *personaldriveservice.Service {
 			go e.media.WarmTransport(e.ctx, channelID)
 			return nil
 		},
-		SetActive: e.SetActiveChannelID,
+		SetActive:      e.SetActiveChannelID,
+		OnInitialSetup: func() { e.Analytics().Setup() },
 	})
 }
 

@@ -25,6 +25,7 @@ interface VideoTransportContext {
     hasError(): boolean;
     isNativeFallbackActive(): boolean;
     markPausedByUser(paused: boolean): void;
+    beforeSeek?(): void;
     revealChrome(): void;
     scheduleChromeHide(): void;
     geometryChanged(): void;
@@ -152,6 +153,7 @@ export class VideoTransportController {
         const adapter = this.context.getAdapter();
         const state = this.context.getState();
         if (!adapter || (state.duration <= 0 && !this.context.getNative())) return;
+        this.context.beforeSeek?.();
         adapter.seekRelative(delta);
         this.showSkipFeedback(delta);
         this.context.revealChrome();
@@ -376,7 +378,10 @@ export class VideoTransportController {
             const adapter = this.context.getAdapter();
             const seconds = this.scrubberSecondsFromEvent(event);
             this.cancelScrub(event.pointerId);
-            if (adapter && this.context.getState().duration > 0) adapter.seekAbsolute(seconds);
+            if (adapter && this.context.getState().duration > 0) {
+                this.context.beforeSeek?.();
+                adapter.seekAbsolute(seconds);
+            }
             this.syncTimeline(this.context.getState());
             this.context.revealChrome();
         });
@@ -397,6 +402,7 @@ export class VideoTransportController {
             const adapter = this.context.getAdapter();
             const state = this.context.getState();
             if (!adapter || state.duration <= 0) return;
+            this.context.beforeSeek?.();
             if (event.key === 'ArrowLeft') adapter.seekRelative(-SEEK_STEP_SECONDS);
             else if (event.key === 'ArrowRight') adapter.seekRelative(SEEK_STEP_SECONDS);
             else if (event.key === 'Home') adapter.seekAbsolute(0);

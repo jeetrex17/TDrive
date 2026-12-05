@@ -73,6 +73,7 @@ func (s *Service) Download(ctx context.Context, channelID int64, msgID int, look
 	if savePath == "" {
 		return DownloadResult{Status: "canceled", Message: "Download canceled", Err: context.Canceled}
 	}
+	s.recordTransferActivity()
 
 	if err := s.downloadProjectedFileToPath(ctx, peer, file, savePath, masterKey, s.downloadProgress(ctx, file.StoredSize)); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -82,6 +83,9 @@ func (s *Service) Download(ctx context.Context, channelID int64, msgID int, look
 	}
 
 	s.emitEvent("download_progress", 100.0, downloadProgressRequestID(ctx))
+	if s.TransferMetrics != nil {
+		s.TransferMetrics.RecordDownload(1, file.OutputSize)
+	}
 	return DownloadResult{
 		Status:    "success",
 		Message:   "Download complete",

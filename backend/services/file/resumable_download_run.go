@@ -64,6 +64,7 @@ func (s *Service) runResumableDownload(ctx context.Context, job downloadJob) Dow
 	if err != nil {
 		return downloadFailure("error", "Download job not found", job.ID, err)
 	}
+	s.recordTransferActivity()
 	if job.Status == downloadCompleted {
 		valid, err := publishedDownloadMatches(job)
 		if err != nil {

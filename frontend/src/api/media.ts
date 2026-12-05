@@ -88,6 +88,8 @@ export interface MediaPlaybackUpdate {
     currentTime: number;
     duration: number;
     bufferAhead: number;
+    playbackRate?: number;
+    playbackEpoch?: number;
 }
 
 export interface ThroughputStats {
@@ -235,6 +237,8 @@ export async function updateMediaPlayback(update: MediaPlaybackUpdate): Promise<
         current_time: update.currentTime,
         duration: update.duration,
         buffer_ahead: update.bufferAhead,
+        ...(update.playbackRate === undefined ? {} : { playback_rate: update.playbackRate }),
+        ...(update.playbackEpoch === undefined ? {} : { playback_epoch: update.playbackEpoch }),
     });
 }
 

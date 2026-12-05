@@ -75,6 +75,8 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     CheckLoginStatus: resolves(true),
     CheckSystemStatus: resolves('READY'),
     WaitForBackendReady: resolves(null),
+    PendingNotice: resolves(""),
+    DriveNavigated: resolves(null),
     EncryptionStatus: resolves({
         available: true,
         password_set: false,

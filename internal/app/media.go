@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"time"
 
 	"TDrive/backend"
 	"TDrive/backend/core"
@@ -43,6 +44,7 @@ type MediaService struct {
 	// range reader and native surface do not outlive the app.
 	nativeMediaMu sync.Mutex
 	nativeMedia   map[string]*nativeMediaSession
+	streamUsage   streamAnalytics
 }
 
 func newMediaService(host serviceHost, mount mountLifecycleGate) *MediaService {
@@ -220,6 +222,7 @@ func (s *MediaService) OpenOriginalImage(msgID int, revision int64) (media.OpenR
 }
 
 func (s *MediaService) CloseMedia(token string) error {
+	s.streamUsage.forget(token)
 	sessions := s.mediaSessions()
 	if sessions == nil {
 		return nil
@@ -228,11 +231,20 @@ func (s *MediaService) CloseMedia(token string) error {
 }
 
 func (s *MediaService) UpdateMediaPlayback(update media.PlaybackUpdate) error {
-	sessions := s.mediaSessions()
-	if sessions == nil {
+	engine := s.engine()
+	if engine == nil || engine.MediaService() == nil {
 		return nil
 	}
-	return sessions.UpdatePlayback(update)
+	now := time.Now()
+	if err := engine.MediaService().UpdatePlayback(update); err != nil {
+		return err
+	}
+	if recorder := engine.Analytics(); recorder != nil {
+		if from, to, ok := s.streamUsage.observe(now, update); ok {
+			recorder.Play(from, to)
+		}
+	}
+	return nil
 }
 
 func (s *MediaService) GetMediaStats(token string) (media.MediaStats, error) {

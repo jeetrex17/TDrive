@@ -151,8 +151,11 @@ jobs:
       # build has no per-platform -o equivalent, unlike `wails build -o`.
       - name: Build
         shell: bash
+        env:
+          TDRIVE_ANALYTICS_ENDPOINT: ${{ vars.TDRIVE_ANALYTICS_ENDPOINT }}
         run: |
           set -euo pipefail
+          bash scripts/configure-release-analytics.sh
           if [ "$RUNNER_OS" = "macOS" ]; then
             wails3 task package VERSION="$TDRIVE_ARTIFACT_VERSION"
           else
@@ -445,7 +448,10 @@ jobs:
       - name: Build Android library
         env:
           GOFLAGS: ""
-        run: wails3 task android:build PRODUCTION=true ARCH=arm64 VERSION="$GITHUB_REF_NAME"
+          TDRIVE_ANALYTICS_ENDPOINT: ${{ vars.TDRIVE_ANALYTICS_ENDPOINT }}
+        run: |
+          bash scripts/configure-release-analytics.sh
+          wails3 task android:build PRODUCTION=true ARCH=arm64 VERSION="$GITHUB_REF_NAME"
 
       - name: Assemble signed Android APK
         env:

@@ -8,6 +8,8 @@
     import Link2Icon from '@lucide/svelte/icons/link-2';
     import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
+    import ShieldIcon from '@lucide/svelte/icons/shield';
+    import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import PaletteIcon from '@lucide/svelte/icons/palette';
     import CloudUploadIcon from '@lucide/svelte/icons/cloud-upload';
     import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -306,6 +308,10 @@
         <div class="account-card account-about">
             <div class="account-about-name">TDrive</div>
             <div class="account-about-tagline">Your Telegram, as a drive.</div>
+            <button type="button" class="account-row" onclick={openAnalyticsPrivacyNotice}>
+                <ShieldIcon class="account-row-icon" size={20} aria-hidden="true" />
+                <span class="account-row-label">Usage privacy</span>
+            </button>
             {#if version}
                 <div class="account-about-version">Version {version}</div>
             {/if}
