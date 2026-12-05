@@ -21,6 +21,7 @@
     import UpdatesPanel from '../updates/UpdatesPanel.svelte';
     import { updateBadge } from '../updates/update-store';
     import { checkForUpdates } from '../../modules/updates';
+    import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
@@ -177,6 +178,14 @@
                                 <div class="settings-row-description">{translate('logOutDescription', $locale)}</div>
                             </div>
                             <button class="secondary-btn settings-danger" type="button" onclick={() => handOff(onLogout)}>{translate('logOut', $locale)}…</button>
+                        </div>
+                    </div>
+                    <div class="settings-group">
+                        <div class="settings-row">
+                            <div class="settings-row-copy">
+                                <div class="settings-row-title">Usage privacy</div>
+                            </div>
+                            <button class="secondary-btn" type="button" onclick={openAnalyticsPrivacyNotice}>Privacy details</button>
                         </div>
                     </div>
                 {:else if current.id === 'appearance'}

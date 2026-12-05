@@ -9,7 +9,7 @@
     import PlayIcon from '@lucide/svelte/icons/play';
     import Volume2Icon from '@lucide/svelte/icons/volume-2';
     import VolumeXIcon from '@lucide/svelte/icons/volume-x';
-    import { isMobilePlatform } from '../../api';
+    import { isMobilePlatform, updateMediaPlayback } from '../../api';
     import { createZoomPanController } from '../preview/zoom-pan';
     import { bindTouchGestures } from '../preview/touch-gestures';
     import ModalShell from '../modals/ModalShell.svelte';
@@ -48,6 +48,8 @@
     let audioVolume = $state(1);
     let audioError = $state('');
     let activeAudioUrl = '';
+    let audioPlaybackEpoch = 0;
+    let lastAudioHintAt = -Infinity;
 
     let pdfFrameEl = $state<HTMLIFrameElement | null>(null);
     let pdfLoading = $state(false);
@@ -172,9 +174,25 @@
         audioWaiting = audioEl.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && !audioEl.paused;
         audioVolume = audioEl.volume;
         if (audioEl.readyState >= HTMLMediaElement.HAVE_METADATA) audioError = '';
+        const token = $fileViewerState.token;
+        const now = performance.now();
+        if (!token || audioDuration <= 0 || now - lastAudioHintAt < 1000) return;
+        lastAudioHintAt = now;
+        void updateMediaPlayback({
+            token,
+            currentTime: audioCurrent,
+            duration: audioDuration,
+            bufferAhead: 0,
+            playbackRate: audioPaused || audioWaiting || audioEl.seeking || audioEl.ended ? 0 : audioEl.playbackRate,
+            playbackEpoch: audioPlaybackEpoch,
+        }).catch(() => {
+            // The viewer can release a session while a best-effort sample is in flight.
+        });
     }
 
     function resetAudioState(): void {
+        audioPlaybackEpoch++;
+        lastAudioHintAt = -Infinity;
         audioCurrent = 0;
         audioDuration = 0;
         audioPaused = true;
@@ -555,8 +573,9 @@
                     onloadedmetadata={syncAudio}
                     ontimeupdate={syncAudio}
                     onplay={syncAudio}
-                    onpause={syncAudio}
-                    onwaiting={() => { audioWaiting = true; }}
+                    onpause={() => { audioPlaybackEpoch++; syncAudio(); }}
+                    onwaiting={() => { audioPlaybackEpoch++; audioWaiting = true; }}
+                    onseeking={() => { audioPlaybackEpoch++; }}
                     oncanplay={syncAudio}
                     onended={syncAudio}
                     onerror={() => {

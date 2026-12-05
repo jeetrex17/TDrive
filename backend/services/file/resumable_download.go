@@ -419,6 +419,9 @@ func (s *Service) setDownloadStatus(ctx context.Context, job *downloadJob, statu
 		return err
 	}
 	job.Status, job.Detail = status, detail
+	if s.TransferMetrics != nil && status == downloadCompleted {
+		s.TransferMetrics.DownloadOnce(job.ID, 1, job.File.OutputSize)
+	}
 	s.emitDownloadChanged(*job, verified)
 	return nil
 }

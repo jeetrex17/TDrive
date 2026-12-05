@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"TDrive/backend/analytics"
 	"TDrive/backend/projection"
 	readservice "TDrive/backend/services/read"
 )
@@ -51,7 +52,11 @@ func (a *App) GetMediaTimelineSummary() (projection.GalleryTimeline, error) {
 	}
 	ctx, cancel := a.galleryReadContext()
 	defer cancel()
-	return svc.MediaTimelineSummary(ctx, a.ActiveChannelID())
+	timeline, err := svc.MediaTimelineSummary(ctx, a.ActiveChannelID())
+	if err == nil {
+		a.engine.Analytics().Feature(analytics.FeatureGallery)
+	}
+	return timeline, err
 }
 
 func (a *App) GetMediaTimelineAnchors(generation string) (projection.GalleryTimeline, error) {
@@ -87,7 +92,11 @@ func (a *App) ListMediaFolders() ([]projection.GalleryFolder, error) {
 	}
 	ctx, cancel := a.galleryReadContext()
 	defer cancel()
-	return svc.MediaFolders(ctx, a.ActiveChannelID())
+	folders, err := svc.MediaFolders(ctx, a.ActiveChannelID())
+	if err == nil {
+		a.engine.Analytics().Feature(analytics.FeatureGallery)
+	}
+	return folders, err
 }
 
 // GetMediaFolderTimeline is the scoped counterpart of GetMediaTimelineSummary.

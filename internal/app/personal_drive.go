@@ -49,6 +49,7 @@ func (s *DriveService) PreparePersonalDrive(ctx context.Context) (PersonalDriveS
 	result := PersonalDriveSetupState{Status: state.Status}
 	if state.ChannelID > 0 {
 		result.ActiveChannelID = strconv.FormatInt(state.ChannelID, 10)
+		s.engine().Analytics().Active()
 	}
 	return result, nil
 }

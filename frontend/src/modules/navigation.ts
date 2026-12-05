@@ -5,6 +5,15 @@ import { canDropOnFolder, setDropHighlight, performDropMove } from './drag-drop'
 import { appActions } from './app-actions';
 import { breadcrumbPath, type BreadcrumbDrag } from '../ui/chrome/breadcrumb-store';
 import { recordFolderPlace, stepFolderHistory } from './folder-history';
+import { DriveNavigated } from '../../bindings/TDrive/internal/app/analyticsservice';
+
+async function recordDriveNavigation(): Promise<void> {
+    try {
+        await DriveNavigated();
+    } catch {
+        // Usage reporting does not block navigation.
+    }
+}
 
 // renderBreadcrumb mirrors state.folderPath (the source of truth, mutated by
 // several modules) into the breadcrumb store.
@@ -47,6 +56,7 @@ export function navigateToIndex(index: number): void {
     state.virtualView = null;
     renderBreadcrumb();
     appActions().refreshFiles();
+    void recordDriveNavigation();
 }
 
 export function navigateBack(): void {
@@ -56,6 +66,7 @@ export function navigateBack(): void {
     state.virtualView = null;
     renderBreadcrumb();
     appActions().refreshFiles();
+    void recordDriveNavigation();
 }
 
 /** Back (-1) or forward (+1) through the folders visited in this drive. */
@@ -67,6 +78,7 @@ export async function navigateHistory(delta: -1 | 1): Promise<void> {
     state.virtualView = null;
     renderBreadcrumb();
     appActions().refreshFiles();
+    void recordDriveNavigation();
 }
 
 export function navigateToFolder(folderID: string, folderName: string) {
@@ -75,6 +87,7 @@ export function navigateToFolder(folderID: string, folderName: string) {
     state.virtualView = null;
     renderBreadcrumb();
     appActions().refreshFiles();
+    void recordDriveNavigation();
 }
 
 export function ensureNotInsideDeletedFolder(deletedFolderID: string) {

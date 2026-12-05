@@ -69,23 +69,25 @@ type State struct {
 }
 
 type Config struct {
-	DB         *sql.DB
-	Telegram   Telegram
-	Sync       HistorySync
-	LoadConfig func() (int64, error)
-	SaveConfig func(int64) error
-	UseSaved   func(context.Context, int64) error
-	SetActive  func(int64)
+	DB             *sql.DB
+	Telegram       Telegram
+	Sync           HistorySync
+	LoadConfig     func() (int64, error)
+	SaveConfig     func(int64) error
+	UseSaved       func(context.Context, int64) error
+	SetActive      func(int64)
+	OnInitialSetup func()
 }
 
 type Service struct {
-	db         *sql.DB
-	telegram   Telegram
-	syncer     HistorySync
-	loadConfig func() (int64, error)
-	saveConfig func(int64) error
-	useSaved   func(context.Context, int64) error
-	setActive  func(int64)
+	db             *sql.DB
+	telegram       Telegram
+	syncer         HistorySync
+	loadConfig     func() (int64, error)
+	saveConfig     func(int64) error
+	useSaved       func(context.Context, int64) error
+	setActive      func(int64)
+	onInitialSetup func()
 
 	mu             sync.Mutex
 	pendingCreated *tgclient.OwnedBroadcastChannel
@@ -101,13 +103,14 @@ func NewService(config Config) *Service {
 		saveConfig = auth.SaveConfig
 	}
 	return &Service{
-		db:         config.DB,
-		telegram:   config.Telegram,
-		syncer:     config.Sync,
-		loadConfig: loadConfig,
-		saveConfig: saveConfig,
-		useSaved:   config.UseSaved,
-		setActive:  config.SetActive,
+		db:             config.DB,
+		telegram:       config.Telegram,
+		syncer:         config.Sync,
+		loadConfig:     loadConfig,
+		saveConfig:     saveConfig,
+		useSaved:       config.UseSaved,
+		setActive:      config.SetActive,
+		onInitialSetup: config.OnInitialSetup,
 	}
 }
 
@@ -282,6 +285,9 @@ func (s *Service) recover(ctx context.Context, channel tgclient.OwnedBroadcastCh
 		return fmt.Errorf("personaldrive: save channel config: %w", err)
 	}
 	s.setActive(channel.ID)
+	if s.onInitialSetup != nil {
+		s.onInitialSetup()
+	}
 	slog.Info("personaldrive: recovery completed", "channel_id", channel.ID)
 	return nil
 }

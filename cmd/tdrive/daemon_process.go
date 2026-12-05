@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"TDrive/backend/core"
 	"TDrive/backend/daemon"
 	"TDrive/backend/processlock"
 )
@@ -16,6 +17,7 @@ import (
 const daemonStartTimeout = 5 * time.Second
 
 func newDaemonClient() (*daemon.Client, error) {
+	core.DisplayCLIAnalyticsNotice(os.Stderr)
 	if err := ensureDaemonRunning(); err != nil {
 		return nil, err
 	}

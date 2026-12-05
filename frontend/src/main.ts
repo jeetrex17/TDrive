@@ -1,6 +1,7 @@
 import { loadFileSortPreference, RuntimeUnavailableError, saveFileSortPreference, waitForGatewayReady } from './api';
 import { state } from './state';
 import { configureAppActions } from './modules/app-actions';
+import { displayAnalyticsNotice } from './modules/analytics-notice';
 import { mountApplication } from './modules/app-shell';
 import { connectAuthEvents, initializeSession } from './modules/auth';
 import { bindChannelsRenderers, refreshActiveDrive } from './modules/channels';
@@ -121,6 +122,9 @@ const lifecycle: AppLifecycle = {
 
         void initializeFileSortPersistence(loadFileSortPreference, saveFileSortPreference);
         registerDisposer(await initializeNativeTheme());
+        if (stopped) return;
+
+        await displayAnalyticsNotice();
         if (stopped) return;
 
         registerDisposer(connectAuthEvents());

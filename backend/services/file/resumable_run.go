@@ -65,6 +65,9 @@ func (s *Service) startResumableUpload(ctx context.Context, uploadID int, source
 	}
 	s.emitUploadJob(ctx, job, &uploadID)
 	meta, err := s.runResumableUpload(ctx, job, sourcePath, peer, observer, &uploadID)
+	if meta.MsgID > 0 {
+		meta.resumableJobID = job.ID
+	}
 	if err != nil {
 		err = errors.Join(errUploadResumable, err)
 	}
@@ -140,7 +143,13 @@ func (s *Service) ResumeUpload(ctx context.Context, expectedChannelID int64, job
 		return Metadata{}, err
 	}
 	defer release()
-	return s.runResumableUpload(ctx, job, sourcePath, peer, detailedUploadObserver{service: s}, nil)
+	s.recordTransferActivity()
+	meta, err := s.runResumableUpload(ctx, job, sourcePath, peer, detailedUploadObserver{service: s}, nil)
+	if meta.MsgID > 0 {
+		meta.resumableJobID = job.ID
+		s.recordUploaded(meta)
+	}
+	return meta, err
 }
 
 func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourcePath string, peer tgclient.InputPeer, observer uploadObserver, uploadID *int) (Metadata, error) {

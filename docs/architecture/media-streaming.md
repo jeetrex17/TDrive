@@ -536,6 +536,19 @@ the control session; volume remains at the user's chosen level. Native callbacks
 and frontend updates reject stale sessions, and rapid gesture writes are coalesced.
 These controls require the updated native host, not just newer frontend assets.
 
+## Streaming duration analytics
+
+On builds with usage reporting enabled, the app estimates audio and video
+streaming duration from successive player position samples. The local media
+service counts bounded wall-clock intervals only when the same player advances
+at a plausible rate. Seek, pause, buffer, player handoff, and long sampling gaps
+break continuity. Only one advancing player contributes at a time. Playback time
+can be missed when a platform stops providing position samples.
+
+Playback capabilities, playhead positions, and player state stay in TDrive.
+Only the rounded daily total is included in a usage report. See the
+[usage privacy notice](../../README.md#usage-statistics-and-privacy).
+
 ## Seek previews and bandwidth sharing
 
 [Video thumbnails](../../backend/media/video_thumbnails.go) use a background

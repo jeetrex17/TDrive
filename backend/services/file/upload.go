@@ -104,6 +104,9 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 		}
 		peer = &resolved
 	}
+	if len(filePaths) > 0 {
+		s.recordTransferActivity()
+	}
 	if slog.Default().Enabled(ctx, slog.LevelDebug) {
 		timings := &uploadBatchTimings{}
 		parentReporter := uploadTimingReporter(ctx)
@@ -179,6 +182,9 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 			}
 			meta, op, header, err := s.uploadSingleWithObserver(uploadCtx, uploadID, path, pid, channelID, encrypt, *peer, observer, options.resumable, expected)
 			receivedAt := time.Now()
+			// A positive document or manifest receipt confirms a commit even
+			// when the local projection still needs repair.
+			s.recordUploaded(meta)
 			if err != nil {
 				if meta.MsgID != 0 {
 					mu.Lock()

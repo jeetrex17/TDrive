@@ -1,6 +1,7 @@
 package app
 
 import (
+	"TDrive/backend/analytics"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ type MountDriveView struct {
 // pins this immutable drive record until the user disconnects it.
 func (a *App) MountDrive() MountResult {
 	mount, err := a.mountDriveNative()
+	if err == nil {
+		a.engine.Analytics().Feature(analytics.FeatureMount)
+	}
 	return mountOperationResult(mount, err)
 }
 
@@ -79,6 +83,9 @@ func (a *App) mountDriveNative() (MountView, error) {
 // from the authoritative local projection before the controller is called.
 func (a *App) MountDrives(channelIDs []int64) MountResult {
 	mount, err := a.mountDrivesNative(channelIDs)
+	if err == nil {
+		a.engine.Analytics().Feature(analytics.FeatureMount)
+	}
 	return mountOperationResult(mount, err)
 }
 

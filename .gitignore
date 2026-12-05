@@ -61,3 +61,4 @@ node_modules/
 # same rule as the planning docs.
 /simpler better app desgin.png
 /assets/app desgin mockup .png
+/backend/analytics/release_endpoint_gen.go
