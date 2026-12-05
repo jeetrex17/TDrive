@@ -1,12 +1,45 @@
 #!/usr/bin/env bash
 set -e
-# WebKit's GTK plugin relocates /usr paths to ././. Its helper processes
-# therefore need the AppDir's usr directory as their working directory.
 APPDIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 export APPDIR
+binary="$APPDIR/usr/bin/TDrive"
+
+# In-app updates inherit the previous launcher's GTK hook environment. Its
+# mount may disappear as soon as the old process exits.
+if [ -n "${GTK_DATA_PREFIX:-}" ] && [ "${GTK_EXE_PREFIX:-}" = "$GTK_DATA_PREFIX//usr" ]; then
+  old_appdir="$GTK_DATA_PREFIX"
+  unset GTK_DATA_PREFIX GTK_EXE_PREFIX GTK_THEME
+  for setting in GTK_PATH GTK_IM_MODULE_FILE GDK_PIXBUF_MODULE_FILE GIO_MODULE_DIR GSETTINGS_SCHEMA_DIR GI_TYPELIB_PATH; do
+    if [[ "${!setting}" == "$old_appdir/"* ]]; then
+      unset "$setting"
+    fi
+  done
+  old_data_dirs="$old_appdir/usr/share:/usr/share:"
+  while [[ "${XDG_DATA_DIRS:-}" == "$old_data_dirs"* ]]; do
+    XDG_DATA_DIRS="${XDG_DATA_DIRS#"$old_data_dirs"}"
+  done
+  if [ -z "${XDG_DATA_DIRS:-}" ]; then
+    unset XDG_DATA_DIRS
+  fi
+fi
+
+# Use a complete host stack before loading any AppImage libraries or GTK hooks.
+# glibc's ldd can report missing dependencies and symbols with a zero exit status.
+if host_libraries="$(env -u LD_LIBRARY_PATH LC_ALL=C ldd -r "$binary" 2>&1)" &&
+  [[ "$host_libraries" == *"libwebkit2gtk-4.1.so.0 => /"* &&
+    "$host_libraries" != *"not found"* && "$host_libraries" != *"undefined symbol"* ]]; then
+  unset LD_LIBRARY_PATH
+  exec "$binary" "$@"
+fi
+
+# The GTK plugin relocates the bundled WebKit helpers relative to AppDir/usr.
 export LD_LIBRARY_PATH="$APPDIR/usr/lib:$APPDIR/usr/lib/x86_64-linux-gnu"
+# Prefer the system GLES shim so it uses the matching host GL dispatch library.
+if ! env -u LD_LIBRARY_PATH /lib64/ld-linux-x86-64.so.2 --list libGLESv2.so.2 >/dev/null 2>&1; then
+  LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$APPDIR/usr/lib/tdrive-gles"
+fi
 for hook in "$APPDIR"/apprun-hooks/*.sh; do
   [ ! -r "$hook" ] || . "$hook"
 done
 cd "$APPDIR/usr"
-exec "$APPDIR/usr/bin/TDrive" "$@"
+exec "$binary" "$@"
