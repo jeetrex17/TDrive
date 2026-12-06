@@ -149,3 +149,16 @@ func assertPresent(t *testing.T, dir string, names ...string) {
 		}
 	}
 }
+
+func TestFullLogoutKeepsSharedAPICredentialsWhenOtherAccountsRemain(t *testing.T) {
+	dir := setupConfigDir(t, "session.json", "config.json", "tdrive.db", "imp_config.json")
+	registry := `{"version":1,"active_slot":"1","accounts":[{"slot":"1","user_id":1,"created_at":1},{"slot":"2","user_id":2,"created_at":1}]}`
+	if err := os.WriteFile(filepath.Join(dir, "accounts.json"), []byte(registry), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearUserData(LogoutFull); err != nil {
+		t.Fatalf("ClearUserData: %v", err)
+	}
+	assertGone(t, dir, "session.json", "config.json", "tdrive.db")
+	assertPresent(t, dir, "imp_config.json")
+}

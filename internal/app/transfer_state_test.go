@@ -114,3 +114,27 @@ func TestPickerSourcesSurviveLaterQueuedSelectionsAndAreConsumedOnce(t *testing.
 		t.Fatal("new selection lost ownership of a waiting picker copy")
 	}
 }
+
+func TestCancelAllAndWaitDrainsTransferCompletion(t *testing.T) {
+	var state transferState
+	ctx, finish := state.begin(t.Context(), uploadTransfer)
+	state.cancel(uploadTransfer)
+	done := make(chan struct{})
+	go func() {
+		state.cancelAllAndWait()
+		close(done)
+	}()
+	if ctx.Err() == nil {
+		t.Fatal("cancelAllAndWait did not cancel the active transfer")
+	}
+	select {
+	case <-done:
+		t.Fatal("cancelAllAndWait returned before transfer completion")
+	default:
+	}
+	finish()
+	<-done
+	if state.keepAwake {
+		t.Fatal("drained transfer retained awake lease")
+	}
+}

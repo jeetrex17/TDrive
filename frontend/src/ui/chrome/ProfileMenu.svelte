@@ -1,7 +1,10 @@
 <script lang="ts">
+    import CheckIcon from '@lucide/svelte/icons/check';
     import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import DownloadIcon from '@lucide/svelte/icons/download';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
+    import Trash2Icon from '@lucide/svelte/icons/trash-2';
+    import UserPlusIcon from '@lucide/svelte/icons/user-plus';
     import SettingsIcon from '@lucide/svelte/icons/settings';
     import { tick } from 'svelte';
     import { isApplePlatform } from '../../utils';
@@ -13,6 +16,7 @@
     import { recoverThemeTransitionClick } from '../theme/theme-interaction';
     import { updateBadge, updatesPanelRequest } from '../updates/update-store';
     import Avatar from './Avatar.svelte';
+    import { accountActionBusy, accountList, addTelegramAccount, refreshAccounts, removeTelegramAccount, switchTelegramAccount } from '../../modules/accounts';
     import { profileLoaded, profileUser } from './profile-store';
 
     interface Props {
@@ -57,6 +61,7 @@
     async function openMenu(): Promise<void> {
         open = true;
         onOpen();
+        void refreshAccounts();
         await tick();
         menuItems()[0]?.focus();
     }
@@ -170,6 +175,51 @@
             {/if}
         </div>
     </div>
+    <div class="profile-menu-divider" role="separator"></div>
+    {#each $accountList as account (account.userId || account.displayName || 'pending')}
+        <div class="profile-account-row">
+            <button
+                class="profile-menu-item profile-account-item"
+                type="button"
+                role="menuitem"
+                disabled={$accountActionBusy || account.active}
+                onclick={() => activate(() => void switchTelegramAccount(account))}
+            >
+                <Avatar user={account} />
+                <span class="profile-account-copy">
+                    <span>{account.displayName || (account.userId ? 'Telegram account' : 'New account')}</span>
+                    {#if account.username}
+                        <span class="profile-account-handle">@{account.username}</span>
+                    {/if}
+                </span>
+                {#if account.active}
+                    <CheckIcon size={16} strokeWidth={2} aria-hidden="true" />
+                {/if}
+            </button>
+            {#if !account.active && account.userId > 0}
+                <button
+                    class="profile-account-remove"
+                    type="button"
+                    aria-label="Remove account"
+                    disabled={$accountActionBusy}
+                    onclick={() => activate(() => void removeTelegramAccount(account))}
+                >
+                    <Trash2Icon size={14} strokeWidth={2} aria-hidden="true" />
+                </button>
+            {/if}
+        </div>
+    {/each}
+    <button
+        id="profile-menu-add-account"
+        class="profile-menu-item"
+        type="button"
+        role="menuitem"
+        disabled={$accountActionBusy}
+        onclick={() => activate(() => void addTelegramAccount())}
+    >
+        <UserPlusIcon size={16} strokeWidth={2} aria-hidden="true" />
+        <span>Add account…</span>
+    </button>
     <div class="profile-menu-divider" role="separator"></div>
     <button
         id="profile-menu-settings"

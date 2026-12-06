@@ -293,7 +293,7 @@ func photoBackupDeviceName() (string, error) {
 	if err != nil || name == "" || strings.EqualFold(name, "localhost") || strings.HasPrefix(strings.ToLower(name), "localhost.") {
 		name = photoBackupDeviceFallback()
 	}
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return "", fmt.Errorf("photo backup: device identity directory: %w", err)
 	}
