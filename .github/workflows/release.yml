@@ -240,7 +240,8 @@ jobs:
           APP_PATH="build/bin/TDrive.app"
 
           echo "Packaging application from: $APP_PATH"
-          ./scripts/package-mpv-darwin.sh "$APP_PATH"
+          # Runtime preparation sets this only for the unpinned Homebrew fallback.
+          ./scripts/package-mpv-darwin.sh "$APP_PATH" "${TDRIVE_MPV_TEST_VERSION:-}"
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "dist/TDrive-${TDRIVE_ARTIFACT_VERSION}-macos-arm64.zip"
 
       - name: Package CLI (macOS/Linux)
