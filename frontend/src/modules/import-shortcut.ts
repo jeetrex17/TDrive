@@ -25,7 +25,7 @@ async function openImportFromClipboard(): Promise<void> {
         import('./transfers'),
     ]);
     const links = await readClipboardImportLinks();
-    if (links.length) transfers.importURLsForCurrentFolder(links);
+    if (links.length) transfers.importURLsForCurrentFolder(links, { review: true });
     else transfers.importURLForCurrentFolder();
 }
 

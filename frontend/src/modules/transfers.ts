@@ -7,7 +7,8 @@
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
 import { cancelUpload, createFolderForDrive, downloadFile, downloadFolder, endURLImportBatch, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, importURLToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
-import { beginURLImportBatchFor, beginURLImportPreflight, createImportFolderForDrive, endURLImportPreflight, importArchiveFileToDriveFs, importURLMediaToDriveFs, importURLWithOptions, prefetchArchiveFile, prefetchURLImport } from '../api/files';
+import { beginURLImportBatchFor, beginURLImportPreflight, createImportFolderForDrive, endURLImportPreflight, importArchiveFileToDriveFs, importURLMediaToDriveFs, importURLWithOptions, prefetchArchiveFile, prefetchURLImport, resolveURLImports } from '../api/files';
+import { formatPreset } from './import-format-presets';
 import { applyImportSpeedLimit, getImportDownloadsAtOnce } from './import-download-preferences';
 import { recordImportLinks } from './import-link-history';
 import { archiveFolderPlan } from './archive-import-model';
@@ -48,7 +49,7 @@ import {
 } from './import-extras';
 import { initialImportDestination, recentImportDestinations, rememberImportDestination } from './import-destination';
 import { setImportRetryHandler, setRetryableImports } from './import-retry-store';
-import { MAX_URL_IMPORT_ITEMS, parseURLImportList, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
+import { MAX_URL_IMPORT_ITEMS, expandPlatformItem, parseURLImportList, type URLImportItem, type URLImportPreflightResult, type URLImportPreflightState, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
 import { activateFileSelectionProgress } from './file-selection';
@@ -1481,13 +1482,25 @@ export function offerPendingImports(): void {
             label: desktopText('Review'),
             run: () => {
                 clearPendingImports();
-                importURLsForCurrentFolder(urls);
+                importURLsForCurrentFolder(urls, { review: true });
             },
         },
     });
 }
 
-export function importURLsForCurrentFolder(rawURLs: string[]): void {
+export interface URLImportIntakeOptions {
+    /** Always open Import from URL, whatever the dropped/pasted setting says. */
+    review?: boolean;
+}
+
+/**
+ * Imports links that were dropped, pasted or typed into the search bar.
+ * "Import immediately" (the default) queues them into the open folder with
+ * each link's default format; "Review before importing" opens Import from URL.
+ * Links that need a choice (Internet Archive items, playlists) still open the
+ * review, and an already open review always collects new links.
+ */
+export function importURLsForCurrentFolder(rawURLs: string[], options: URLImportIntakeOptions = {}): void {
     if (!state.activeChannel || state.virtualView !== null) return;
     const parsed = parseURLImportList(rawURLs.join('\n'));
     if (parsed.inputTooLarge) {
@@ -1509,7 +1522,111 @@ export function importURLsForCurrentFolder(rawURLs: string[]): void {
         notify({ level: 'warning', title: desktopText('Some dropped items were skipped'), body: parsed.exceededLimit ? desktopText('The import list is limited to 20 URLs.') : desktopText('Only direct HTTP or HTTPS links can be imported.') });
     }
     const reviewItems = parsed.items.map((item) => ({ ...item, id: nextBrowserDropReviewItemId() }));
+    if (!options.review && !activeBrowserImportReviewSession && getDroppedPasteMode() === 'immediate') {
+        queueURLImportsDirectly(reviewItems, parentID, destination);
+        return;
+    }
     queueBrowserImportReview(reviewItems, parentID, destination);
+}
+
+// Preflight states that can be queued as they are, without a choice.
+const DIRECT_URL_IMPORT_STATES: ReadonlySet<URLImportPreflightState> = new Set<URLImportPreflightState>(['valid', 'unknown-size', 'telegram']);
+
+function skippedURLReason(result: URLImportPreflightResult | undefined): string {
+    if (result?.message && (result.state === 'tool-missing' || result.state === 'unavailable')) return result.message;
+    switch (result?.state) {
+        case 'invalid': return desktopText('Invalid URL');
+        case 'unsupported-scheme': return desktopText('Unsupported URL scheme');
+        case 'unsafe': return desktopText('Blocked for safety');
+        case 'too-large': return desktopText('File is too large');
+        case 'no-space': return desktopText('Not enough cache space');
+        case 'tool-missing': return desktopText('Helper tool required');
+        case 'platform':
+        case 'unavailable': return desktopText('Media unavailable');
+        default: return desktopText('Could not access URL');
+    }
+}
+
+/**
+ * The default rule for links when review is off: queue every importable link
+ * into the folder that was open (platform media in the remembered or default
+ * format, every media item of a post), send links that need a choice
+ * (Internet Archive items, playlists) to the review, and report the rest.
+ */
+export function planDirectURLImport(
+    items: readonly URLImportItem[],
+    results: readonly (URLImportPreflightResult | undefined)[],
+): { queue: URLImportItem[]; review: URLImportItem[]; skipped: string[] } {
+    const queue: URLImportItem[] = [];
+    const review: URLImportItem[] = [];
+    const skipped: string[] = [];
+    items.forEach((item, index) => {
+        const result = results[index];
+        if (result?.state === 'archive' || result?.state === 'playlist') {
+            review.push(item);
+            return;
+        }
+        if (result?.state === 'platform' && result.media) {
+            const platform = result.platform;
+            const expanded = expandPlatformItem(item, result.media, undefined, (media) => formatPreset(platform, media));
+            if (expanded.length) queue.push(...expanded);
+            else skipped.push(skippedURLReason(result));
+            return;
+        }
+        if (result && DIRECT_URL_IMPORT_STATES.has(result.state)) {
+            queue.push(result.name ? { ...item, displayName: result.name } : item);
+            return;
+        }
+        skipped.push(skippedURLReason(result));
+    });
+    return { queue, review, skipped };
+}
+
+function queueURLImportsDirectly(items: URLImportItem[], parentID: string, destination: UploadDestination): void {
+    if (selectionBusy) {
+        notify({ level: 'info', title: desktopText('A transfer is already in progress'), body: desktopText('Finish the current file selection first.') });
+        return;
+    }
+    let needsReview: URLImportItem[] = [];
+    void withUploadSelection(async () => {
+        let preflightID = '';
+        try {
+            if (!isCurrentDestination(destination)) return;
+            preflightID = await beginURLImportPreflight();
+            if (!isCurrentDestination(destination)) return;
+            const results = await resolveURLImports(items.map((item) => item.url), destination.driveId, preflightID);
+            if (!isCurrentDestination(destination)) return;
+            const plan = planDirectURLImport(items, results);
+            needsReview = plan.review;
+            if (plan.skipped.length) {
+                notify({
+                    level: 'warning',
+                    title: desktopText('Some links were skipped'),
+                    body: desktopText('{count} of {total} links could not be imported: {reason}', {
+                        count: plan.skipped.length,
+                        total: items.length,
+                        reason: [...new Set(plan.skipped)].slice(0, 3).join(', '),
+                    }),
+                });
+            }
+            if (!plan.queue.length) return;
+            recordImportLinks(plan.queue.map((item) => ({ url: item.url, name: item.displayName })));
+            const uploads = plan.queue.map(browserReviewItemToUpload).filter((item): item is BrowserImportItem => item !== null);
+            if (uploads.length) enqueueBrowserImportItems(uploads, parentID, destination);
+        } finally {
+            if (preflightID) {
+                try {
+                    await endURLImportPreflight(preflightID);
+                } catch {
+                    // Queued imports do not depend on the preflight session.
+                }
+            }
+        }
+    }).then(() => {
+        if (needsReview.length && isCurrentDestination(destination)) queueBrowserImportReview(needsReview, parentID, destination);
+    }).catch((error) => {
+        notify({ level: 'error', title: desktopText('Browser import failed'), body: backendErrorNotice(error) });
+    });
 }
 
 export function importDataURLForCurrentFolder(dataURI: string): void {

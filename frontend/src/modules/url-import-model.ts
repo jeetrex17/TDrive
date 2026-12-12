@@ -205,6 +205,16 @@ export function expandPlatformItem(
     return expanded;
 }
 
+/**
+ * Links typed or pasted into the search bar: the query counts as links only
+ * when every word in it is an http(s) URL, so ordinary searches are untouched.
+ */
+export function searchQueryLinks(query: string): string[] {
+    const words = query.trim().split(/\s+/).filter(Boolean);
+    if (!words.length || !words.every((word) => /^https?:\/\/\S+$/i.test(word))) return [];
+    return extractURLsFromText(words.join('\n'), MAX_URL_IMPORT_ITEMS);
+}
+
 /** Largest text or CSV file the URL dialog reads links from. */
 export const MAX_URL_LIST_FILE_BYTES = 1024 * 1024;
 

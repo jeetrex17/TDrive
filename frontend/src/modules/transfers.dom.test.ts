@@ -48,6 +48,7 @@ const app = vi.hoisted(() => ({
     ImportURLToDriveFS: vi.fn(),
     BeginURLImportPreflight: vi.fn(),
     EndURLImportPreflight: vi.fn(),
+    ResolveURLImports: vi.fn(),
     AbortBrowserFileImport: vi.fn(),
     BeginBrowserFileImport: vi.fn(),
     ImportBrowserFileToDriveFS: vi.fn(),
@@ -146,7 +147,8 @@ let deactivateTransfers = () => {};
 
 beforeEach(() => {
     vi.clearAllMocks();
-    window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+    // Most cases here exercise the review flow; the direct default has its own block.
+    window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'review');
     handlers.clear();
     resetNativeFileDropState();
     state.activeChannel = { id: 1, title: 'Test drive', kind: 'shared' };
@@ -1691,7 +1693,7 @@ describe('URL import item cancellation and upload event identity', () => {
 
 describe('review before importing dropped browser files', () => {
     it('stages a dropped File for review and removes the stage when the user cancels', async () => {
-        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'review');
         const file = new File(['photo'], 'browser-photo.png', { type: 'image/png' });
         const stage = { id: 'review-file-1', token: 'review-file-stage-1', name: file.name, size: file.size };
         mocks.stageBrowserFileForReview.mockResolvedValueOnce(stage);
@@ -1712,7 +1714,7 @@ describe('review before importing dropped browser files', () => {
 
 
     it('starts acquiring a dropped File only after the review modal confirms it', async () => {
-        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'review');
         const file = new File(['photo'], 'confirmed-photo.png', { type: 'image/png' });
         const stage = { id: 'review-file-confirmed', token: 'review-file-confirmed-token', name: file.name, size: file.size };
         let confirmReview: (items: unknown[]) => void = () => {};
@@ -1735,7 +1737,7 @@ describe('review before importing dropped browser files', () => {
     });
 
     it('stages a pasted image data URL for review and removes it when the user cancels', async () => {
-        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'review');
         const dataURI = 'data:image/png;base64,SGVsbG8=';
         const stage = { id: 'review-data-1', token: 'review-data-stage-1', name: 'Dropped image', size: 5 };
         mocks.inspectBrowserDataURI.mockReturnValueOnce({ name: stage.name, size: stage.size });
@@ -1751,11 +1753,59 @@ describe('review before importing dropped browser files', () => {
     });
 
 
-    it('keeps pasted URL lists in review mode even when dropped files are set to import immediately', async () => {
+    it('queues pasted links directly by default, without opening the review', async () => {
+        window.localStorage.removeItem('tdrive.dropped-paste-mode.v1');
+        app.ResolveURLImports.mockResolvedValueOnce([
+            { url: 'https://cdn.test/pasted-list.mp4', name: 'pasted-list.mp4', content_type: 'video/mp4', size: 10, state: 'valid' },
+        ]);
+
+        importURLsForCurrentFolder(['https://cdn.test/pasted-list.mp4']);
+
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith('https://cdn.test/pasted-list.mp4', '', false, 1, 'test-url-batch-id');
+        expect(app.ResolveURLImports).toHaveBeenCalledWith(['https://cdn.test/pasted-list.mp4'], 1, 'test-url-preflight-id');
+        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(app.EndURLImportPreflight).toHaveBeenCalledWith('test-url-preflight-id'));
+    });
+
+    it('skips links that fail the check and reports why when importing directly', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        app.ResolveURLImports.mockResolvedValueOnce([
+            { url: 'https://cdn.test/ok.zip', name: 'ok.zip', content_type: 'application/zip', size: 10, state: 'valid' },
+            { url: 'https://cdn.test/private', name: '', content_type: '', size: 0, state: 'unsafe' },
+        ]);
+
+        importURLsForCurrentFolder(['https://cdn.test/ok.zip', 'https://cdn.test/private']);
+
+        await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledOnce());
+        expect(app.ImportURLToDriveFS).toHaveBeenCalledWith('https://cdn.test/ok.zip', '', false, 1, 'test-url-batch-id');
+        expect(renderedNotices()).toContainEqual(expect.objectContaining({
+            level: 'warning',
+            title: 'Some links were skipped',
+            body: '1 of 2 links could not be imported: Blocked for safety',
+        }));
+        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+    });
+
+    it('still opens the review when asked to, whatever the setting says', async () => {
         window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
         mocks.openURLImportModal.mockResolvedValueOnce(null);
 
-        importURLsForCurrentFolder(['https://cdn.test/pasted-list.mp4']);
+        importURLsForCurrentFolder(['https://cdn.test/shortcut.mp4'], { review: true });
+
+        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
+        expect(app.ResolveURLImports).not.toHaveBeenCalled();
+        expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();
+    });
+
+    it('sends links that need a choice to the review when importing directly', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        app.ResolveURLImports.mockResolvedValueOnce([
+            { url: 'https://youtube.com/playlist?list=abc', name: '', content_type: '', size: 0, state: 'playlist', playlist: { title: 'List', entries: [{ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'One', durationSeconds: 1 }], total: 1, truncated: false } },
+        ]);
+        mocks.openURLImportModal.mockResolvedValueOnce(null);
+
+        importURLsForCurrentFolder(['https://youtube.com/playlist?list=abc']);
 
         await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
         expect(app.ImportURLToDriveFS).not.toHaveBeenCalled();

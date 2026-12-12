@@ -304,7 +304,7 @@ describe('SettingsWindow', () => {
     });
 
 
-    it('defaults dropped and pasted files to review and persists Import immediately across remounts', async () => {
+    it('defaults dropped and pasted links to Import immediately and persists Review across remounts', async () => {
         const key = 'tdrive.dropped-paste-mode.v1';
         window.localStorage.removeItem(key);
         setup();
@@ -312,14 +312,14 @@ describe('SettingsWindow', () => {
         await settle();
 
         const mode = host?.querySelector<HTMLSelectElement>('#dropped-paste-mode');
-        if (!mode) throw new Error('Dropped and pasted files setting did not render');
-        expect(mode.value).toBe('review');
-        expect([...mode.options].map((option) => option.value)).toEqual(['review', 'immediate']);
+        if (!mode) throw new Error('Dropped and pasted links setting did not render');
+        expect(mode.value).toBe('immediate');
+        expect([...mode.options].map((option) => option.value)).toEqual(['immediate', 'review']);
 
-        mode.value = 'immediate';
+        mode.value = 'review';
         mode.dispatchEvent(new Event('change', { bubbles: true }));
         await settle();
-        expect(window.localStorage.getItem(key)).toBe('immediate');
+        expect(window.localStorage.getItem(key)).toBe('review');
 
         if (component) await unmount(component);
         host?.remove();
@@ -330,7 +330,7 @@ describe('SettingsWindow', () => {
         openSettings('account');
         await settle();
         const restoredHost = document.getElementById('settings-modal');
-        expect(restoredHost?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('immediate');
+        expect(restoredHost?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('review');
     });
 
     it('re-hydrates the dropped and pasted mode after a fresh module load', async () => {
@@ -345,16 +345,16 @@ describe('SettingsWindow', () => {
         try {
             vi.resetModules();
             const firstLoad = await import('../../modules/drop-import-preferences');
-            expect(get(firstLoad.droppedPasteMode)).toBe('review');
+            expect(get(firstLoad.droppedPasteMode)).toBe('immediate');
 
-            firstLoad.setDroppedPasteMode('immediate');
-            expect(storage.get('tdrive.dropped-paste-mode.v1')).toBe('immediate');
+            firstLoad.setDroppedPasteMode('review');
+            expect(storage.get('tdrive.dropped-paste-mode.v1')).toBe('review');
 
             // A fresh module instance represents the app restarting in a new renderer.
             vi.resetModules();
             const restarted = await import('../../modules/drop-import-preferences');
-            expect(get(restarted.droppedPasteMode)).toBe('immediate');
-            expect(restarted.getDroppedPasteMode()).toBe('immediate');
+            expect(get(restarted.droppedPasteMode)).toBe('review');
+            expect(restarted.getDroppedPasteMode()).toBe('review');
         } finally {
             vi.unstubAllGlobals();
             vi.resetModules();

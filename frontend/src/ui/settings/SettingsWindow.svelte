@@ -417,8 +417,8 @@
                     <div class="settings-group">
                         <div class="settings-row">
                             <div class="settings-row-copy">
-                                <label class="settings-row-title" for="dropped-paste-mode">Dropped and pasted files</label>
-                                <div id="dropped-paste-mode-description" class="settings-row-description">Choose whether browser files start importing immediately or wait for your review.</div>
+                                <label class="settings-row-title" for="dropped-paste-mode">Dropped, pasted and typed links</label>
+                                <div id="dropped-paste-mode-description" class="settings-row-description">Links and files you drop, paste or enter in the search bar. Import immediately adds them to the open folder in the default format; Review before importing opens Import from URL first.</div>
                             </div>
                             <div class="settings-language-field">
                                 <select
@@ -431,8 +431,8 @@
                                         if (value === 'review' || value === 'immediate') setDroppedPasteMode(value);
                                     }}
                                 >
-                                    <option value="review">Review before importing</option>
                                     <option value="immediate">Import immediately</option>
+                                    <option value="review">Review before importing</option>
                                 </select>
                                 <span class="settings-language-chevron" aria-hidden="true">
                                     <ChevronDownIcon size={16} />

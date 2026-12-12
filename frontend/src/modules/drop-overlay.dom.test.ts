@@ -22,6 +22,7 @@ vi.mock('./notifications', () => ({ notify: mocks.notify }));
 import { activateDropOverlay } from './drop-overlay';
 import { MAX_URL_IMPORT_TEXT_BYTES, MAX_URL_IMPORT_URL_BYTES } from './url-import-model';
 import { noteNativeFileDrop, resetNativeFileDropState } from './native-file-drop-state';
+import { activateModalOwnership, deactivateModalOwnership } from '../ui/modals/modal-a11y';
 
 let disposeDropOverlay: (() => void) | undefined;
 type TrackedDragListener = {
@@ -248,6 +249,26 @@ describe('drop overlay', () => {
             'https://cdn.test/photo.png',
             'https://cdn.test/movie.mp4',
         ]);
+    });
+
+    it('imports links pasted with nothing focused, but not while a dialog is open', () => {
+        const paste = clipboardPaste({ 'text/plain': 'https://cdn.test/pasted.zip' });
+        document.body.dispatchEvent(paste);
+        expect(paste.defaultPrevented).toBe(true);
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith(['https://cdn.test/pasted.zip']);
+
+        mocks.importURLsForCurrentFolder.mockClear();
+        const dialog = document.createElement('div');
+        document.body.appendChild(dialog);
+        activateModalOwnership(dialog);
+        try {
+            const blocked = clipboardPaste({ 'text/plain': 'https://cdn.test/blocked.zip' });
+            document.body.dispatchEvent(blocked);
+            expect(blocked.defaultPrevented).toBe(false);
+            expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
+        } finally {
+            deactivateModalOwnership(dialog);
+        }
     });
 
     it('routes bounded image and video data URLs from drops and paste into the data importer', () => {

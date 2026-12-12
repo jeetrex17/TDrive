@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     selectRow: vi.fn(),
     enqueueDownload: vi.fn(),
     enqueueFolderDownload: vi.fn(),
+    importURLsForCurrentFolder: vi.fn(),
     isMobilePlatform: vi.fn(() => true),
     openImagePreview: vi.fn(),
 }));
@@ -46,6 +47,7 @@ vi.mock('./gallery', () => ({ setPhotosMode: vi.fn() }));
 vi.mock('./transfers', () => ({
     enqueueDownload: mocks.enqueueDownload,
     enqueueFolderDownload: mocks.enqueueFolderDownload,
+    importURLsForCurrentFolder: mocks.importURLsForCurrentFolder,
 }));
 vi.mock('./media-types', () => ({
     canOpenFileViewer: vi.fn(() => false),
@@ -93,6 +95,7 @@ mocks.isRowSelected.mockReturnValue(false);
 mocks.selectRow.mockReset();
 mocks.enqueueDownload.mockReset();
 mocks.enqueueFolderDownload.mockReset();
+mocks.importURLsForCurrentFolder.mockReset();
 mocks.handleRowSelection.mockReset();
 mocks.isMobilePlatform.mockReturnValue(true);
 mocks.renderFileState.mockReset();
@@ -124,6 +127,32 @@ describe('search scheduling', () => {
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 
         await vi.runAllTimersAsync();
+        expect(mocks.search).toHaveBeenCalledTimes(1);
+    });
+
+    it('imports a link typed into the search bar on Enter instead of searching for it', async () => {
+        deactivateSearchBar = activateSearchBar();
+        const input = document.getElementById('search-input') as HTMLInputElement;
+        input.value = '  https://cdn.test/movie.mp4  ';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+        await vi.runAllTimersAsync();
+        expect(mocks.importURLsForCurrentFolder).toHaveBeenCalledWith(['https://cdn.test/movie.mp4']);
+        expect(mocks.search).not.toHaveBeenCalled();
+        expect(input.value).toBe('');
+        expect(state.searchQuery).toBe('');
+    });
+
+    it('keeps searching for text that only mentions a link', async () => {
+        deactivateSearchBar = activateSearchBar();
+        const input = document.getElementById('search-input') as HTMLInputElement;
+        input.value = 'notes https://cdn.test/movie.mp4';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+        await vi.runAllTimersAsync();
+        expect(mocks.importURLsForCurrentFolder).not.toHaveBeenCalled();
         expect(mocks.search).toHaveBeenCalledTimes(1);
     });
 

@@ -7,13 +7,16 @@ const STORAGE_KEY = 'tdrive.dropped-paste-mode.v1';
 function readStoredMode(): DroppedPasteMode {
     try {
         const value = globalThis.localStorage?.getItem(STORAGE_KEY);
-        return value === 'immediate' ? 'immediate' : 'review';
+        return value === 'review' ? 'review' : 'immediate';
     } catch {
-        return 'review';
+        return 'immediate';
     }
 }
 
-/** Review is the safe default; the user's explicit choice survives app restarts. */
+/**
+ * Dropped, pasted and typed links and files go straight to the queue unless the
+ * user chose to review them first; the explicit choice survives app restarts.
+ */
 export const droppedPasteMode = writable<DroppedPasteMode>(readStoredMode());
 
 export function setDroppedPasteMode(mode: DroppedPasteMode): void {
@@ -33,7 +36,7 @@ export function getDroppedPasteMode(): DroppedPasteMode {
     } catch {
         // Fall back to the current-session setting below.
     }
-    let current: DroppedPasteMode = 'review';
+    let current: DroppedPasteMode = 'immediate';
     const unsubscribe = droppedPasteMode.subscribe((value) => { current = value; });
     unsubscribe();
     return current;

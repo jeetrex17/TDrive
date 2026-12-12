@@ -5,7 +5,22 @@ import {
     MAX_URL_IMPORT_URL_BYTES,
     parseURLImportList,
     safeURLImportName,
+    searchQueryLinks,
 } from './url-import-model';
+
+describe('search bar links', () => {
+    it('treats a query made only of http(s) links as links', () => {
+        expect(searchQueryLinks(' https://a.test/x.zip ')).toEqual(['https://a.test/x.zip']);
+        expect(searchQueryLinks('https://a.test/1 http://b.test/2')).toEqual(['https://a.test/1', 'http://b.test/2']);
+    });
+
+    it('leaves ordinary searches alone', () => {
+        expect(searchQueryLinks('')).toEqual([]);
+        expect(searchQueryLinks('report')).toEqual([]);
+        expect(searchQueryLinks('report https://a.test/x.zip')).toEqual([]);
+        expect(searchQueryLinks('ftp://a.test/x.zip')).toEqual([]);
+    });
+});
 
 describe('URL import list parser', () => {
     it('accepts one direct HTTP or HTTPS URL per line', () => {

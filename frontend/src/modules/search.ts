@@ -17,7 +17,8 @@ import { closeChannel } from '../ui/channels/channel-store';
 import { getFolderIndexDriveKey, refreshFolderIndex } from './folder-index';
 import { canOpenFileViewer, isImageFile, isVideoFile } from './media-types';
 import { openImagePreview } from './image-preview';
-import { enqueueDownload, enqueueFolderDownload } from './transfers';
+import { enqueueDownload, enqueueFolderDownload, importURLsForCurrentFolder } from './transfers';
+import { searchQueryLinks } from './url-import-model';
 import { appActions } from './app-actions';
 import type { FileListAction, FileListFileRow, FileListRow } from '../ui/file-list/types';
 import { fileListColumnMode } from '../ui/file-list/column-mode-store';
@@ -397,6 +398,8 @@ function scheduleSearch() {
         appActions().refreshFiles();
         return;
     }
+    // A link is imported on Enter, not searched for while it is typed.
+    if (searchQueryLinks(query).length) return;
     setHeaderMode(true);
     debounceTimer = setTimeout(() => {
         debounceTimer = null;
@@ -422,6 +425,14 @@ export function activateSearchBar(): () => void {
         } else if (event.key === 'Enter') {
             if (!String(state.searchQuery || '').trim()) return;
             event.preventDefault();
+            const links = state.activeChannel ? searchQueryLinks(String(state.searchQuery || '')) : [];
+            if (links.length) {
+                // Back to the folder the links go into, then import them.
+                clearSearch();
+                importURLsForCurrentFolder(links);
+                if (isMobilePlatform()) input.blur();
+                return;
+            }
             void runGlobalSearch();
             // On a phone the keyboard otherwise stays up over the results the
             // search just produced; blurring reveals them.

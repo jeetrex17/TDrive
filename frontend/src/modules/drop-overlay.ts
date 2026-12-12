@@ -9,6 +9,7 @@ import { notify } from './notifications';
 import { captureBrowserFileImport, importDataURLForCurrentFolder, importURLsForCurrentFolder } from './transfers';
 import { consumeNativeFileDropMatch } from './native-file-drop-state';
 import { readDropPayload } from './drop-payload';
+import { hasActiveModal } from '../ui/modals/modal-a11y';
 import {
     resetDropOverlayState,
     setDropOverlayState,
@@ -92,8 +93,18 @@ function isFileListTarget(target: EventTarget | null): boolean {
     return !isEditableSurface(target);
 }
 
+/**
+ * A paste with nothing focused lands on the document body. Ctrl/Cmd+V there
+ * imports like a paste on the file list, unless a dialog is open.
+ */
+function isUnfocusedPasteTarget(event: DragEvent | ClipboardEvent): boolean {
+    if (event.type !== 'paste' || hasActiveModal()) return false;
+    const target = event.target;
+    return target === document.body || target === document.documentElement || target === document;
+}
+
 function handleDropPayload(event: DragEvent | ClipboardEvent, transfer: DataTransfer | null): void {
-    if (!transfer || !isFileListTarget(event.target) || !state.activeChannel || state.virtualView !== null) return;
+    if (!transfer || !(isFileListTarget(event.target) || isUnfocusedPasteTarget(event)) || !state.activeChannel || state.virtualView !== null) return;
     const payload = readDropPayload(transfer);
     if (payload.kind === 'files') {
         event.preventDefault();
