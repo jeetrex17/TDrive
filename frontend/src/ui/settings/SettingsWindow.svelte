@@ -5,6 +5,7 @@
     import DownloadIcon from '@lucide/svelte/icons/download';
     import FolderCogIcon from '@lucide/svelte/icons/folder-cog';
     import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+    import LinkIcon from '@lucide/svelte/icons/link';
     import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
     import PaletteIcon from '@lucide/svelte/icons/palette';
     import XIcon from '@lucide/svelte/icons/x';
@@ -68,6 +69,7 @@
 
     const SECTIONS: ReadonlyArray<{ id: SettingsSection; labelKey: MessageKey; icon: typeof PaletteIcon }> = [
         { id: 'account', labelKey: 'account', icon: CircleUserIcon },
+        { id: 'imports', labelKey: 'imports', icon: LinkIcon },
         { id: 'appearance', labelKey: 'appearance', icon: PaletteIcon },
         { id: 'language', labelKey: 'language', icon: LanguagesIcon },
         { id: 'backup', labelKey: 'photoBackup', icon: CloudUploadIcon },
@@ -410,10 +412,12 @@
                         <div class="settings-row">
                             <div class="settings-row-copy">
                                 <div class="settings-row-title">Usage privacy</div>
+                                <div class="settings-row-description">What usage statistics TDrive collects. Opens in your browser.</div>
                             </div>
                             <button class="secondary-btn" type="button" onclick={openAnalyticsPrivacyNotice}>Privacy details</button>
                         </div>
                     </div>
+                {:else if current.id === 'imports'}
                     <div class="settings-group">
                         <div class="settings-row">
                             <div class="settings-row-copy">
@@ -586,8 +590,8 @@
                 {:else if current.id === 'updates'}
                     <UpdatesPanel embedded />
                 {:else if current.id === 'storage'}
+                    {#if !isMobilePlatform()}
                     <div class="settings-group">
-                        {#if !isMobilePlatform()}
                             {#if cacheLocationIssue}
                                 <div id="settings-cache-location-warning" class="settings-row" role="alert">
                                     <div class="settings-row-copy">
@@ -647,36 +651,47 @@
                                     </div>
                                 </div>
                             {/if}
-                            <CacheStoragePanel />
-                        {/if}
+                    </div>
+                    <div class="settings-group">
+                        <CacheStoragePanel />
+                    </div>
+                    {/if}
+                    <div class="settings-group">
                         <div id="settings-memory-limit-section" class="settings-subsection">
-                            <div class="settings-row-copy">
-                                <div class="settings-row-title">{desktopText('Memory limit')}</div>
-                                <div class="settings-row-description">{desktopText('Choose how much memory TDrive can use for managed work.')}</div>
-                            <div class="settings-row-description">{desktopText("This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.")}</div>
-                            <div class="settings-row-description">{desktopText('This setting applies now. The background service uses it after restart.')}</div>
+                            <div class="settings-row settings-row-head">
+                                <div class="settings-row-copy">
+                                    <div class="settings-row-title">{desktopText('Memory limit')}</div>
+                                    <div class="settings-row-description">{desktopText('Choose how much memory TDrive can use for managed work.')}</div>
+                                    <div class="settings-row-description">{desktopText("This setting limits TDrive's own working memory. WebView, mpv, and native decoders can use additional memory outside this limit.")}</div>
+                                    <div class="settings-row-description">{desktopText('This setting applies now. The background service uses it after restart.')}</div>
+                                </div>
                             </div>
                             {#if memoryLimitError}
-                                <div id="settings-memory-limit-error" class="settings-row-description settings-danger" role="alert">{memoryLimitError}</div>
+                                <div id="settings-memory-limit-error" class="settings-row-description settings-danger settings-row-note" role="alert">{memoryLimitError}</div>
                             {/if}
                             <div class="settings-row">
                                 <label class="settings-row-title" for="settings-memory-limit-mode">{desktopText('Memory profile')}</label>
-                                <select id="settings-memory-limit-mode" class="secondary-btn" value={memoryLimitMode} disabled={memoryLimitBusy} onchange={(event) => (memoryLimitMode = (event.currentTarget as HTMLSelectElement).value as MemoryLimitMode)}>
+                                <div class="settings-language-field">
+                                <select id="settings-memory-limit-mode" class="settings-language-select" value={memoryLimitMode} disabled={memoryLimitBusy} onchange={(event) => (memoryLimitMode = (event.currentTarget as HTMLSelectElement).value as MemoryLimitMode)}>
                                     <option value="auto">{desktopText('Auto')}</option>
                                     <option value="low" disabled={!memoryPresetEnabled.low}>{desktopText('Low')}</option>
                                     <option value="balanced" disabled={!memoryPresetEnabled.balanced}>{desktopText('Balanced')}</option>
                                     <option value="high" disabled={!memoryPresetEnabled.high}>{desktopText('High')}</option>
                                     <option value="custom" disabled={!memoryLimit?.minimumCustomMiB}>{desktopText('Custom')}</option>
                                 </select>
+                                <span class="settings-language-chevron" aria-hidden="true">
+                                    <ChevronDownIcon size={16} />
+                                </span>
+                                </div>
                             </div>
                             {#if memoryLimitMode === 'custom'}
                                 <div class="settings-row">
                                     <label class="settings-row-title" for="settings-memory-limit-custom">{desktopText('Custom limit (MiB)')}</label>
-                                    <input id="settings-memory-limit-custom" type="number" min={memoryLimit?.minimumCustomMiB ?? 0} max={memoryLimit?.maxMiB ?? 0} step="1" value={memoryLimitCustomMiB} disabled={memoryLimitBusy || !memoryLimit?.minimumCustomMiB} oninput={(event) => (memoryLimitCustomMiB = (event.currentTarget as HTMLInputElement).value)} />
+                                    <input id="settings-memory-limit-custom" class="settings-number-input" type="number" min={memoryLimit?.minimumCustomMiB ?? 0} max={memoryLimit?.maxMiB ?? 0} step="1" value={memoryLimitCustomMiB} disabled={memoryLimitBusy || !memoryLimit?.minimumCustomMiB} oninput={(event) => (memoryLimitCustomMiB = (event.currentTarget as HTMLInputElement).value)} />
                                 </div>
                             {/if}
                             {#if memoryLimit}
-                                <div id="settings-memory-limit-effective" class="settings-row-description">
+                                <div id="settings-memory-limit-effective" class="settings-row-description settings-row-note">
                                     {desktopText('Effective limit: {effective} MiB', { effective: memoryLimit.effectiveMiB })}
                                     · {desktopText('Maximum: {maximum} MiB', { maximum: memoryLimit.maxMiB })}
                                     {#if memoryLimit.ramKnown}
@@ -684,10 +699,10 @@
                                     {/if}
                                 </div>
                                 {#if !memoryLimit.ramKnown}
-                                    <div class="settings-row-description" role="status">{desktopText('Physical memory unavailable; using safe default.')}</div>
+                                    <div class="settings-row-description settings-row-note" role="status">{desktopText('Physical memory unavailable; using safe default.')}</div>
                                 {/if}
                             {/if}
-                            <div class="settings-row">
+                            <div class="settings-row settings-row-actions">
                                 <button id="settings-memory-limit-save" class="secondary-btn" type="button" disabled={memoryLimitBusy || !memoryLimit} onclick={() => void saveMemoryLimit()}>{desktopText('Save memory limit')}</button>
                                 {#if memoryLimitStatus}
                                     <span id="settings-memory-limit-status" class="settings-row-description" role="status">{memoryLimitStatusText}</span>
@@ -829,6 +844,25 @@
     }
 
     .settings-row-copy { min-inline-size: 0; overflow-wrap: anywhere; }
+    /* Switch rows share the group's inset with every other row. */
+    .settings-group > :global(.ui-switch-row) { padding: 12px 16px; border-radius: 0; }
+    .settings-group > :global(.ui-switch-row:first-child) { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+    .settings-group > :global(.ui-switch-row:last-child) { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+    .settings-row-head { padding-bottom: 4px; }
+    .settings-row-note { padding: 0 16px 8px; }
+    .settings-row-actions { justify-content: flex-start; padding-top: 4px; }
+    .settings-number-input {
+        flex: 0 0 min(46%, 12.5rem);
+        min-block-size: var(--control-md);
+        padding: var(--space-1) var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-surface-2);
+        color: var(--color-text);
+        font: inherit;
+        font-size: var(--type-sm);
+    }
+    .settings-number-input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .settings-row-title { color: var(--color-text); font-size: var(--type-sm); font-weight: var(--weight-medium); }
     .settings-row-description { margin-top: 2px; color: var(--color-text-muted); font-size: var(--type-xs); line-height: 1.45; }
     .settings-row .secondary-btn { flex: 0 0 auto; min-height: var(--control-md); padding: 0 var(--space-3); }
@@ -869,6 +903,7 @@
     }
 
     .settings-language-select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .settings-language-select:disabled { cursor: wait; opacity: 0.65; }
 
     .settings-language-chevron {
         display: grid;

@@ -541,6 +541,18 @@
 
     /* Phone: the card's own rhythm -- 14px gutters, 52px rows, the mobile type
        scale -- and every control a full-height tap target. */
+    /* Desktop Settings: the master switch sits in the same framed group as
+       every other section's rows. */
+    :global(html:not(.mobile)) .photo-backup.is-page { padding: 0; }
+    :global(html:not(.mobile)) .photo-backup.is-page .pb-master { padding-bottom: 0; border-bottom: 0; }
+    :global(html:not(.mobile)) .photo-backup.is-page .pb-card {
+        padding: 0 16px;
+        border: 1px solid var(--color-border-soft);
+        border-radius: var(--radius-md);
+        background: var(--color-surface-1);
+    }
+    :global(html:not(.mobile)) .photo-backup.is-page .pb-card :global(.ui-switch-row) { padding-block: 12px; }
+
     :global(html.mobile) .photo-backup {
         gap: var(--space-3);
         padding: 0 14px 14px;

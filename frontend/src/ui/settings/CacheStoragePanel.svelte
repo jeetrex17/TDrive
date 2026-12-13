@@ -1,4 +1,5 @@
 <script lang="ts">
+    import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import { onMount } from 'svelte';
     import { desktopText } from '../i18n/desktop-copy';
     import {
@@ -68,9 +69,13 @@
         return desktopText(CATEGORY_LABELS[id] ?? id);
     }
 
-    function share(bytes: number): number {
-        const total = usage?.total_bytes ?? 0;
-        return total > 0 ? Math.max(1, Math.round((bytes / total) * 100)) : 0;
+    // Thumbnails fill towards their size limit; the rest show their share of
+    // the cache. An empty category draws an empty bar.
+    function share(category: string, bytes: number): number {
+        if (bytes <= 0) return 0;
+        const limit = category === 'thumbnails' ? usage?.thumbnail_limit_bytes ?? 0 : 0;
+        const total = limit > 0 ? limit : usage?.total_bytes ?? 0;
+        return total > 0 ? Math.min(100, Math.max(1, Math.round((bytes / total) * 100))) : 0;
     }
 
     async function refreshUsage(): Promise<void> {
@@ -190,7 +195,7 @@
             <div class="settings-row-title">{desktopText('Cache usage')}</div>
             <div id="settings-cache-usage-total" class="settings-row-description">
                 {#if usage}
-                    {desktopText('{used} used', { used: formatStorageBytes(usage.total_bytes) })}{#if usage.free_bytes >= 0} · {desktopText('{free} free on this disk', { free: formatStorageBytes(usage.free_bytes) })}{/if}{#if usage.truncated} · {desktopText('partial count')}{/if}
+                    {desktopText('{used} used', { used: formatStorageBytes(usage.total_bytes) })}{#if usage.free_bytes >= 0}{' · '}{desktopText('{free} free on this disk', { free: formatStorageBytes(usage.free_bytes) })}{/if}{#if usage.truncated}{' · '}{desktopText('partial count')}{/if}
                 {:else if usageError}
                     {usageError}
                 {:else}
@@ -215,10 +220,9 @@
             <div class="settings-row-copy">
                 <div class="settings-row-title">{categoryLabel(entry.category)}</div>
                 <div class="settings-row-description">
-                    {formatStorageBytes(entry.bytes)}{#if entry.category === 'thumbnails' && usage && usage.thumbnail_limit_bytes > 0} {desktopText('of {limit}', { limit: formatStorageBytes(usage.thumbnail_limit_bytes) })}{/if}
-                    {#if CATEGORY_HINTS[entry.category]} · {desktopText(CATEGORY_HINTS[entry.category])}{/if}
+                    {formatStorageBytes(entry.bytes)}{#if entry.category === 'thumbnails' && usage && usage.thumbnail_limit_bytes > 0}{' '}{desktopText('of {limit}', { limit: formatStorageBytes(usage.thumbnail_limit_bytes) })}{/if}{#if CATEGORY_HINTS[entry.category]}{' · '}{desktopText(CATEGORY_HINTS[entry.category])}{/if}
                 </div>
-                <div class="cache-bar" aria-hidden="true"><span style:width={`${share(entry.bytes)}%`}></span></div>
+                <div class="cache-bar" aria-hidden="true"><span style:width={`${share(entry.category, entry.bytes)}%`}></span></div>
             </div>
             {#if entry.clearable}
                 <button class="secondary-btn" type="button" data-clear={entry.category} disabled={!!busy || entry.bytes === 0} onclick={() => void clear(entry.category)}>{desktopText('Clear')}</button>
@@ -229,26 +233,32 @@
     {#if maintenance}
         <div class="settings-row">
             <label class="settings-row-title" for="settings-thumbnail-limit">{desktopText('Thumbnail cache size')}</label>
-            <select id="settings-thumbnail-limit" class="secondary-btn" value={String(maintenance.thumbnail_limit_bytes)} disabled={!!busy} onchange={(event) => void saveMaintenance({ thumbnail_limit_bytes: Number((event.currentTarget as HTMLSelectElement).value) })}>
+            <div class="cache-select-field">
+            <select id="settings-thumbnail-limit" class="cache-select" value={String(maintenance.thumbnail_limit_bytes)} disabled={!!busy} onchange={(event) => void saveMaintenance({ thumbnail_limit_bytes: Number((event.currentTarget as HTMLSelectElement).value) })}>
                 {#each thumbnailChoices as choice (choice)}
                     <option value={String(choice)}>{limitLabel(choice)}</option>
                 {/each}
             </select>
+            <span class="cache-select-chevron" aria-hidden="true"><ChevronDownIcon size={16} /></span>
+            </div>
         </div>
         <div class="settings-row">
             <label class="settings-row-title" for="settings-thumbnail-age">{desktopText('Remove unused thumbnails')}</label>
-            <select id="settings-thumbnail-age" class="secondary-btn" value={String(maintenance.max_age_days)} disabled={!!busy} onchange={(event) => void saveMaintenance({ max_age_days: Number((event.currentTarget as HTMLSelectElement).value) })}>
+            <div class="cache-select-field">
+            <select id="settings-thumbnail-age" class="cache-select" value={String(maintenance.max_age_days)} disabled={!!busy} onchange={(event) => void saveMaintenance({ max_age_days: Number((event.currentTarget as HTMLSelectElement).value) })}>
                 {#each ageChoices as choice (choice)}
                     <option value={String(choice)}>{ageLabel(choice)}</option>
                 {/each}
             </select>
+            <span class="cache-select-chevron" aria-hidden="true"><ChevronDownIcon size={16} /></span>
+            </div>
         </div>
         <div class="settings-row">
             <div class="settings-row-copy">
                 <label class="settings-row-title" for="settings-cache-clear-on-logout">{desktopText('Clear cache when signing out')}</label>
                 <div class="settings-row-description">{desktopText('Full sign-out always clears it. This also clears it when you keep the session.')}</div>
             </div>
-            <input id="settings-cache-clear-on-logout" type="checkbox" checked={maintenance.clear_on_logout} disabled={!!busy} onchange={(event) => void saveMaintenance({ clear_on_logout: (event.currentTarget as HTMLInputElement).checked })} />
+            <input id="settings-cache-clear-on-logout" class="cache-switch" type="checkbox" role="switch" checked={maintenance.clear_on_logout} disabled={!!busy} onchange={(event) => void saveMaintenance({ clear_on_logout: (event.currentTarget as HTMLInputElement).checked })} />
         </div>
     {/if}
 
@@ -259,7 +269,7 @@
                 {#if busy === 'health'}
                     {desktopText('Testing…')}
                 {:else if health?.ok}
-                    {desktopText('Working. Write {write} MB/s, read {read} MB/s.', { write: health.write_mbps.toFixed(0), read: health.read_mbps.toFixed(0) })}{#if health.free_bytes >= 0} {desktopText('{free} free on this disk', { free: formatStorageBytes(health.free_bytes) })}{/if}
+                    {desktopText('Working. Write {write} MB/s, read {read} MB/s.', { write: health.write_mbps.toFixed(0), read: health.read_mbps.toFixed(0) })}{#if health.free_bytes >= 0}{' '}{desktopText('{free} free on this disk', { free: formatStorageBytes(health.free_bytes) })}{/if}
                 {:else if health}
                     <span class="settings-danger">{health.error || desktopText('The cache folder is not working.')}</span>
                 {:else}
@@ -275,7 +285,7 @@
             <div class="settings-row-title">{desktopText('Large temporary files')}</div>
             <div id="settings-staging-location" class="settings-row-description">
                 {#if staging?.base}
-                    {staging.base}{#if staging.free_bytes >= 0} · {desktopText('{free} free on this disk', { free: formatStorageBytes(staging.free_bytes) })}{/if}
+                    {staging.base}{#if staging.free_bytes >= 0}{' · '}{desktopText('{free} free on this disk', { free: formatStorageBytes(staging.free_bytes) })}{/if}
                 {:else}
                     {desktopText('Kept in the cache folder. Choose a bigger disk for large uploads.')}
                 {/if}
@@ -319,7 +329,6 @@
 
 <style>
     /* Same row layout as SettingsWindow, whose styles are scoped to it. */
-    .cache-storage { border-top: 1px solid var(--color-border-soft); }
     .settings-row {
         display: flex;
         align-items: center;
@@ -347,6 +356,81 @@
         display: block;
         height: 100%;
         background: var(--accent, #3b82f6);
+    }
+
+    .cache-select-field {
+        display: grid;
+        flex: 0 0 min(46%, 12.5rem);
+        min-inline-size: 0;
+    }
+    .cache-select,
+    .cache-select-chevron { grid-area: 1 / 1; }
+    .cache-select {
+        -webkit-appearance: none;
+        appearance: none;
+        inline-size: 100%;
+        min-inline-size: 0;
+        min-block-size: var(--control-md);
+        padding-block: var(--space-1);
+        padding-inline: var(--space-3) var(--space-8);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-surface-2);
+        color: var(--color-text);
+        font: inherit;
+        font-size: var(--type-sm);
+        line-height: 1.4;
+        text-align: start;
+        text-overflow: ellipsis;
+        cursor: pointer;
+    }
+    @media (hover: hover) {
+        .cache-select:hover:not(:disabled) { border-color: var(--color-text-muted); }
+    }
+    .cache-select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .cache-select:disabled { cursor: wait; opacity: 0.65; }
+    .cache-select-chevron {
+        display: grid;
+        align-self: center;
+        justify-self: end;
+        margin-inline-end: var(--space-3);
+        color: var(--color-text-muted);
+        pointer-events: none;
+    }
+
+    /* Same look as SwitchRow's switch. */
+    .cache-switch {
+        -webkit-appearance: none;
+        appearance: none;
+        flex: 0 0 auto;
+        position: relative;
+        width: 36px;
+        height: 22px;
+        margin: 0;
+        border-radius: var(--radius-pill);
+        background: var(--color-surface-3);
+        cursor: pointer;
+        transition: background var(--motion-fast) var(--ease-standard);
+    }
+    .cache-switch::before {
+        content: '';
+        position: absolute;
+        top: 2px;
+        inset-inline-start: 2px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+        transition: inset-inline-start var(--motion-med) var(--ease-standard);
+    }
+    .cache-switch:checked { background: var(--accent); }
+    .cache-switch:checked::before { inset-inline-start: 16px; }
+    .cache-switch:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .cache-switch:disabled { cursor: wait; opacity: 0.55; }
+    @media (prefers-reduced-motion: reduce) {
+        .cache-switch,
+        .cache-switch::before { transition: none; }
     }
 
     .cache-actions {

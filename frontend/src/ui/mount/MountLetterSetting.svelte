@@ -1,4 +1,5 @@
 <script lang="ts">
+    import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
     import { mountLetter as defaultStore, type MountLetterStore } from './mount-letter-store';
 
     interface Props {
@@ -22,6 +23,7 @@
             <div class="mount-letter-error" role="alert">{$store.error}</div>
         {/if}
     </div>
+    <div class="mount-letter-field">
     <select
         id="mount-drive-letter"
         class="mount-letter-select"
@@ -34,6 +36,8 @@
             <option value={letter}>{letter}</option>
         {/each}
     </select>
+    <span class="mount-letter-chevron" aria-hidden="true"><ChevronDownIcon size={16} /></span>
+    </div>
 </div>
 
 <style>
@@ -50,14 +54,27 @@
     .mount-letter-description { margin-top: 2px; color: var(--color-text-muted); font-size: var(--type-xs); line-height: 1.45; }
     .mount-letter-error { margin-top: 4px; color: var(--color-danger); font-size: var(--type-xs); }
 
+    .mount-letter-field { display: grid; flex: 0 0 auto; }
+    .mount-letter-select,
+    .mount-letter-chevron { grid-area: 1 / 1; }
+    .mount-letter-chevron {
+        display: grid;
+        align-self: center;
+        justify-self: end;
+        margin-inline-end: var(--space-2);
+        color: var(--color-text-muted);
+        pointer-events: none;
+    }
     .mount-letter-select {
-        flex: 0 0 auto;
-        min-width: 72px;
+        -webkit-appearance: none;
+        appearance: none;
+        min-width: 88px;
         min-height: var(--control-md);
-        padding: 0 var(--space-2);
-        border: 1px solid var(--color-border-soft);
+        padding-block: 0;
+        padding-inline: var(--space-3) var(--space-8);
+        border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);
-        background: var(--color-surface-1);
+        background: var(--color-surface-2);
         color: var(--color-text);
         font: inherit;
         font-size: var(--type-sm);

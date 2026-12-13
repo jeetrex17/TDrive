@@ -310,6 +310,12 @@ describe('SettingsWindow', () => {
         setup();
         openSettings('account');
         await settle();
+        // Import settings live in their own section, not under Account.
+        expect(host?.querySelector('#dropped-paste-mode')).toBeNull();
+        expect(host?.querySelector('#settings-nav-imports')?.textContent).toContain('Imports');
+        host?.querySelector<HTMLButtonElement>('#settings-nav-imports')?.click();
+        await settle();
+        expect(get(settingsView).section).toBe('imports');
 
         const mode = host?.querySelector<HTMLSelectElement>('#dropped-paste-mode');
         if (!mode) throw new Error('Dropped and pasted links setting did not render');
@@ -327,7 +333,7 @@ describe('SettingsWindow', () => {
         host = null;
 
         setup();
-        openSettings('account');
+        openSettings('imports');
         await settle();
         const restoredHost = document.getElementById('settings-modal');
         expect(restoredHost?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('review');

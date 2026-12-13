@@ -199,10 +199,10 @@
         bind:value={confirmPassword}
         disabled={$view.busy}
     />
+    <label class="field-label" for="encryption-settings-hint">{$desktopCopy('Password hint')}</label>
     <input
         id="encryption-settings-hint"
         type="text"
-        aria-label={$desktopCopy('Password hint')}
         aria-describedby={$view.error ? 'encryption-settings-hint-help encryption-settings-error' : 'encryption-settings-hint-help'}
         placeholder={$desktopCopy('Optional hint (do not put the password here)')}
         autocomplete="off"

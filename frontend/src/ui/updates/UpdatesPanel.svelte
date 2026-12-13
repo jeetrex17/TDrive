@@ -263,7 +263,14 @@
         width: min(336px, calc(100vw - 44px));
         color: var(--color-text);
     }
-    .updates-panel.is-embedded { width: 100%; max-width: 520px; }
+    .updates-panel.is-embedded {
+        width: 100%;
+        max-width: none;
+        box-sizing: border-box;
+        border: 1px solid var(--color-border-soft);
+        border-radius: var(--radius-md);
+        background: var(--color-surface-1);
+    }
 
 
     .updates-header {
