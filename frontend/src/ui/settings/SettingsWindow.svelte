@@ -867,6 +867,9 @@
     .settings-number-input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .settings-row-title { color: var(--color-text); font-size: var(--type-sm); font-weight: var(--weight-medium); }
     .settings-row-description { margin-top: 2px; color: var(--color-text-muted); font-size: var(--type-xs); line-height: 1.45; }
+    /* Copy not yet translated (and paths) stays readable in a right-to-left
+       language: each line takes the direction of its own text. */
+    .settings-row-title, .settings-row-description { unicode-bidi: plaintext; }
     .settings-row .secondary-btn { flex: 0 0 auto; min-height: var(--control-md); padding: 0 var(--space-3); }
     .settings-danger { color: var(--color-danger); }
     .settings-cache-location-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }

@@ -20,6 +20,12 @@ test('the shortcut opens Settings, arrows move between sections, Escape returns 
     await expect(account).toHaveAttribute('aria-current', 'page');
 
     await page.keyboard.press('ArrowDown');
+    const imports = settings.getByRole('button', { name: 'Imports', exact: true });
+    await expect(imports).toBeFocused();
+    await expect(settings.getByRole('heading', { name: 'Imports', level: 3 })).toBeVisible();
+    await expect(settings.getByLabel('Dropped, pasted and typed links')).toHaveValue('immediate');
+
+    await page.keyboard.press('ArrowDown');
     const appearance = settings.getByRole('button', { name: 'Appearance', exact: true });
     await expect(appearance).toBeFocused();
     await expect(settings.getByRole('heading', { name: 'Appearance', level: 3 })).toBeVisible();
