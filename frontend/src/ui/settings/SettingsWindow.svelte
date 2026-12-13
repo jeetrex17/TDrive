@@ -89,7 +89,7 @@
     const current = $derived(sections.find((entry) => entry.id === $settingsView.section) ?? sections[0]);
     // The embedded panels still render English copy.
     const bodyLang = $derived(
-        current.id === 'account' || current.id === 'encryption' || current.id === 'language' ? undefined : 'en',
+        current.id === 'account' || current.id === 'encryption' || current.id === 'language' || current.id === 'storage' ? undefined : 'en',
     );
     const displayName = $derived(!$profileLoaded ? translate('loadingAccount', $locale) : $profileUser?.displayName || translate('telegramAccount', $locale));
     const handle = $derived(($profileUser?.username || '').trim());
@@ -853,7 +853,9 @@
     .settings-row-actions { justify-content: flex-start; padding-top: 4px; }
     .settings-number-input {
         flex: 0 0 min(46%, 12.5rem);
+        inline-size: auto;
         min-block-size: var(--control-md);
+        margin: 0;
         padding: var(--space-1) var(--space-3);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);

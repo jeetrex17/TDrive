@@ -195,7 +195,7 @@
             <div class="settings-row-title">{desktopText('Cache usage')}</div>
             <div id="settings-cache-usage-total" class="settings-row-description">
                 {#if usage}
-                    {desktopText('{used} used', { used: formatStorageBytes(usage.total_bytes) })}{#if usage.free_bytes >= 0}{' · '}{desktopText('{free} free on this disk', { free: formatStorageBytes(usage.free_bytes) })}{/if}{#if usage.truncated}{' · '}{desktopText('partial count')}{/if}
+                    {desktopText('{used} used', { used: formatStorageBytes(usage.total_bytes) })}{#if usage.free_bytes >= 0}{` · ${desktopText('{free} free on this disk', { free: formatStorageBytes(usage.free_bytes) })}`}{/if}{#if usage.truncated}{` · ${desktopText('partial count')}`}{/if}
                 {:else if usageError}
                     {usageError}
                 {:else}
@@ -220,7 +220,7 @@
             <div class="settings-row-copy">
                 <div class="settings-row-title">{categoryLabel(entry.category)}</div>
                 <div class="settings-row-description">
-                    {formatStorageBytes(entry.bytes)}{#if entry.category === 'thumbnails' && usage && usage.thumbnail_limit_bytes > 0}{' '}{desktopText('of {limit}', { limit: formatStorageBytes(usage.thumbnail_limit_bytes) })}{/if}{#if CATEGORY_HINTS[entry.category]}{' · '}{desktopText(CATEGORY_HINTS[entry.category])}{/if}
+                    {formatStorageBytes(entry.bytes)}{#if entry.category === 'thumbnails' && usage && usage.thumbnail_limit_bytes > 0}{` ${desktopText('of {limit}', { limit: formatStorageBytes(usage.thumbnail_limit_bytes) })}`}{/if}{#if CATEGORY_HINTS[entry.category]}{` · ${desktopText(CATEGORY_HINTS[entry.category])}`}{/if}
                 </div>
                 <div class="cache-bar" aria-hidden="true"><span style:width={`${share(entry.category, entry.bytes)}%`}></span></div>
             </div>
@@ -269,7 +269,7 @@
                 {#if busy === 'health'}
                     {desktopText('Testing…')}
                 {:else if health?.ok}
-                    {desktopText('Working. Write {write} MB/s, read {read} MB/s.', { write: health.write_mbps.toFixed(0), read: health.read_mbps.toFixed(0) })}{#if health.free_bytes >= 0}{' '}{desktopText('{free} free on this disk', { free: formatStorageBytes(health.free_bytes) })}{/if}
+                    {desktopText('Working. Write {write} MB/s, read {read} MB/s.', { write: health.write_mbps.toFixed(0), read: health.read_mbps.toFixed(0) })}{#if health.free_bytes >= 0}{` ${desktopText('{free} free on this disk', { free: formatStorageBytes(health.free_bytes) })}`}{/if}
                 {:else if health}
                     <span class="settings-danger">{health.error || desktopText('The cache folder is not working.')}</span>
                 {:else}
@@ -285,7 +285,7 @@
             <div class="settings-row-title">{desktopText('Large temporary files')}</div>
             <div id="settings-staging-location" class="settings-row-description">
                 {#if staging?.base}
-                    {staging.base}{#if staging.free_bytes >= 0}{' · '}{desktopText('{free} free on this disk', { free: formatStorageBytes(staging.free_bytes) })}{/if}
+                    {staging.base}{#if staging.free_bytes >= 0}{` · ${desktopText('{free} free on this disk', { free: formatStorageBytes(staging.free_bytes) })}`}{/if}
                 {:else}
                     {desktopText('Kept in the cache folder. Choose a bigger disk for large uploads.')}
                 {/if}
@@ -404,9 +404,15 @@
         appearance: none;
         flex: 0 0 auto;
         position: relative;
+        box-sizing: border-box;
+        /* The global input rule sizes text fields; undo it here. */
         width: 36px;
+        min-width: 36px;
         height: 22px;
+        min-height: 0;
+        padding: 0;
         margin: 0;
+        border: 0;
         border-radius: var(--radius-pill);
         background: var(--color-surface-3);
         cursor: pointer;
@@ -426,6 +432,7 @@
     }
     .cache-switch:checked { background: var(--accent); }
     .cache-switch:checked::before { inset-inline-start: 16px; }
+    .cache-switch:focus { border: 0; box-shadow: none; }
     .cache-switch:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     .cache-switch:disabled { cursor: wait; opacity: 0.55; }
     @media (prefers-reduced-motion: reduce) {
