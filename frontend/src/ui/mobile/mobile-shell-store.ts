@@ -9,6 +9,8 @@ import { fileListView } from '../file-list/file-list-store';
 import { activeTransfers, historyEvents, recentEvents, type HistoryEvent } from '../notifications/notif-store';
 import type { DriveChannel } from '../../types';
 import { resumableUploads } from '../../modules/resumable-upload-store';
+import { copyOperations } from '../../modules/copy-operation-store';
+import type { CopyOperation } from '../../api/source-copies';
 
 export type MobileTab = 'files' | 'photos' | 'transfers' | 'account';
 
@@ -157,11 +159,21 @@ export function markTransfersSeen(): void {
 }
 
 export const transferAttentionCount = derived(
-    [historyEvents, transfersSeenAt, resumableUploads, seenResumableAttention],
-    ([$events, $seenAt, $jobs, $seenJobs]) =>
+    [historyEvents, transfersSeenAt, resumableUploads, seenResumableAttention, copyOperations],
+    ([$events, $seenAt, $jobs, $seenJobs, $copies]) =>
         $events.filter((event) => event.kind === 'transfer' && event.status === 'failed' && event.finishedAt >= $seenAt).length
-        + $jobs.filter((job) => ACTIONABLE_UPLOAD_STATES.has(job.status) && !$seenJobs.has(attentionKey(job.jobId, job.status))).length,
+        + $jobs.filter((job) => ACTIONABLE_UPLOAD_STATES.has(job.status) && !$seenJobs.has(attentionKey(job.jobId, job.status))).length
+        + $copies.filter((copy) => copyNeedsAttention(copy, $seenAt)).length,
 );
+
+/**
+ * A Copy to that failed outright, or finished with failed files, since the
+ * Transfers tab was last seen. Copies report finishedAt in Unix seconds.
+ */
+function copyNeedsAttention(copy: CopyOperation, seenAt: number): boolean {
+    const failed = copy.stage === 'failed' || (copy.stage === 'done' && copy.filesFailed > 0);
+    return failed && copy.finishedAt > 0 && copy.finishedAt * 1000 >= seenAt;
+}
 
 /**
  * Folds drive sync and transfer work into the single header mark. Failure

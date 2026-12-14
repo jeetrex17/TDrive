@@ -22,6 +22,7 @@ import {
     type SourceCopyFolder,
 } from '../api';
 import { invalidateFolderIndex, state } from '../state';
+import { copyOperations } from './copy-operation-store';
 import { canSaveSourceMedia, MAX_SOURCE_COPY_SELECTION, type ChannelMediaItem, type ChannelSource } from '../ui/channels/channel-model';
 import { switchActiveChannel } from './channels';
 import {
@@ -86,7 +87,7 @@ export interface CopyDialog {
 
 export const sourceCopyDialog = writable<CopyDialog | null>(null);
 /** Copy operations of the signed-in account, newest first. */
-export const copyOperations = writable<readonly CopyOperation[]>([]);
+export { copyOperations };
 /** Operations with a Cancel or Retry request in flight. */
 export const activeCopyActions = writable<ReadonlySet<string>>(new Set());
 

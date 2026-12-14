@@ -5,7 +5,22 @@ import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { historyEvents, type TransferEvent } from '../notifications/notif-store';
 import { resumableUploads } from '../../modules/resumable-uploads';
+import { copyOperations } from '../../modules/copy-operation-store';
+import type { CopyOperation } from '../../api/source-copies';
 import { driveSyncStatus, markTransfersSeen, ringState, transferAttentionCount, transfersSeenAt } from './mobile-shell-store';
+
+function copy(stage: CopyOperation['stage'], overrides: Partial<CopyOperation> = {}): CopyOperation {
+    return {
+        ...({} as CopyOperation),
+        id: `op-${stage}`,
+        stage,
+        filesFailed: 0,
+        filesCanceled: 0,
+        filesPending: 0,
+        finishedAt: Math.floor(Date.now() / 1000) + 1,
+        ...overrides,
+    };
+}
 
 function transfer(status: TransferEvent['status'], id = `xfer:up:${status}`): TransferEvent {
     return {
@@ -28,6 +43,7 @@ beforeEach(() => {
     driveSyncStatus.set('idle');
     transfersSeenAt.set(0);
     resumableUploads.set([]);
+    copyOperations.set([]);
 });
 
 describe('transferAttentionCount', () => {
@@ -75,6 +91,27 @@ describe('transferAttentionCount', () => {
         expect(get(transferAttentionCount)).toBe(1);
         resumableUploads.set([{ ...job, status: 'restart_required' }]);
         expect(get(transferAttentionCount)).toBe(1);
+    });
+});
+
+describe('Copy to attention', () => {
+    it('badges failed copies and copies with failed files until the tab is seen', () => {
+        copyOperations.set([
+            copy('failed', { id: 'op-1' }),
+            copy('done', { id: 'op-2', filesFailed: 1 }),
+            copy('done', { id: 'op-3' }),
+            copy('canceled', { id: 'op-4' }),
+            copy('uploading', { id: 'op-5', finishedAt: 0 }),
+        ]);
+        expect(get(transferAttentionCount)).toBe(2);
+
+        transfersSeenAt.set(Date.now() + 10_000);
+        expect(get(transferAttentionCount)).toBe(0);
+    });
+
+    it('does not badge a stranded copy that never recorded a finish time', () => {
+        copyOperations.set([copy('failed', { finishedAt: 0 })]);
+        expect(get(transferAttentionCount)).toBe(0);
     });
 });
 
