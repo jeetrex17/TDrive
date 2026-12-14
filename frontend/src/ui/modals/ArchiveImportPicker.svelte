@@ -106,14 +106,18 @@
         if (loadingMembers) return;
         loadingMembers = true;
         const errors: Record<string, string> = {};
-        let next = selection;
         const pending = [...selection.chosenMembers].filter((identifier) => !selection.sources.some((source) => source.identifier === identifier));
         try {
             // Three at a time keeps the Archive's metadata API polite.
             for (let offset = 0; offset < pending.length; offset += 3) {
                 const group = pending.slice(offset, offset + 3);
                 const results = await Promise.allSettled(group.map((identifier) => resolveArchiveItem(identifier, expectedChannelID, preflightID)));
+                // Start from the selection as it is now, not as it was when
+                // loading began, so ticks made meanwhile are kept. A member
+                // the user unticked while it loaded is not added back.
+                let next = selection;
                 results.forEach((result, index) => {
+                    if (!next.chosenMembers.has(group[index])) return;
                     if (result.status === 'fulfilled') next = addArchiveSource(next, archiveSourceFromListing(result.value));
                     else errors[group[index]] = result.reason instanceof Error ? result.reason.message : String(result.reason);
                 });
