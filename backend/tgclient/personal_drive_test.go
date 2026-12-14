@@ -208,3 +208,40 @@ func TestBroadcastChannelFromAnswersOnlyForAJoinedBroadcast(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinedChannelReportsWhetherThisAccountCanPostMedia(t *testing.T) {
+	t.Parallel()
+	withAdmin := func(channel *tg.Channel, rights tg.ChatAdminRights) *tg.Channel {
+		channel.SetAdminRights(rights)
+		return channel
+	}
+	withBanned := func(channel *tg.Channel, rights tg.ChatBannedRights) *tg.Channel {
+		channel.SetBannedRights(rights)
+		return channel
+	}
+	withDefaults := func(channel *tg.Channel, rights tg.ChatBannedRights) *tg.Channel {
+		channel.SetDefaultBannedRights(rights)
+		return channel
+	}
+	for _, test := range []struct {
+		name    string
+		channel *tg.Channel
+		want    bool
+	}{
+		{"broadcast creator", &tg.Channel{ID: 1, Broadcast: true, Creator: true}, true},
+		{"broadcast subscriber", &tg.Channel{ID: 1, Broadcast: true}, false},
+		{"broadcast poster", withAdmin(&tg.Channel{ID: 1, Broadcast: true}, tg.ChatAdminRights{PostMessages: true}), true},
+		{"broadcast editor", withAdmin(&tg.Channel{ID: 1, Broadcast: true}, tg.ChatAdminRights{EditMessages: true}), false},
+		{"group member", &tg.Channel{ID: 1, Megagroup: true}, true},
+		{"group left", &tg.Channel{ID: 1, Megagroup: true, Left: true}, false},
+		{"group media banned", withBanned(&tg.Channel{ID: 1, Megagroup: true}, tg.ChatBannedRights{SendMedia: true}), false},
+		{"group documents banned", withBanned(&tg.Channel{ID: 1, Megagroup: true}, tg.ChatBannedRights{SendDocs: true}), false},
+		{"group stickers banned", withBanned(&tg.Channel{ID: 1, Megagroup: true}, tg.ChatBannedRights{SendStickers: true}), true},
+		{"group default media off", withDefaults(&tg.Channel{ID: 1, Megagroup: true}, tg.ChatBannedRights{SendMedia: true}), false},
+		{"group admin ignores defaults", withAdmin(withDefaults(&tg.Channel{ID: 1, Megagroup: true}, tg.ChatBannedRights{SendMessages: true}), tg.ChatAdminRights{PinMessages: true}), true},
+	} {
+		if got := joinedChannel(test.channel).CanPostMedia; got != test.want {
+			t.Errorf("%s: CanPostMedia = %t, want %t", test.name, got, test.want)
+		}
+	}
+}

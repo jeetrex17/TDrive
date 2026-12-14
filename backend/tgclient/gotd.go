@@ -279,7 +279,7 @@ func (g *Gotd) SendControlWithRandomID(ctx context.Context, peer InputPeer, text
 			}
 			updates, err := api.MessagesSendMessage(ctx, req)
 			if err != nil {
-				return fmt.Errorf("%w: send message: %w", ErrSendOutcomeUnknown, err)
+				return fmt.Errorf("%w: send message: %w", ErrSendOutcomeUnknown, classifyWriteError(err))
 			}
 			msgID, err = requiredSendMsgID(updates, sendRandomID, "send control")
 			return err

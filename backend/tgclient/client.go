@@ -206,16 +206,17 @@ type OwnedBroadcastChannel struct {
 // JoinedBroadcastChannel is a channel visible to this account, including
 // archived dialogs. AccessHash stays entirely behind the backend boundary.
 type JoinedBroadcastChannel struct {
-	Kind       PeerKind
-	ID         int64
-	AccessHash int64
-	Title      string
-	Username   string
-	Protected  bool
-	Forum      bool  // readable supergroup with topics enabled
-	Restricted bool  // Telegram withholds the channel on this platform
-	PhotoID    int64 // the current profile photo; 0 when the channel has none
-	Truncated  bool  // dialog picker reached its bounded scan budget
+	Kind         PeerKind
+	ID           int64
+	AccessHash   int64
+	Title        string
+	Username     string
+	Protected    bool
+	Forum        bool  // readable supergroup with topics enabled
+	Restricted   bool  // Telegram withholds the channel on this platform
+	PhotoID      int64 // the current profile photo; 0 when the channel has none
+	Truncated    bool  // dialog picker reached its bounded scan budget
+	CanPostMedia bool  // this account may send documents to the channel
 }
 
 // SourcePeer is metadata for a readable dialog or public broadcast channel.

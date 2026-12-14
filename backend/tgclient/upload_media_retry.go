@@ -27,7 +27,7 @@ func (g *Gotd) sendUploadedMedia(
 				if _, floodWait := FloodWaitDuration(err); floodWait {
 					return err
 				}
-				unknown := fmt.Errorf("%w: send media: %w", ErrSendOutcomeUnknown, err)
+				unknown := fmt.Errorf("%w: send media: %w", ErrSendOutcomeUnknown, classifyWriteError(err))
 				if outcomeUnknown == nil {
 					outcomeUnknown = unknown
 				}

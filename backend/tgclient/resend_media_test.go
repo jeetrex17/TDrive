@@ -97,11 +97,17 @@ func TestResendMediaRetainsUnknownSendWhenNextCheckDenies(t *testing.T) {
 
 func TestResendMediaDistinguishesRejectionFromUnknownAcceptance(t *testing.T) {
 	for _, option := range []struct {
-		name     string
-		rpcError error
-		unknown  bool
+		name      string
+		rpcError  error
+		unknown   bool
+		forbidden bool
 	}{
 		{name: "permission rejected", rpcError: tgerr.New(400, "CHAT_FORWARDS_RESTRICTED")},
+		{name: "write forbidden", rpcError: tgerr.New(403, "CHAT_WRITE_FORBIDDEN"), forbidden: true},
+		{name: "media forbidden", rpcError: tgerr.New(403, "CHAT_SEND_MEDIA_FORBIDDEN"), forbidden: true},
+		{name: "documents forbidden", rpcError: tgerr.New(403, "CHAT_SEND_DOCS_FORBIDDEN"), forbidden: true},
+		{name: "banned", rpcError: tgerr.New(400, "USER_BANNED_IN_CHANNEL"), forbidden: true},
+		{name: "private", rpcError: tgerr.New(400, "CHANNEL_PRIVATE"), forbidden: true},
 		{name: "duplicate random id", rpcError: tgerr.New(500, "RANDOM_ID_DUPLICATE"), unknown: true},
 		{name: "missing receipt", unknown: true},
 	} {
@@ -117,6 +123,9 @@ func TestResendMediaDistinguishesRejectionFromUnknownAcceptance(t *testing.T) {
 			)
 			if err == nil || result.MsgID != 0 || errors.Is(err, ErrSendOutcomeUnknown) != option.unknown {
 				t.Fatalf("resend = %+v, %v, want failed with unknown=%v", result, err, option.unknown)
+			}
+			if errors.Is(err, ErrWriteForbidden) != option.forbidden {
+				t.Fatalf("resend = %v, want forbidden=%v", err, option.forbidden)
 			}
 		})
 	}

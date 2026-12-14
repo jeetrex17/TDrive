@@ -105,7 +105,7 @@ func (g *Gotd) resendMedia(
 			} else {
 				err = normalizeError(err)
 				if definiteMediaRejection(err) {
-					return err
+					return classifyWriteError(err)
 				}
 			}
 			uncertain = fmt.Errorf("%w: resend media: %w", ErrSendOutcomeUnknown, err)

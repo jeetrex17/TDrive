@@ -9,6 +9,19 @@ import (
 
 var testPeer = InputPeer{ChannelID: 12345, AccessHash: 99}
 
+func TestFakeJoinedDrivePeerReportsSettablePostRight(t *testing.T) {
+	f := NewFake(7)
+	f.SeedMediaSourcePeers(SourcePeer{Kind: PeerSupergroup, ID: 501, AccessHash: 55, Title: "Team"})
+	peer := InputPeer{ChannelID: 501, AccessHash: 55, Kind: PeerSupergroup}
+	for _, allowed := range []bool{true, false, true} {
+		f.SetDrivePostAllowed(501, allowed)
+		live, err := f.GetJoinedDrivePeer(context.Background(), peer)
+		if err != nil || live.CanPostMedia != allowed {
+			t.Fatalf("GetJoinedDrivePeer = %+v, %v, want CanPostMedia %t", live, err, allowed)
+		}
+	}
+}
+
 func TestFakeSendControlAssignsAscendingIDs(t *testing.T) {
 	f := NewFake(7)
 	ctx := context.Background()

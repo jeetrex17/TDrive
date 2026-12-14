@@ -84,6 +84,17 @@ func PortableFileName(name string, ordinal int) string {
 	return truncatePortableName(stem, fmt.Sprintf(" (%d)%s", ordinal, extension))
 }
 
+// PortableFolderName normalizes an external folder name and optionally
+// appends a numbered collision suffix. Unlike PortableFileName it never
+// treats a dot in the name as an extension.
+func PortableFolderName(name string, ordinal int) string {
+	name = buildLegacyPortableName(name, false)
+	if ordinal <= 1 {
+		return name
+	}
+	return truncatePortableName(name, fmt.Sprintf(" (%d)", ordinal))
+}
+
 func buildLegacyPortableName(name string, preserveFileExtension bool) string {
 	name = norm.NFC.String(strings.ToValidUTF8(name, "_"))
 	var b strings.Builder

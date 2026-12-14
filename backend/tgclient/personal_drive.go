@@ -144,10 +144,40 @@ func joinedChannel(channel *tg.Channel) JoinedBroadcastChannel {
 		Protected: channel.Noforwards, Forum: channel.Forum,
 		Restricted: channel.Restricted && restrictedHere(channel.RestrictionReason),
 	}
+	joined.CanPostMedia = canPostMedia(channel)
 	if photo, ok := channel.Photo.(*tg.ChatPhoto); ok {
 		joined.PhotoID = photo.PhotoID
 	}
 	return joined
+}
+
+// canPostMedia reports whether this account may send a document to the
+// channel. Broadcasts need the post right; supergroup members may post unless
+// their own or the default rights withhold messages, media or documents.
+// Admins of a supergroup are not bound by the default rights.
+func canPostMedia(channel *tg.Channel) bool {
+	if channel.Left {
+		return false
+	}
+	if channel.Creator {
+		return true
+	}
+	admin, isAdmin := channel.GetAdminRights()
+	if !channel.Megagroup {
+		return channel.Broadcast && isAdmin && admin.PostMessages
+	}
+	if isAdmin {
+		return true
+	}
+	if banned, ok := channel.GetBannedRights(); ok &&
+		(banned.ViewMessages || banned.SendMessages || banned.SendMedia || banned.SendDocs) {
+		return false
+	}
+	if defaults, ok := channel.GetDefaultBannedRights(); ok &&
+		(defaults.SendMessages || defaults.SendMedia || defaults.SendDocs) {
+		return false
+	}
+	return true
 }
 
 // GetBroadcastChannel is one channels.getChannels call, where listing every
