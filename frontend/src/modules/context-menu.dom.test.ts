@@ -116,7 +116,7 @@ describe('the row context menu', () => {
         showRowContextMenu(renderRow(row.selectionKey), 10, 20);
 
         expect(shownLabels()).toEqual(expect.arrayContaining([
-            'खोलें', 'नाम बदलें…', 'किसी और जगह ले जाएँ…', 'यहाँ कॉपी करें…',
+            'खोलें', 'नाम बदलें…', 'किसी और जगह ले जाएँ…', 'इसमें कॉपी करें…',
         ]));
     });
 
