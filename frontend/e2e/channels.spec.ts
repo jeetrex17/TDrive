@@ -231,9 +231,9 @@ test('Activity shows a committed copy after the save response is lost', async ({
     await expect(dialog).toBeHidden();
     await page.locator('#notif-bell').click();
     const activity = page.getByRole('dialog', { name: 'Activity' });
-    const row = activity.getByRole('button', { name: 'View forest-dawn.mp4', exact: true });
-    await expect(row).toContainText('1 of 1 files');
-    await row.click();
+    const activityRow = activity.getByRole('button', { name: 'View forest-dawn.mp4', exact: true });
+    await expect(activityRow).toContainText('1 of 1 files');
+    await activityRow.click();
     await expect(activity.getByRole('button', { name: 'Retry copy' })).toHaveCount(0);
     await expect(activity.getByRole('button', { name: 'Cancel copy' })).toHaveCount(0);
     expect(await mock.calls('StartCopy')).toHaveLength(1);
