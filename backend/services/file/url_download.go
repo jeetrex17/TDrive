@@ -585,13 +585,13 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 
 	staged, createErr := os.CreateTemp(stageDir, "payload-*")
 	if createErr != nil {
-		_ = os.RemoveAll(stageDir)
+		removeAllQuiet(stageDir)
 		return result, fmt.Errorf("create private URL staging file: %w", createErr)
 	}
 	result.Path = staged.Name()
 	if err = staged.Chmod(0o600); err != nil {
 		_ = staged.Close()
-		_ = os.RemoveAll(stageDir)
+		removeAllQuiet(stageDir)
 		result.Path = ""
 		return result, fmt.Errorf("secure URL staging file: %w", err)
 	}
@@ -607,7 +607,7 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 			}
 		}
 		if err != nil {
-			_ = os.RemoveAll(stageDir)
+			removeAllQuiet(stageDir)
 			result.Path = ""
 		}
 	}()

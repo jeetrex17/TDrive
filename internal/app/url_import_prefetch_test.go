@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"TDrive/backend/datadir"
 	fileservice "TDrive/backend/services/file"
 )
 
@@ -150,5 +151,45 @@ func TestURLImportPrefetcherCancelsWithBatch(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("prefetch kept running after its batch ended")
+	}
+}
+
+func TestDiscardURLPrefetchStagingReleasesWorkspace(t *testing.T) {
+	datadir.SetCache(t.TempDir())
+	t.Cleanup(func() { datadir.SetCache("") })
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(cacheDir, "tdrive-url-import-discarded")
+	payload := filepath.Join(workspace, "payload")
+	writePayload := func() {
+		t.Helper()
+		if err := os.MkdirAll(workspace, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(payload, []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePayload()
+	trackImportWorkspace(workspace)
+	t.Cleanup(func() { releaseImportWorkspace(workspace) })
+
+	discardURLPrefetchStaging(fileservice.URLDownloadResult{Path: payload})
+	if _, err := os.Stat(workspace); !os.IsNotExist(err) {
+		t.Fatalf("discarded prefetch workspace survived: %v", err)
+	}
+
+	// A stale directory reusing the name must not be protected as in use.
+	writePayload()
+	old := time.Now().Add(-72 * time.Hour)
+	for _, path := range []string{payload, workspace} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if removed, _, err := datadir.RemoveStaleCacheFiles(datadir.CacheCategoryTemporary, time.Now().Add(-datadir.StaleTemporaryAge)); err != nil || removed != 1 {
+		t.Fatalf("stale clean removed %d files (%v); the discarded workspace is still recorded as in use", removed, err)
 	}
 }

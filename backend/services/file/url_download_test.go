@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"TDrive/backend/datadir"
 )
 
 type urlTestResolver struct {
@@ -1185,5 +1187,60 @@ func TestURLDownloaderChargesBatchBytesBeforeStagingWrites(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("staging leftovers after quota rejection: %+v", entries)
+	}
+}
+
+func TestURLDownloaderFailedDownloadReleasesWorkspace(t *testing.T) {
+	datadir.SetCache(t.TempDir())
+	t.Cleanup(func() { datadir.SetCache("") })
+	cacheDir, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="batch.bin"`)
+		_, _ = io.WriteString(w, strings.Repeat("x", 4096))
+	}))
+	defer server.Close()
+
+	budgetErr := errors.New("batch quota exhausted")
+	workspace := ""
+	d := testURLDownloader()
+	d.ConsumeBytes = func(int64) error {
+		entries, readErr := os.ReadDir(cacheDir)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), "tdrive-url-import-") {
+				workspace = filepath.Join(cacheDir, entry.Name())
+			}
+		}
+		return budgetErr
+	}
+	d.dialOverride = localURLDialer(t, server.Listener)
+	if _, err := d.Download(context.Background(), testServerURL(t, server, "batch.test")+"/file.bin", cacheDir, nil); !errors.Is(err, budgetErr) {
+		t.Fatalf("download error = %v, want batch quota error", err)
+	}
+	if workspace == "" {
+		t.Fatal("the download did not stage into a URL import workspace")
+	}
+
+	// A stale directory reusing the name must not be protected as in use.
+	old := time.Now().Add(-72 * time.Hour)
+	payload := filepath.Join(workspace, "payload")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(payload, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{payload, workspace} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if removed, _, err := datadir.RemoveStaleCacheFiles(datadir.CacheCategoryTemporary, time.Now().Add(-datadir.StaleTemporaryAge)); err != nil || removed != 1 {
+		t.Fatalf("stale clean removed %d files (%v); the failed download's workspace is still recorded as in use", removed, err)
 	}
 }

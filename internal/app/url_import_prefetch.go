@@ -183,7 +183,9 @@ func discardURLPrefetchStaging(result fileservice.URLDownloadResult) {
 	if result.Path == "" {
 		return
 	}
-	_ = os.RemoveAll(filepath.Dir(result.Path))
+	workspace := filepath.Dir(result.Path)
+	releaseImportWorkspace(workspace)
+	_ = os.RemoveAll(workspace)
 }
 
 func urlImportPrefetchKey(request URLImportRequest) string {
