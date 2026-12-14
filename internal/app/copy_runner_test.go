@@ -30,6 +30,28 @@ func TestSettleIdleCopyOperationOffersRetryForStrandedJobs(t *testing.T) {
 	}
 }
 
+func TestTrackSaveCountsMyDriveSavesAsRunning(t *testing.T) {
+	work := &sourceCopyWork{}
+	first := work.trackSave("batch-1")
+	second := work.trackSave("batch-1")
+	if !work.isRunning("batch-1") {
+		t.Fatal("a My Drive save in progress is not running")
+	}
+	first()
+	first()
+	if !work.isRunning("batch-1") {
+		t.Fatal("the save stopped counting while a second call still runs")
+	}
+	second()
+	if work.isRunning("batch-1") {
+		t.Fatal("the save still counts as running after it returned")
+	}
+	work.trackSave("")()
+	if work.isRunning("") {
+		t.Fatal("an empty batch ID was tracked")
+	}
+}
+
 func TestStartOperationStopsCountingAsRunningBeforeAfterRuns(t *testing.T) {
 	work := &sourceCopyWork{}
 	runErr := errors.New("worker stopped early")

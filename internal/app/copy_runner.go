@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 
 	fileservice "TDrive/backend/services/file"
 )
@@ -69,7 +70,30 @@ func (w *sourceCopyWork) isRunning(id string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	_, ok := w.running[id]
-	return ok
+	return ok || w.saving[id] > 0
+}
+
+// trackSave marks a My Drive save batch as running until the returned func
+// is called. An empty id tracks nothing.
+func (w *sourceCopyWork) trackSave(id string) func() {
+	if id == "" {
+		return func() {}
+	}
+	w.mu.Lock()
+	if w.saving == nil {
+		w.saving = make(map[string]int)
+	}
+	w.saving[id]++
+	w.mu.Unlock()
+	return sync.OnceFunc(func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.saving[id] <= 1 {
+			delete(w.saving, id)
+			return
+		}
+		w.saving[id]--
+	})
 }
 
 // settleIdleCopyOperation reports an operation with open jobs that no run

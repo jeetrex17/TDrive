@@ -68,6 +68,8 @@ func (s *DriveService) SaveSourceCopies(ctx context.Context, expectedAccountID, 
 		return sourceCopyNotStarted(err)
 	}
 	defer finish()
+	// Copy lists settle operations nothing runs as failed; this save runs here.
+	defer s.sourceCopies.trackSave(batchID)()
 	engine, driveID, err := s.sourceCopyDrive(ctx, expectedAccountID, expectedDriveID)
 	if err != nil {
 		return sourceCopyNotStarted(err)

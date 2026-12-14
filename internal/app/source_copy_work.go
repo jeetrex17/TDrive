@@ -21,6 +21,9 @@ type sourceCopyWork struct {
 	// notStarted keeps the preflight refusal of a background start that
 	// finished after its StartCopy call had already returned.
 	notStarted map[string]copyRefusal
+	// saving holds the batch IDs of My Drive saves (SaveSourceCopies) that
+	// run in the caller's goroutine, so they count as running too.
+	saving map[string]int
 }
 
 func (w *sourceCopyWork) begin(ctx context.Context, batchAccount int64) (context.Context, func(), error) {
