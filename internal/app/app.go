@@ -555,8 +555,10 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 			return
 		}
 		if retained {
+			retainImportWorkspace(filepath.Dir(download.Path))
 			return
 		}
+		releaseImportWorkspace(filepath.Dir(download.Path))
 		if removeErr := os.RemoveAll(filepath.Dir(download.Path)); removeErr != nil && !os.IsNotExist(removeErr) {
 			slog.Warn("remove URL import staging directory", "error", removeErr)
 		}
@@ -665,6 +667,9 @@ func (a *App) ImportBrowserFileToDriveFS(token, parentID string, encrypt bool, e
 			slog.Warn("could not check browser file staging ownership", "name", stage.name, "error", checkErr)
 			stage.cleanup(false)
 			return
+		}
+		if retained {
+			retainImportWorkspace(stage.dir)
 		}
 		stage.cleanup(!retained)
 	}()
@@ -1305,6 +1310,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	if application.System.IsMobile() {
 		a.sweepUnreferencedUploadSources()
 	}
+	a.sweepRetainedImportWorkspaces()
 	if err := a.initPhotoBackup(); err != nil {
 		fmt.Printf("Warning: Failed to initialize photo backup: %v\n", err)
 	}

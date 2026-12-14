@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 )
 
@@ -224,8 +223,11 @@ func cleanupStagingTemps() {
 		return
 	}
 	for _, entry := range entries {
-		urlImportDir := entry.IsDir() && strings.HasPrefix(entry.Name(), "tdrive-url-import-")
+		urlImportDir := entry.IsDir() && isURLImportWorkspace(entry.Name())
 		if (entry.IsDir() && !urlImportDir) || !isOwnedCacheTemp(entry.Name()) {
+			continue
+		}
+		if urlImportDir && workspaceRetainedOnRoot(root, entry.Name()) {
 			continue
 		}
 		if urlImportDir {

@@ -191,7 +191,7 @@ func removeStaleOnRoot(root *os.Root, category string, cutoff time.Time, validat
 			}
 			return nil
 		}
-		if liveCacheEntry(top) {
+		if liveCacheEntry(top) || workspaceRetainedOnRoot(root, top) {
 			if entry != nil && entry.IsDir() {
 				return fs.SkipDir
 			}

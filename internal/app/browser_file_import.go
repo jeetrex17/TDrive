@@ -79,6 +79,7 @@ func (s *browserFileImportStore) begin(root, name string, size int64, dataURI bo
 		_ = os.RemoveAll(dir)
 		return "", fmt.Errorf("protect browser file staging directory: %w", err)
 	}
+	trackImportWorkspace(dir)
 	file, err := os.CreateTemp(dir, "payload-*")
 	if err != nil {
 		_ = os.RemoveAll(dir)
@@ -250,6 +251,7 @@ func (stage *browserFileImportStage) cleanupLocked(removeDirectory bool) {
 		stage.file = nil
 	}
 	if removeDirectory && stage.dir != "" {
+		releaseImportWorkspace(stage.dir)
 		_ = os.RemoveAll(stage.dir)
 	}
 	stage.finishOnce.Do(func() {

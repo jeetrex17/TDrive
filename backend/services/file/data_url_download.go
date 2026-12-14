@@ -184,9 +184,11 @@ func (d *URLDownloader) DownloadDataURI(ctx context.Context, rawDataURI, staging
 	if err != nil {
 		return result, fmt.Errorf("create private data URL staging directory: %w", err)
 	}
+	trackURLWorkspace(stageDir)
 	removeStage := true
 	defer func() {
 		if removeStage {
+			releaseURLWorkspace(stageDir)
 			_ = os.RemoveAll(stageDir)
 			result.Path = ""
 		}

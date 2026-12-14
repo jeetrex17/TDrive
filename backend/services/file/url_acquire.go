@@ -125,11 +125,13 @@ func makePrivateTempDir(parent, pattern string) (string, error) {
 		_ = os.RemoveAll(dir)
 		return "", fmt.Errorf("secure URL staging directory: %w", err)
 	}
+	trackURLWorkspace(dir)
 	return dir, nil
 }
 
 func removeAllQuiet(path string) {
 	if path != "" {
+		releaseURLWorkspace(path)
 		_ = os.RemoveAll(path)
 	}
 }

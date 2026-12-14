@@ -72,6 +72,28 @@ func liveCacheEntryCount() int {
 	return len(liveEntries)
 }
 
+// TrackCacheWorkspace records a workspace directory that a caller created
+// itself in the cache or large-temporary-files folder (URL import and browser
+// drop workspaces), so age-based cleaning leaves it alone while this process
+// may still read it. A downloaded link can wait in the upload queue, upload
+// over a slow link or sit paused for longer than StaleTemporaryAge, and its
+// directory's modification time does not move meanwhile.
+func TrackCacheWorkspace(path string) {
+	if path == "" {
+		return
+	}
+	markLiveCacheEntry(filepath.Base(path), path)
+}
+
+// ReleaseCacheWorkspace forgets a workspace recorded by TrackCacheWorkspace,
+// normally right before or after the caller removes it.
+func ReleaseCacheWorkspace(path string) {
+	if path == "" {
+		return
+	}
+	releaseLiveCacheEntry(filepath.Base(path))
+}
+
 // ReleaseCacheTemp tells age-based cleaning that a scratch file created by
 // CreateCacheTemp is no longer in use without removing it, for callers that
 // move the file somewhere else. RemoveTempFile and RemoveCacheTemp release

@@ -1546,8 +1546,13 @@ func CleanupCacheTemps() error {
 	for _, entry := range entries {
 		// URL import workspaces are the only owned directories; any other
 		// directory with an owned-looking name is never removed recursively.
-		urlImportDir := entry.IsDir() && strings.HasPrefix(entry.Name(), "tdrive-url-import-")
+		urlImportDir := entry.IsDir() && isURLImportWorkspace(entry.Name())
 		if (entry.IsDir() && !urlImportDir) || !isOwnedCacheTemp(entry.Name()) {
+			continue
+		}
+		// A workspace whose payload a paused resumable upload still needs
+		// survives restarts; the app removes it once no job references it.
+		if urlImportDir && workspaceRetainedOnRoot(root, entry.Name()) {
 			continue
 		}
 		if err := ValidateCacheVolume(); err != nil {
