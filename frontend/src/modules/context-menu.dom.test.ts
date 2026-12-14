@@ -11,7 +11,7 @@ const transfers = vi.hoisted(() => ({
     importFolderWithParentID: vi.fn(),
     uploadWithParentID: vi.fn(),
 }));
-const sourceCopies = vi.hoisted(() => ({ openSharedDriveCopy: vi.fn() }));
+const sourceCopies = vi.hoisted(() => ({ openDriveCopy: vi.fn() }));
 const selectedItems = vi.hoisted(() => vi.fn<() => FileCommandItem[]>(() => []));
 
 vi.mock('../api', () => ({ isMobilePlatform: () => false }));
@@ -116,7 +116,7 @@ describe('the row context menu', () => {
         showRowContextMenu(renderRow(row.selectionKey), 10, 20);
 
         expect(shownLabels()).toEqual(expect.arrayContaining([
-            'खोलें', 'नाम बदलें…', 'किसी और जगह ले जाएँ…', 'मेरी ड्राइव में कॉपी करें…',
+            'खोलें', 'नाम बदलें…', 'किसी और जगह ले जाएँ…', 'यहाँ कॉपी करें…',
         ]));
     });
 
@@ -168,13 +168,13 @@ describe('the row context menu', () => {
         showRowContextMenu(renderRow('file:42'), 10, 20);
         const copy = (menu.showContextMenu.mock.calls[0]?.[2] as ContextMenuItem[])
             .find((item): item is Extract<ContextMenuItem, { label: string }> =>
-                item.type !== 'divider' && item.label === 'Copy to My Drive…');
+                item.type !== 'divider' && item.label === 'Copy to…');
         expect(copy).toBeDefined();
         copy?.action();
 
-        expect(sourceCopies.openSharedDriveCopy).toHaveBeenCalledWith(7, { id: 5, title: 'Shared files' }, [
-            { id: 42, name: 'notes.txt', revision: 3, identity: 'managed' },
-        ]);
+        expect(sourceCopies.openDriveCopy).toHaveBeenCalledWith(7, { id: 5, title: 'Shared files', kind: 'shared' }, {
+            files: [{ id: 42, name: 'notes.txt', revision: 3, identity: 'managed', encrypted: false }],
+        });
     });
 
     it.each([
@@ -185,7 +185,7 @@ describe('the row context menu', () => {
     ])('withholds shared copying where the row has no usable shared identity', (overrides) => {
         showFileListRows([publishedFileRow(overrides)]);
         showRowContextMenu(renderRow('file:42'), 10, 20);
-        expect(shownLabels()).not.toContain('Copy to My Drive…');
+        expect(shownLabels()).not.toContain('Copy to…');
     });
 
     it('keeps managed and forwarded identities in a bulk copy', () => {
@@ -211,14 +211,16 @@ describe('the row context menu', () => {
         }
         const copy = (menu.showContextMenu.mock.calls[0]?.[2] as ContextMenuItem[])
             .find((item): item is Extract<ContextMenuItem, { label: string }> =>
-                item.type !== 'divider' && item.label === 'Copy 2 files to My Drive…');
+                item.type !== 'divider' && item.label === 'Copy 2 files to…');
         expect(copy).toBeDefined();
         copy?.action();
 
-        expect(sourceCopies.openSharedDriveCopy).toHaveBeenCalledWith(7, { id: 5, title: 'Shared files' }, [
-            { id: 42, name: 'notes.txt', revision: 3, identity: 'managed' },
-            { id: 43, name: 'forwarded.pdf', revision: 0, identity: 'raw:forwarded-file' },
-        ]);
+        expect(sourceCopies.openDriveCopy).toHaveBeenCalledWith(7, { id: 5, title: 'Shared files', kind: 'shared' }, {
+            files: [
+                { id: 42, name: 'notes.txt', revision: 3, identity: 'managed', encrypted: false },
+                { id: 43, name: 'forwarded.pdf', revision: 0, identity: 'raw:forwarded-file', encrypted: false },
+            ],
+        });
     });
 
     it('localizes commands with the selected file count', () => {
@@ -239,7 +241,7 @@ describe('the row context menu', () => {
             row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 
             expect(shownLabels()).toEqual(expect.arrayContaining([
-                '將 2 個檔案複製到我的雲端硬碟…', '刪除 2 個項目',
+                '將 2 個檔案複製到…', '刪除 2 個項目',
             ]));
         } finally {
             dispose();

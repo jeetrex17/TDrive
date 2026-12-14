@@ -22,7 +22,7 @@
     import { clearHistory } from '../../modules/notif-bell';
     import { resumableUploads } from '../../modules/resumable-upload-store';
     import { resumableDownloads } from '../../modules/resumable-download-store';
-    import { activeCopyChecks, clearSourceCopyHistory, sourceCopyActivity } from '../../modules/source-copies';
+    import { clearSourceCopyHistory, copyOperations, isCopyFinished } from '../../modules/source-copies';
     import { sidebarState } from '../sidebar/sidebar-store';
     import { historyEvents, type NoticeEvent } from './notif-store';
     import { visibleHistory } from './visible-history';
@@ -61,10 +61,9 @@
         return [...$uploadActivities, ...$failedUploadHistory.filter((batch) => !sessionIds.has(batch.id))];
     });
     const entries = $derived(activityEntries(batches, $visibleHistory, $resumableUploads, $resumableDownloads,
-        { allEvents: $historyEvents, activeDriveId, now: $clock, uploadsPaused: $uploadsPaused, sourceCopies: $sourceCopyActivity, checkingCopies: $activeCopyChecks, desktopCopy: $desktopCopy }));
+        { allEvents: $historyEvents, activeDriveId, now: $clock, uploadsPaused: $uploadsPaused, copies: $copyOperations, copyDriveTitle, desktopCopy: $desktopCopy }));
     const transfers = $derived(entries.filter((entry) => (
-        filter === 'All' || entry.status === filter ||
-        (filter === 'Needs attention' && entry.kind === 'sourceCopy' && entry.copy.status === 'pending')
+        filter === 'All' || entry.status === filter
     ) && matchesActivity(entry, query)));
     const localizedNotices = $derived($historyEvents
         .filter((entry): entry is NoticeEvent => entry.kind === 'event')
@@ -118,7 +117,7 @@
     });
     const canClear = $derived($historyEvents.some((entry) => entry.kind === 'event' || !['queued', 'active', 'paused', 'canceling'].includes(entry.status))
         || batches.some((entry) => entry.status !== 'queued' && entry.status !== 'active')
-        || $sourceCopyActivity.some((entry) => entry.status !== 'pending'));
+        || $copyOperations.some(isCopyFinished));
 
     $effect(() => {
         const request = $activityView;
@@ -198,7 +197,11 @@
         selectTab(event.key === 'Home' ? 'transfers' : event.key === 'End' ? 'notifications' : tab === 'transfers' ? 'notifications' : 'transfers');
         document.getElementById(`activity-tab-${tab}`)?.focus();
     }
+    function copyDriveTitle(driveId: number): string {
+        return [...$sidebarState.personal, ...$sidebarState.shared].find((drive) => drive.id === driveId)?.title ?? '';
+    }
     function entryPercent(entry: ActivityEntry): number | null {
+        if (entry.kind === 'copy') return entry.status === 'Active' && entry.op.bytesTotal > 0 ? Math.min(100, (entry.op.bytesDone / entry.op.bytesTotal) * 100) : null;
         if (entry.status !== 'Active' || (entry.kind !== 'batch' && entry.kind !== 'transfer') || !entry.transfer) return null;
         return transferPercent(entry.transfer);
     }
@@ -272,7 +275,7 @@
                                 {@const paused = entry.kind === 'batch' && isBatchPaused(entry.batch, activeDriveId)}
                                 <li><button type="button" class="activity-item" class:selected={selectedTransfer?.id === entry.id} aria-label={$desktopCopy('View {name}', { name: entry.name })} aria-pressed={selectedTransfer?.id === entry.id} onclick={() => select(entry.id)}>
                                     <span class="item-glyph" data-tone={entry.status === 'Needs attention' ? 'danger' : paused ? 'warning' : entry.status === 'Queued' ? 'muted' : 'accent'}>
-                                        {#if entry.status === 'Queued'}<ClockIcon size={16} aria-hidden="true" />{:else if entry.kind === 'download' || (entry.kind === 'transfer' && entry.transfer.direction === 'down')}<ArrowDownIcon size={16} aria-hidden="true" />{:else if entry.kind === 'sourceCopy'}<CopyIcon size={16} aria-hidden="true" />{:else}<ArrowUpIcon size={16} aria-hidden="true" />{/if}
+                                        {#if entry.status === 'Queued'}<ClockIcon size={16} aria-hidden="true" />{:else if entry.kind === 'download' || (entry.kind === 'transfer' && entry.transfer.direction === 'down')}<ArrowDownIcon size={16} aria-hidden="true" />{:else if entry.kind === 'copy'}<CopyIcon size={16} aria-hidden="true" />{:else}<ArrowUpIcon size={16} aria-hidden="true" />{/if}
                                     </span>
                                     <span class="item-copy">
                                         <span class="item-title">{entry.name}</span>

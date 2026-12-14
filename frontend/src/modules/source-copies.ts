@@ -1,104 +1,172 @@
 import { get, writable } from 'svelte/store';
 import {
-    cancelSourceCopies,
-    createSourceCopyFolder,
+    cancelCopy,
+    copyJob,
+    copyOperation,
+    createCopyFolder,
+    getCopyOperation,
     getMyUserId,
-    listSourceCopyBatch,
-    listSourceCopies,
-    listSourceCopyFolders,
+    listCopies,
+    listCopyDestinations,
+    listCopyFolders,
+    onRuntimeEvent,
     previewSourceCopyNames,
-    retrySourceCopy,
-    saveSourceCopies,
+    retryCopy,
+    startCopy,
+    type CopyDestination,
+    type CopyFolderSource,
+    type CopyInput,
+    type CopyJob,
+    type CopyOperation,
+    type CopyStage,
     type SourceCopyFolder,
-    type SourceCopyInput,
-    type SourceCopyResult,
 } from '../api';
 import { invalidateFolderIndex, state } from '../state';
 import { canSaveSourceMedia, MAX_SOURCE_COPY_SELECTION, type ChannelMediaItem, type ChannelSource } from '../ui/channels/channel-model';
 import { switchActiveChannel } from './channels';
+import {
+    allowedCopyEncryption,
+    copyEncryptionOptions,
+    copyEncryptionReady,
+    copyEncryptionRequest,
+    type CopyEncryptionChoice,
+    type CopySelectionTraits,
+} from './copy-encryption';
 import { humanizeBackendError } from './errors';
 import { notify, notifyAppError } from './notifications';
 import { desktopText } from '../ui/i18n/desktop-copy';
 import { noticeMessage } from '../ui/notifications/notice-copy';
 
-interface CopyItem extends SourceCopyInput {
+export interface CopyItem extends CopyInput {
     originalName: string;
+    encrypted: boolean;
 }
 
-export interface SharedCopyFile {
+export interface CopyFolderItem {
+    source: CopyFolderSource;
+    name: string;
+}
+
+/** A file selected in My Drive or a shared drive. */
+export interface DriveCopyFile {
     id: number;
     name: string;
     revision: number;
     identity: string;
+    encrypted?: boolean;
 }
 
-interface CopyDialog {
+export interface DriveCopySource {
+    id: number;
+    title: string;
+    kind: 'personal' | 'shared';
+}
+
+export type CopySourceKind = 'channel' | 'personal' | 'shared';
+
+export interface CopyDialog {
     accountId: number;
-    fromSharedDrive: boolean;
+    sourceKind: CopySourceKind;
+    sourceDriveId: number;
     suggestedFolder: string;
     items: readonly CopyItem[];
+    folder: CopyFolderItem | null;
+    destinations: readonly CopyDestination[];
+    destination: CopyDestination | null;
     path: SourceCopyFolder[];
     folders: SourceCopyFolder[];
-    driveId: number;
-    stage: 'loading' | 'ready' | 'checking' | 'creating' | 'saving' | 'done';
+    stage: 'loading' | 'ready' | 'checking' | 'creating' | 'starting' | 'started';
     browseFailed: boolean;
-    stopping: boolean;
+    encryption: CopyEncryptionChoice;
+    decryptConfirmed: boolean;
     openingFolder: boolean;
     error: string;
-    results: readonly SourceCopyResult[];
+    operation: CopyOperation | null;
 }
 
 export const sourceCopyDialog = writable<CopyDialog | null>(null);
-export const sourceCopyActivity = writable<readonly SourceCopyResult[]>([]);
-export const activeCopyChecks = writable<ReadonlySet<string>>(new Set());
+/** Copy operations of the signed-in account, newest first. */
+export const copyOperations = writable<readonly CopyOperation[]>([]);
+/** Operations with a Cancel or Retry request in flight. */
+export const activeCopyActions = writable<ReadonlySet<string>>(new Set());
+
+const TERMINAL_STAGES: ReadonlySet<CopyStage> = new Set<CopyStage>(['done', 'failed', 'canceled']);
+
+export function isCopyFinished(operation: Pick<CopyOperation, 'stage'>): boolean {
+    return TERMINAL_STAGES.has(operation.stage);
+}
+
+export function isCopyCancelable(operation: CopyOperation): boolean {
+    return !isCopyFinished(operation) && operation.stage !== 'canceling' && !operation.cancelRequested;
+}
+
+export function isCopyRetryable(operation: CopyOperation): boolean {
+    return operation.stage === 'failed' || operation.stage === 'canceled'
+        || (operation.stage === 'done' && (operation.filesFailed > 0 || operation.filesCanceled > 0 || operation.filesPending > 0));
+}
 
 let session = 0;
 let active = false;
 let accountId = 0;
 let dialogVersion = 0;
-let activityClearVersion = 0;
-const activityReads = new Set<Set<string>>();
+const clearedOperations = new Set<string>();
 
 function updateDialog(update: Partial<CopyDialog>): void {
     sourceCopyDialog.update((current) => current ? { ...current, ...update } : null);
 }
 
-function mergeActivity(results: readonly SourceCopyResult[], includeFinished = false): void {
-    const recorded = new Map(results.filter(({ id }) => id).map((result) => [result.id, result]));
-    sourceCopyActivity.update((previous) => [
-        ...Array.from(recorded.values()).filter(({ status }) => includeFinished || status === 'pending'),
-        ...previous.filter(({ id }) => !recorded.has(id)),
-    ]);
+function driveTitle(driveId: number): string {
+    return state.channels.find(({ id }) => id === driveId)?.title
+        ?? get(sourceCopyDialog)?.destinations.find((destination) => destination.driveId === driveId)?.title
+        ?? '';
 }
 
-function remember(results: readonly SourceCopyResult[], includeFinished = false): void {
-    for (const changed of activityReads) {
-        for (const { id } of results) changed.add(id);
+function announceFinished(operation: CopyOperation): void {
+    const name = operation.rootName || desktopText('{count} files', { count: operation.filesTotal });
+    if (operation.stage === 'done' && operation.filesFailed === 0 && operation.filesCanceled === 0) {
+        notify({ level: 'success', title: desktopText('Copied to {drive}', { drive: driveTitle(operation.driveId) || desktopText('My Drive') }), body: name });
+    } else if (operation.stage !== 'canceled') {
+        notify({ level: 'warning', title: noticeMessage('Copy did not finish'), body: name });
     }
-    mergeActivity(results, includeFinished);
 }
 
-async function loadActivity(identity: number, activation: number, batch?: { driveId: number; id: string }): Promise<void> {
-    // Keep updates made during the read, including completed receipts removed
-    // from the list, while still admitting unrelated receipts in the response.
-    const changed = new Set<string>();
-    const clearVersion = activityClearVersion;
-    activityReads.add(changed);
-    try {
-        const results = await (batch
-            ? listSourceCopyBatch(identity, batch.driveId, batch.id)
-            : listSourceCopies(identity));
-        activityReads.delete(changed);
-        if (activation !== session || identity !== accountId) return;
-        const unchanged = results.filter(({ id }) => !changed.has(id));
-        if (batch) {
-            remember(unchanged, clearVersion === activityClearVersion);
-            if (unchanged.some(({ status }) => status === 'saved')) invalidateFolderIndex(batch.driveId);
-        } else {
-            mergeActivity(unchanged.filter(({ status }) => status === 'pending'));
-        }
-    } finally {
-        activityReads.delete(changed);
+/** Adds or replaces an operation; jobs already read are kept when the update has none. */
+function rememberOperation(next: CopyOperation, announce = false): void {
+    if (clearedOperations.has(next.id)) {
+        if (isCopyFinished(next)) return;
+        clearedOperations.delete(next.id);
+    }
+    let finishedNow = false;
+    copyOperations.update((previous) => {
+        const current = previous.find(({ id }) => id === next.id);
+        finishedNow = Boolean(current && !isCopyFinished(current) && isCopyFinished(next));
+        const merged: CopyOperation = next.jobs || !current?.jobs ? next : { ...next, jobs: current.jobs };
+        return [merged, ...previous.filter(({ id }) => id !== next.id)];
+    });
+    if (finishedNow && next.filesDone > 0) invalidateFolderIndex(next.driveId);
+    if (finishedNow && announce) announceFinished(next);
+    updateDialog(get(sourceCopyDialog)?.operation?.id === next.id ? { operation: next } : {});
+}
+
+function rememberJob(job: CopyJob): void {
+    if (job.status === 'saved' && job.driveId) invalidateFolderIndex(job.driveId);
+    if (!job.operationId) return;
+    copyOperations.update((previous) => previous.map((operation) => {
+        if (operation.id !== job.operationId || !operation.jobs) return operation;
+        const jobs = operation.jobs.some(({ id }) => id === job.id)
+            ? operation.jobs.map((entry) => entry.id === job.id ? job : entry)
+            : [...operation.jobs, job];
+        return { ...operation, jobs };
+    }));
+}
+
+async function loadOperations(identity: number, activation: number): Promise<void> {
+    const operations = await listCopies(identity);
+    if (activation !== session || identity !== accountId) return;
+    const known = new Set(get(copyOperations).map(({ id }) => id));
+    // Events that arrived during the read are newer than the list.
+    for (const operation of [...operations].reverse()) {
+        if (!known.has(operation.id)) rememberOperation(operation);
     }
 }
 
@@ -106,22 +174,32 @@ export function activateSourceCopies(): () => void {
     const activation = ++session;
     active = true;
     accountId = 0;
+    const stopOperations = onRuntimeEvent('copy_operation_changed', (payload) => {
+        const operation = copyOperation(payload);
+        if (active && activation === session && operation) rememberOperation(operation, true);
+    });
+    const stopJobs = onRuntimeEvent('copy_job_changed', (payload) => {
+        const job = copyJob(payload);
+        if (active && activation === session && job) rememberJob(job);
+    });
     void getMyUserId().then((identity) => {
         if (activation !== session || identity <= 0) return;
         accountId = identity;
-        return loadActivity(identity, activation);
+        return loadOperations(identity, activation);
     }).catch(() => {
-        // Opening a save remains available from a source with an account ID.
+        // Opening a copy remains available from a source with an account ID.
     });
     return () => {
+        stopOperations();
+        stopJobs();
         session += 1;
         active = false;
         accountId = 0;
         dialogVersion += 1;
-        activityReads.clear();
+        clearedOperations.clear();
         sourceCopyDialog.set(null);
-        sourceCopyActivity.set([]);
-        activeCopyChecks.set(new Set());
+        copyOperations.set([]);
+        activeCopyActions.set(new Set());
     };
 }
 
@@ -129,8 +207,20 @@ function stillOpen(version: number): boolean {
     return active && version === dialogVersion;
 }
 
-function destination(path: readonly SourceCopyFolder[]): string {
+function destinationFolder(path: readonly SourceCopyFolder[]): string {
     return path[path.length - 1]?.id ?? '';
+}
+
+export function copySelectionTraits(dialog: Pick<CopyDialog, 'items' | 'folder'>): CopySelectionTraits {
+    return { hasEncrypted: dialog.items.some(({ encrypted }) => encrypted), hasFolder: dialog.folder !== null };
+}
+
+/** The drive picked when the dialog opens: away from the source drive when possible. */
+export function defaultCopyDestination(destinations: readonly CopyDestination[], sourceKind: CopySourceKind, sourceDriveId: number): CopyDestination | null {
+    const postable = destinations.filter(({ canPost }) => canPost);
+    const personal = postable.find(({ kind }) => kind === 'personal') ?? null;
+    if (sourceKind !== 'personal') return personal ?? postable.find(({ driveId }) => driveId !== sourceDriveId) ?? postable[0] ?? null;
+    return postable.find(({ kind, driveId }) => kind === 'shared' && driveId !== sourceDriveId) ?? personal ?? postable[0] ?? null;
 }
 
 async function browse(path: SourceCopyFolder[], initial = false): Promise<void> {
@@ -139,17 +229,28 @@ async function browse(path: SourceCopyFolder[], initial = false): Promise<void> 
     const version = ++dialogVersion;
     updateDialog({ path, folders: [], stage: 'loading', browseFailed: false, error: '' });
     try {
+        let { destinations, destination } = current;
+        if (initial || !destinations.length) {
+            destinations = await listCopyDestinations(current.accountId);
+            if (!stillOpen(version)) return;
+            destination = destinations.find(({ driveId, canPost }) => canPost && driveId === destination?.driveId)
+                ?? defaultCopyDestination(destinations, current.sourceKind, current.sourceDriveId);
+            const traits = copySelectionTraits(current);
+            updateDialog({ destinations, destination, encryption: allowedCopyEncryption(current.encryption, destination, traits) });
+        }
+        if (!destination) throw new Error('No drive can receive this copy. Ask a shared drive admin for permission to post.');
         const [page, names] = await Promise.all([
-            listSourceCopyFolders(current.accountId, destination(path)),
-            initial ? previewSourceCopyNames(current.items.map(({ name }) => name)) : null,
+            listCopyFolders(current.accountId, destination.driveId, destinationFolder(path)),
+            initial && current.items.length ? previewSourceCopyNames(current.items.map(({ name }) => name)) : null,
         ]);
         if (!stillOpen(version)) return;
-        if (current.driveId && current.driveId !== page.driveId) {
-            throw new Error('My Drive changed. Close this dialog and select the files again.');
+        if (page.driveId !== destination.driveId) {
+            throw new Error('This drive changed. Close this dialog and select the items again.');
         }
         const folders = [...page.folders].sort((left, right) => left.name.localeCompare(right.name));
-        const items = names ? current.items.map((item, index) => ({ ...item, name: names[index] ?? item.name })) : current.items;
-        updateDialog({ folders, driveId: page.driveId, items, stage: 'ready' });
+        const latest = get(sourceCopyDialog)?.items ?? current.items;
+        const items = names ? latest.map((item, index) => ({ ...item, name: names[index] ?? item.name })) : latest;
+        updateDialog({ folders, items, stage: 'ready' });
     } catch (error) {
         if (stillOpen(version)) updateDialog({ stage: 'ready', browseFailed: true, error: humanizeBackendError(error) });
     }
@@ -161,6 +262,7 @@ export function openSourceCopy(source: ChannelSource, posts: readonly ChannelMed
     const items = [...unique.values()].map((post): CopyItem => ({
         name: post.name || 'Telegram file',
         originalName: post.name,
+        encrypted: false,
         source: {
             account_id: identity,
             peer_kind: source.peerKind,
@@ -170,42 +272,72 @@ export function openSourceCopy(source: ChannelSource, posts: readonly ChannelMed
             identity: post.copyIdentity ?? '',
         },
     }));
-    openCopyDialog(identity, false, suggestedFolder, items);
+    openCopyDialog(identity, 'channel', 0, suggestedFolder, items, null);
 }
 
-export function openSharedDriveCopy(identity: number, drive: { id: number; title: string }, files: readonly SharedCopyFile[]): void {
+/**
+ * Opens "Copy to" for files or one folder of My Drive or a shared drive.
+ * Managed files of My Drive are read as "drive" sources; shared-drive files
+ * keep the "shared-drive" kind so raw Telegram rows stay addressable.
+ */
+export function openDriveCopy(identity: number, drive: DriveCopySource, selection: { files?: readonly DriveCopyFile[]; folder?: { id: string; name: string } }): void {
+    const files = selection.files ?? [];
     const items = files.map((file): CopyItem => ({
         name: file.name,
         originalName: file.name,
+        encrypted: file.encrypted === true,
         source: {
             account_id: identity,
-            peer_kind: 'shared-drive',
+            peer_kind: drive.kind === 'personal' ? 'drive' : 'shared-drive',
             peer_id: drive.id,
             generation: String(file.revision),
             msg_id: file.id,
             identity: file.identity,
         },
     }));
-    openCopyDialog(identity, true, drive.title, items);
+    const folder = selection.folder && !files.length
+        ? { name: selection.folder.name, source: { account_id: identity, drive_id: drive.id, folder_id: selection.folder.id, revision: 0 } }
+        : null;
+    openCopyDialog(identity, drive.kind, drive.id, folder?.name ?? drive.title, items, folder);
 }
 
-function openCopyDialog(identity: number, fromSharedDrive: boolean, suggestedFolder: string, items: readonly CopyItem[]): void {
+function openCopyDialog(identity: number, sourceKind: CopySourceKind, sourceDriveId: number, suggestedFolder: string, items: readonly CopyItem[], folder: CopyFolderItem | null): void {
     if (!active || get(sourceCopyDialog) || !Number.isSafeInteger(identity) || identity <= 0 ||
-        (accountId && accountId !== identity) || items.length === 0 || items.length > MAX_SOURCE_COPY_SELECTION) return;
+        (accountId && accountId !== identity) || (!folder && items.length === 0) || items.length > MAX_SOURCE_COPY_SELECTION) return;
     if (!accountId) accountId = identity;
     sourceCopyDialog.set({
-        accountId: identity, fromSharedDrive, suggestedFolder, items,
-        path: [], folders: [], driveId: 0, stage: 'loading',
-        browseFailed: false, stopping: false, openingFolder: false, error: '', results: [],
+        accountId: identity, sourceKind, sourceDriveId, suggestedFolder, items, folder,
+        destinations: [], destination: null, path: [], folders: [], stage: 'loading',
+        browseFailed: false, encryption: 'keep', decryptConfirmed: false, openingFolder: false, error: '', operation: null,
     });
     void browse([], true);
 }
 
 export function closeSourceCopy(): void {
     const current = get(sourceCopyDialog);
-    if (current?.stage === 'saving' || current?.stage === 'creating' || current?.openingFolder) return;
+    if (current?.stage === 'starting' || current?.stage === 'creating' || current?.openingFolder) return;
     dialogVersion += 1;
     sourceCopyDialog.set(null);
+}
+
+export function selectCopyDestination(driveId: number): void {
+    const current = get(sourceCopyDialog);
+    if (current?.stage !== 'ready') return;
+    const destination = current.destinations.find((entry) => entry.driveId === driveId && entry.canPost);
+    if (!destination || destination.driveId === current.destination?.driveId) return;
+    updateDialog({ destination, encryption: allowedCopyEncryption(current.encryption, destination, copySelectionTraits(current)) });
+    void browse([]);
+}
+
+export function setCopyEncryption(choice: CopyEncryptionChoice): void {
+    const current = get(sourceCopyDialog);
+    if (current?.stage !== 'ready') return;
+    const option = copyEncryptionOptions(current.destination, copySelectionTraits(current)).find((entry) => entry.choice === choice);
+    if (option && !option.disabled) updateDialog({ encryption: choice, decryptConfirmed: false, error: '' });
+}
+
+export function setCopyDecryptConfirmed(confirmed: boolean): void {
+    if (get(sourceCopyDialog)?.stage === 'ready') updateDialog({ decryptConfirmed: confirmed });
 }
 
 export function openSourceCopyFolder(folder: SourceCopyFolder): void {
@@ -220,7 +352,7 @@ export function browseSourceCopyCrumb(index: number): void {
 
 export function reloadSourceCopyFolder(): void {
     const current = get(sourceCopyDialog);
-    if (current?.stage === 'ready') void browse(current.path, !current.driveId);
+    if (current?.stage === 'ready') void browse(current.path, !current.destination);
 }
 
 export function editSourceCopyName(name: string): void {
@@ -231,7 +363,7 @@ export function editSourceCopyName(name: string): void {
 
 export async function addSourceCopyFolder(name: string): Promise<string | null> {
     const current = get(sourceCopyDialog);
-    if (current?.stage !== 'ready' || current.browseFailed || !name.trim()) return null;
+    if (current?.stage !== 'ready' || current.browseFailed || !current.destination || !name.trim()) return null;
     const version = dialogVersion;
     updateDialog({ stage: 'creating', error: '' });
     try {
@@ -241,7 +373,7 @@ export async function addSourceCopyFolder(name: string): Promise<string | null> 
             updateDialog({ stage: 'ready', error: 'Folder name adjusted. Review it, then select Create folder.' });
             return canonical;
         }
-        const folder = await createSourceCopyFolder(current.accountId, current.driveId, destination(current.path), name);
+        const folder = await createCopyFolder(current.accountId, current.destination.driveId, destinationFolder(current.path), name);
         if (stillOpen(version)) void browse([...current.path, folder]);
     } catch (error) {
         if (stillOpen(version)) updateDialog({ stage: 'ready', error: humanizeBackendError(error) });
@@ -249,101 +381,123 @@ export async function addSourceCopyFolder(name: string): Promise<string | null> 
     return null;
 }
 
-export async function confirmSourceCopy(): Promise<void> {
-    const current = get(sourceCopyDialog);
-    if (current?.stage !== 'ready' || current.browseFailed || !current.driveId || current.items.some(({ name }) => !name.trim())) return;
-    const version = dialogVersion;
-    const activation = session;
-    let batchId: string | undefined;
-    updateDialog({ stage: 'checking', error: '' });
-    try {
-        const names = await previewSourceCopyNames(current.items.map(({ name }) => name));
-        if (!stillOpen(version)) return;
-        if (current.items.some(({ name }, index) => name !== names[index])) {
-            updateDialog({
-                items: current.items.map((item, index) => ({ ...item, name: names[index] ?? item.name })),
-                stage: 'ready',
-                error: current.fromSharedDrive ? 'File names adjusted. Review them, then copy.' : 'File names adjusted. Review them, then save.',
-            });
-            return;
-        }
-        batchId = crypto.randomUUID();
-        updateDialog({ stage: 'saving' });
-        const { results, notStarted } = await saveSourceCopies(current.accountId, current.driveId, destination(current.path), current.items, true, batchId);
-        if (activation !== session || current.accountId !== accountId) return;
-        if (notStarted) {
-            if (stillOpen(version)) updateDialog({ stage: 'ready', stopping: false, error: humanizeBackendError(notStarted) });
-            return;
-        }
-        remember(results);
-        if (results.some(({ status }) => status === 'saved')) invalidateFolderIndex(current.driveId);
-        if (stillOpen(version)) updateDialog({ stage: 'done', stopping: false, results });
-    } catch (error) {
-        if (!stillOpen(version)) return;
-        const message = humanizeBackendError(error);
-        if (!batchId) {
-            updateDialog({ stage: 'ready', stopping: false, error: message });
-            return;
-        }
-        // A lost response can follow publication. Keep the picker from
-        // submitting another batch and recover only this batch's receipts.
-        updateDialog({ stage: 'done', stopping: false, error: message });
-        void loadActivity(current.accountId, activation, { driveId: current.driveId, id: batchId }).catch(() => {});
-    }
+/** A folder cannot be copied into itself or one of its subfolders. */
+export function copyTargetsSourceFolder(dialog: Pick<CopyDialog, 'folder' | 'destination' | 'path'>): boolean {
+    const folder = dialog.folder;
+    return Boolean(folder && dialog.destination?.driveId === folder.source.drive_id
+        && dialog.path.some(({ id }) => id === folder.source.folder_id));
 }
 
-export async function stopSourceCopy(): Promise<void> {
+export function canStartCopy(dialog: CopyDialog | null): boolean {
+    return Boolean(dialog && dialog.stage === 'ready' && !dialog.browseFailed && dialog.destination?.canPost
+        && dialog.items.every(({ name }) => name.trim())
+        && copyEncryptionReady(dialog.encryption, dialog.decryptConfirmed)
+        && !copyTargetsSourceFolder(dialog));
+}
+
+export async function confirmSourceCopy(): Promise<void> {
     const current = get(sourceCopyDialog);
-    if (current?.stage !== 'saving' || current.stopping) return;
+    if (!current || !canStartCopy(current) || !current.destination) return;
+    const destination = current.destination;
     const version = dialogVersion;
-    updateDialog({ stopping: true, error: '' });
+    const activation = session;
+    updateDialog({ stage: 'checking', error: '' });
     try {
-        const stopping = await cancelSourceCopies(current.accountId);
-        if (!stopping && stillOpen(version) && get(sourceCopyDialog)?.stage === 'saving') {
-            updateDialog({ stopping: false });
+        if (current.items.length) {
+            const names = await previewSourceCopyNames(current.items.map(({ name }) => name));
+            if (!stillOpen(version)) return;
+            if (current.items.some(({ name }, index) => name !== names[index])) {
+                updateDialog({
+                    items: current.items.map((item, index) => ({ ...item, name: names[index] ?? item.name })),
+                    stage: 'ready',
+                    error: 'File names adjusted. Review them, then copy.',
+                });
+                return;
+            }
         }
+        updateDialog({ stage: 'starting' });
+        const request = copyEncryptionRequest(current.encryption, current.items, current.decryptConfirmed);
+        const { operation, notStarted } = await startCopy({
+            accountId: current.accountId,
+            driveId: destination.driveId,
+            parentId: destinationFolder(current.path),
+            operationId: crypto.randomUUID(),
+            items: current.folder ? [] : request.items,
+            ...(current.folder ? { folder: current.folder.source } : {}),
+            encryption: request.encryption,
+            allowDecrypt: request.allowDecrypt,
+        });
+        if (activation !== session || current.accountId !== accountId) return;
+        if (notStarted || !operation) {
+            if (stillOpen(version)) updateDialog({ stage: 'ready', error: humanizeBackendError(notStarted || 'The copy did not start. Try again.') });
+            return;
+        }
+        rememberOperation(operation);
+        if (stillOpen(version)) updateDialog({ stage: 'started', operation });
     } catch (error) {
-        if (stillOpen(version) && get(sourceCopyDialog)?.stage === 'saving') updateDialog({ stopping: false, error: humanizeBackendError(error) });
+        if (stillOpen(version)) updateDialog({ stage: 'ready', error: humanizeBackendError(error) });
     }
 }
 
 export async function openSavedSourceCopyFolder(): Promise<void> {
     const current = get(sourceCopyDialog);
-    if (current?.stage !== 'done' || current.openingFolder || !current.results.some(({ status }) => status === 'saved')) return;
+    if (current?.stage !== 'started' || current.openingFolder || !current.destination) return;
     const version = dialogVersion;
     const isCurrent = () => stillOpen(version) && current.accountId === accountId;
     updateDialog({ openingFolder: true, error: '' });
-    const opened = await switchActiveChannel(current.driveId, { path: current.path, isCurrent });
+    const opened = await switchActiveChannel(current.destination.driveId, { path: current.path, isCurrent });
     if (!isCurrent()) return;
-    updateDialog({ openingFolder: false, error: opened ? '' : 'Could not open the folder in My Drive. Try again.' });
+    updateDialog({ openingFolder: false, error: opened ? '' : 'Could not open the folder. Try again.' });
     if (opened) closeSourceCopy();
 }
 
-export async function checkSourceCopy(id: string): Promise<void> {
-    const current = get(sourceCopyActivity).find((result) => result.id === id);
-    if (!active || !accountId || current?.status !== 'pending' || get(activeCopyChecks).has(id)) return;
+async function copyAction(id: string, run: (identity: number) => Promise<CopyOperation | null>, failureTitle: string): Promise<void> {
+    if (!active || !accountId || get(activeCopyActions).has(id)) return;
     const activation = session;
     const identity = accountId;
-    activeCopyChecks.update((previous) => new Set([...previous, id]));
+    activeCopyActions.update((previous) => new Set([...previous, id]));
     try {
-        const result = await retrySourceCopy(identity, id);
-        if (activation !== session || identity !== accountId) return;
-        remember([result]);
-        if (result.status === 'saved') {
-            const drive = state.channels.find(({ kind }) => kind === 'personal');
-            if (drive) invalidateFolderIndex(drive.id);
-            notify({ level: 'success', title: desktopText('Saved to My Drive'), body: result.name });
-        } else if (result.status === 'failed' || result.status === 'canceled') {
-            notify({ level: 'warning', title: noticeMessage('Copy did not finish'), body: result.message || result.name });
-        }
+        const operation = await run(identity);
+        if (activation === session && identity === accountId && operation) rememberOperation(operation);
     } catch (error) {
-        if (activation === session) notifyAppError(error, { title: noticeMessage('Could not check the copy') });
+        if (activation === session) notifyAppError(error, { title: noticeMessage(failureTitle) });
     } finally {
-        if (activation === session) activeCopyChecks.update((previous) => new Set([...previous].filter((entry) => entry !== id)));
+        if (activation === session) activeCopyActions.update((previous) => new Set([...previous].filter((entry) => entry !== id)));
+    }
+}
+
+export async function cancelCopyOperation(id: string): Promise<void> {
+    const operation = get(copyOperations).find((entry) => entry.id === id);
+    if (!operation || !isCopyCancelable(operation)) return;
+    await copyAction(id, async (identity) => {
+        await cancelCopy(identity, id);
+        return getCopyOperation(identity, id).catch(() => ({ ...operation, cancelRequested: true, stage: 'canceling' as const }));
+    }, 'Could not cancel the copy');
+}
+
+export async function retryCopyOperation(id: string): Promise<void> {
+    const operation = get(copyOperations).find((entry) => entry.id === id);
+    if (!operation || !isCopyRetryable(operation)) return;
+    await copyAction(id, (identity) => retryCopy(identity, id), 'Could not retry the copy');
+}
+
+/** Reads the operation's jobs so details can list the files that failed. */
+export async function loadCopyJobs(id: string): Promise<void> {
+    if (!active || !accountId) return;
+    const activation = session;
+    const identity = accountId;
+    try {
+        const operation = await getCopyOperation(identity, id);
+        if (activation === session && identity === accountId) rememberOperation(operation);
+    } catch {
+        // The summary row stays; the job list is optional detail.
     }
 }
 
 export function clearSourceCopyHistory(): void {
-    activityClearVersion += 1;
-    sourceCopyActivity.update((results) => results.filter(({ status }) => status === 'pending'));
+    copyOperations.update((operations) => operations.filter((operation) => {
+        if (!isCopyFinished(operation)) return true;
+        clearedOperations.add(operation.id);
+        return false;
+    }));
 }

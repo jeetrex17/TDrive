@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { activityEntries, activityTimestamp, batchLabel, batchActivityFilter, fileCountLabel, isBatchPaused, matchesActivity } from './activity-model';
+import { activityEntries, activityTimestamp, batchLabel, batchActivityFilter, copyActivityFilter, copySummary, fileCountLabel, isBatchPaused, matchesActivity } from './activity-model';
 import { desktopCopyFor } from '../i18n/desktop-copy';
 import type { TransferEvent } from './notif-store';
 import type { UploadActivity, UploadActivityStatus } from './upload-activity-store';
 import type { ResumableUpload } from '../../api/resumable-uploads';
 import type { ResumableDownload } from '../../api/resumable-downloads';
+import type { CopyOperation } from '../../api/source-copies';
 
 function batch(status: UploadActivityStatus = 'queued'): UploadActivity {
     return { id: 'batch-1', name: 'Summer photos', driveId: 3, driveTitle: 'Family', destination: 'Trips / Italy', encrypt: false, addedAt: 1, startedAt: 0, finishedAt: 0, status, fileCount: 2, files: [{ index: 0, name: 'Venice.jpg', status }, { index: 1, name: 'Rome.jpg', status }] };
@@ -130,5 +131,52 @@ describe('activity view model', () => {
         expect(activityTimestamp(-1)).toBe('Not recorded');
         expect(activityTimestamp(1_700_000_000_000)).toContain('2023');
         expect(activityTimestamp(1_700_000_000_000)).not.toMatch(/\d:\d\d:\d\d/);
+    });
+
+    describe('copy operations', () => {
+        function copyOp(overrides: Partial<CopyOperation> = {}): CopyOperation {
+            return {
+                id: 'op-1', driveId: 4, parentId: '', rootName: 'Trips', encryption: 'plain',
+                filesTotal: 3, filesDone: 1, filesFailed: 0, filesCanceled: 0, filesPending: 2, foldersTotal: 1,
+                bytesTotal: 0, bytesDone: 0, stage: 'uploading', cancelRequested: false, createdAt: 10, finishedAt: 0,
+                ...overrides,
+            };
+        }
+
+        it('adds one entry per operation, keyed and summarized by its stage', () => {
+            const op = copyOp();
+            const entries = activityEntries([], [], [], [], { copies: [op], copyDriveTitle: () => 'Family' });
+            expect(entries).toEqual([expect.objectContaining({
+                kind: 'copy', id: 'copy:op-1', name: 'Trips', status: 'Active', summary: 'Uploading · 1 of 3 files', at: 10, op,
+            })]);
+        });
+
+        it.each([
+            [{ stage: 'queued' }, 'Queued'],
+            [{ stage: 'canceling' }, 'Active'],
+            [{ stage: 'failed' }, 'Needs attention'],
+            [{ stage: 'done', filesFailed: 1 }, 'Needs attention'],
+            [{ stage: 'done' }, 'History'],
+            [{ stage: 'canceled' }, 'History'],
+        ] as const)('files %o under %s', (overrides, filter) => {
+            expect(copyActivityFilter(copyOp(overrides))).toBe(filter);
+        });
+
+        it('names the destination drive once a copy finishes cleanly', () => {
+            const done = copyOp({ stage: 'done', filesDone: 3, filesPending: 0, finishedAt: 20 });
+            expect(copySummary(done, 'Family')).toBe('Copied to Family · 3 of 3 files');
+            expect(copySummary({ ...done, filesDone: 2, filesFailed: 1 }, 'Family')).toBe('Completed · 2 of 3 files · 1 failed');
+        });
+
+        it('falls back to a file count when the operation has no root name', () => {
+            const [entry] = activityEntries([], [], [], [], { copies: [copyOp({ rootName: '' })] });
+            expect(entry.name).toBe(fileCountLabel(3));
+        });
+
+        it('orders running copies ahead of finished ones', () => {
+            const finished = copyOp({ id: 'old', stage: 'done', finishedAt: 99 });
+            const running = copyOp({ id: 'new' });
+            expect(activityEntries([], [], [], [], { copies: [finished, running] }).map(({ id }) => id)).toEqual(['copy:new', 'copy:old']);
+        });
     });
 });

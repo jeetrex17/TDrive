@@ -1,6 +1,7 @@
 import type { ResumableUpload } from '../../api/resumable-uploads';
 import type { ResumableDownload } from '../../api/resumable-downloads';
-import type { SourceCopyResult } from '../../api/source-copies';
+import type { CopyOperation, CopyStage } from '../../api/source-copies';
+import { formatBytes } from '../../utils';
 import { englishCopy, type DesktopTranslator } from '../i18n/desktop-copy';
 import { isUnfinishedTransfer, type HistoryEvent, type TransferEvent } from './notif-store';
 import type { UploadActivity, UploadActivityFile } from './upload-activity-store';
@@ -14,7 +15,7 @@ export type ActivityEntry =
     | EntryBase & { kind: 'transfer'; transfer: TransferEvent }
     | EntryBase & { kind: 'upload'; job: ResumableUpload }
     | EntryBase & { kind: 'download'; job: ResumableDownload }
-    | EntryBase & { kind: 'sourceCopy'; copy: SourceCopyResult };
+    | EntryBase & { kind: 'copy'; op: CopyOperation };
 
 export function fileCountLabel(count: number, desktopCopy: DesktopTranslator = englishCopy): string {
     const source = count === 1 ? '{count} file' : '{count} files';
@@ -66,6 +67,45 @@ export function batchActivityFilter(batch: UploadActivity, jobs: readonly Resuma
     return 'History';
 }
 
+/** Where a copy operation belongs in Activity. */
+export function copyActivityFilter(op: CopyOperation): ActivityFilter {
+    switch (op.stage) {
+        case 'queued': return 'Queued';
+        case 'canceled': return 'History';
+        case 'failed': return 'Needs attention';
+        case 'done': return op.filesFailed > 0 ? 'Needs attention' : 'History';
+        default: return 'Active';
+    }
+}
+
+export function copyStageLabel(stage: CopyStage, desktopCopy: DesktopTranslator = englishCopy): string {
+    switch (stage) {
+        case 'queued': return desktopCopy('Queued');
+        case 'resolving': return desktopCopy('Preparing');
+        case 'downloading': return desktopCopy('Downloading');
+        case 'encrypting': return desktopCopy('Encrypting');
+        case 'decrypting': return desktopCopy('Decrypting');
+        case 'uploading': return desktopCopy('Uploading');
+        case 'verifying': return desktopCopy('Verifying');
+        case 'canceling': return desktopCopy('Canceling');
+        case 'done': return desktopCopy('Completed');
+        case 'failed': return desktopCopy('Failed');
+        case 'canceled': return desktopCopy('Canceled');
+    }
+}
+
+/** The list line: stage, files done of total, and bytes while the copy runs. */
+export function copySummary(op: CopyOperation, driveTitle = '', desktopCopy: DesktopTranslator = englishCopy): string {
+    const finished = op.stage === 'done' || op.stage === 'failed' || op.stage === 'canceled';
+    const label = op.stage === 'done' && op.filesFailed === 0 && driveTitle
+        ? desktopCopy('Copied to {drive}', { drive: driveTitle })
+        : copyStageLabel(op.stage, desktopCopy);
+    const files = desktopCopy('{done} of {total} files', { done: op.filesDone, total: op.filesTotal });
+    const failed = op.filesFailed > 0 ? desktopCopy('{count} failed', { count: op.filesFailed }) : '';
+    const bytes = !finished && op.bytesTotal > 0 ? `${formatBytes(op.bytesDone)} / ${formatBytes(op.bytesTotal)}` : '';
+    return [label, files, failed, bytes].filter(Boolean).join(' · ');
+}
+
 const FILTER_RANK: Record<ActivityFilter, number> = { Active: 0, Queued: 1, 'Needs attention': 2, History: 3, All: 4 };
 
 /**
@@ -83,11 +123,11 @@ export function activityEntries(batches: readonly UploadActivity[], events: read
     activeDriveId?: number | null;
     now?: number;
     uploadsPaused?: boolean;
-    sourceCopies?: readonly SourceCopyResult[];
-    checkingCopies?: ReadonlySet<string>;
+    copies?: readonly CopyOperation[];
+    copyDriveTitle?: (driveId: number) => string;
     desktopCopy?: DesktopTranslator;
 } = {}): ActivityEntry[] {
-    const { allEvents = events, activeDriveId, now = Date.now(), uploadsPaused = false, sourceCopies = [], checkingCopies, desktopCopy = englishCopy } = options;
+    const { allEvents = events, activeDriveId, now = Date.now(), uploadsPaused = false, copies = [], copyDriveTitle, desktopCopy = englishCopy } = options;
     const entries: ActivityEntry[] = batches.map((batch) => {
         const transfer = allEvents.find((event): event is TransferEvent => event.kind === 'transfer' && event.id === batch.transferId);
         return {
@@ -111,18 +151,13 @@ export function activityEntries(batches: readonly UploadActivity[], events: read
         status: ['downloading', 'verifying', 'saving'].includes(job.status) ? 'Active' : 'Needs attention',
         summary: downloadStatus(job.status, desktopCopy), at: now, job,
     });
-    for (const copy of sourceCopies) {
-        const checking = checkingCopies?.has(copy.id);
-        const summary = {
-            saved: desktopCopy('Saved to My Drive'),
-            pending: desktopCopy('Copy to My Drive pending'),
-            failed: desktopCopy('Could not save to My Drive'),
-            canceled: desktopCopy('Copy canceled'),
-        }[copy.status];
+    for (const op of copies) {
         entries.push({
-            kind: 'sourceCopy', id: `source-copy:${copy.id}`, name: copy.name,
-            status: checking ? 'Active' : copy.status === 'pending' ? 'Needs attention' : 'History',
-            summary: checking ? desktopCopy('Checking copy…') : summary, at: now, copy,
+            kind: 'copy', id: `copy:${op.id}`,
+            name: op.rootName || fileCountLabel(op.filesTotal, desktopCopy),
+            status: copyActivityFilter(op),
+            summary: copySummary(op, copyDriveTitle?.(op.driveId) ?? '', desktopCopy),
+            at: op.finishedAt || op.createdAt || now, op,
         });
     }
     for (const transfer of events) {

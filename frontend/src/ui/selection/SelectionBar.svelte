@@ -45,11 +45,11 @@
         <span class="selection-btn-label">{$desktopCopy('Move')}</span>
     </button>
     {#if onCopy}
-        <button class="selection-btn" type="button" title={$desktopCopy('Copy to My Drive')} aria-label={$desktopCopy('Copy to My Drive')} onclick={onCopy}>
+        <button class="selection-btn" type="button" title={`${$desktopCopy('Copy to')}…`} aria-label={`${$desktopCopy('Copy to')}…`} onclick={onCopy}>
             <span class="selection-btn-icon" aria-hidden="true">
                 <CopyIcon size={22} strokeWidth={1.75} />
             </span>
-            <span class="selection-btn-label">{$desktopCopy('Copy to My Drive')}</span>
+            <span class="selection-btn-label">{$desktopCopy('Copy to')}…</span>
         </button>
     {/if}
     <button id="selection-delete" class="selection-btn danger" type="button" title={$desktopCopy('Move to Trash')} aria-label={$desktopCopy('Delete')} onclick={onDelete}>

@@ -7,7 +7,7 @@
     import { cancelActivityFile, downloadRetryFor, reviewFailedUploads, setUploadsPaused } from '../../modules/transfers';
     import { switchActiveChannel } from '../../modules/channels';
     import { retryImport, retryableImports } from '../../modules/import-retry-store';
-    import { activeCopyChecks, checkSourceCopy } from '../../modules/source-copies';
+    import { activeCopyActions, cancelCopyOperation, isCopyCancelable, isCopyRetryable, loadCopyJobs, retryCopyOperation } from '../../modules/source-copies';
     import { formatBytes } from '../../utils';
     import { failedUploadReports } from '../modals/failed-uploads-store';
     import { sidebarState } from '../sidebar/sidebar-store';
@@ -20,7 +20,7 @@
     import { fileTypeFamily, fileTypeIcon } from '../file-list/file-type';
     import { uploadsPaused, type UploadActivityFile } from './upload-activity-store';
     import type { ActivityEntry } from './activity-model';
-    import { activityTimestamp, batchFailedFileCount, batchLabel, fileCountLabel, groupFilesByFolder, isBatchPaused } from './activity-model';
+    import { activityTimestamp, batchFailedFileCount, batchLabel, copyStageLabel, fileCountLabel, groupFilesByFolder, isBatchPaused } from './activity-model';
     import { etaSeconds, formatEta, formatSizePair, transferPercent, transferredBytes } from './transfer-view';
     import TransferRow from './TransferRow.svelte';
     import ResumableUploadRow from './ResumableUploadRow.svelte';
@@ -145,6 +145,20 @@
         return uploadRunning ? $desktopCopy('Queued · Starts after the current upload') : $desktopCopy('Queued · Starting soon');
     });
     const retry = $derived(entry.kind === 'transfer' ? downloadRetryFor(entry.transfer) : undefined);
+    const copyOp = $derived(entry.kind === 'copy' ? entry.op : null);
+    const copyDrive = $derived(copyOp
+        ? [...$sidebarState.personal, ...$sidebarState.shared].find((drive) => drive.id === copyOp.driveId)?.title ?? $desktopCopy('My Drive') : '');
+    const copyPercent = $derived(copyOp && copyOp.bytesTotal > 0 ? Math.min(100, Math.round((copyOp.bytesDone / copyOp.bytesTotal) * 100))
+        : copyOp && copyOp.filesTotal > 0 ? Math.min(100, Math.round((copyOp.filesDone / copyOp.filesTotal) * 100)) : null);
+    const copyBusy = $derived(copyOp ? $activeCopyActions.has(copyOp.id) : false);
+    const copyRetryable = $derived(copyOp ? isCopyRetryable(copyOp) : false);
+    const requestedCopyJobs = new Set<string>();
+    $effect(() => {
+        if (!copyOp || !copyRetryable || copyOp.jobs || requestedCopyJobs.has(copyOp.id)) return;
+        requestedCopyJobs.add(copyOp.id);
+        void loadCopyJobs(copyOp.id);
+    });
+    const copyFailedJobs = $derived(copyOp?.jobs?.filter((job) => job.stage === 'failed' || job.status === 'failed') ?? []);
 
     function filePercent(file: UploadActivityFile): number | undefined {
         return activeFiles.get(String(file.index))?.progress ?? file.progress;
@@ -285,7 +299,7 @@
         </section>
     {:else}
         <div class="detail-heading">
-            <span class="detail-eyebrow">{entry.kind === 'sourceCopy' ? $desktopCopy('Copy') : entry.kind === 'download' || transfer?.direction === 'down' ? $desktopCopy('Download') : $desktopCopy('Upload')}</span>
+            <span class="detail-eyebrow">{entry.kind === 'copy' ? $desktopCopy('Copy') : entry.kind === 'download' || transfer?.direction === 'down' ? $desktopCopy('Download') : $desktopCopy('Upload')}</span>
             <h3>{entry.name}</h3>
             <p class="detail-status" data-tone={entry.status === 'Needs attention' ? 'danger' : undefined}>{status}</p>
         </div>
@@ -304,11 +318,27 @@
                 {#if entry.job.savedPath}<div><dt>{$desktopCopy('Saved to')}</dt><dd>{entry.job.savedPath}</dd></div>{/if}
             </dl>
             <ActivityMessage title={entry.name} message={entry.job.error} />
-        {:else if entry.kind === 'sourceCopy'}
-            {#if entry.copy.message}<ActivityMessage title={$desktopCopy('Copy status')} message={entry.copy.message} />{/if}
-            {#if entry.copy.status === 'pending'}
-                <button class="pill quiet" type="button" disabled={$activeCopyChecks.has(entry.copy.id)} onclick={() => void checkSourceCopy(entry.copy.id)}>
-                    {$activeCopyChecks.has(entry.copy.id) ? $desktopCopy('Checking…') : $desktopCopy('Check copy')}
+        {:else if copyOp}
+            {#if copyPercent !== null && (isCopyCancelable(copyOp) || copyOp.stage === 'canceling')}
+                <div class="batch-progress" role="progressbar" aria-label={$desktopCopy('Copy progress')}
+                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={copyPercent}><span style={`width:${copyPercent}%`}></span></div>
+            {/if}
+            <dl>
+                <div><dt>{$desktopCopy('Destination')}</dt><dd>{copyDrive}</dd></div>
+                <div><dt>{$desktopCopy('Stage')}</dt><dd>{copyStageLabel(copyOp.stage, $desktopCopy)}</dd></div>
+                <div><dt>{$desktopCopy('Files')}</dt><dd>{$desktopCopy('{done} of {total} files', { done: copyOp.filesDone, total: copyOp.filesTotal })}{copyOp.filesFailed ? ' · ' + $desktopCopy('{count} failed', { count: copyOp.filesFailed }) : ''}</dd></div>
+                {#if copyOp.bytesTotal > 0}<div><dt>{$desktopCopy('Copied')}</dt><dd>{formatSizePair(copyOp.bytesDone, copyOp.bytesTotal, $desktopCopy)}</dd></div>{/if}
+            </dl>
+            {#each copyFailedJobs as job (job.id)}
+                <ActivityMessage title={job.name} message={job.message} />
+            {/each}
+            {#if isCopyCancelable(copyOp)}
+                <button class="pill quiet" type="button" disabled={copyBusy} onclick={() => void cancelCopyOperation(copyOp.id)}>
+                    <XIcon size={14} aria-hidden="true" />{$desktopCopy('Cancel copy')}
+                </button>
+            {:else if copyRetryable}
+                <button class="pill accent" type="button" disabled={copyBusy} onclick={() => void retryCopyOperation(copyOp.id)}>
+                    {copyBusy ? $desktopCopy('Retrying…') : $desktopCopy('Retry copy')}
                 </button>
             {/if}
         {:else if transfer}

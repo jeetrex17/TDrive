@@ -15,7 +15,7 @@ import { enqueueDownload, enqueueFolderDownload, importFolderWithParentID, uploa
 import { canOpenFileViewer, isImageFile, isVideoFile } from './media-types';
 import { openImagePreview } from './image-preview';
 import { appActions } from './app-actions';
-import { openSharedDriveCopy, type SharedCopyFile } from './source-copies';
+import { openDriveCopy, type DriveCopyFile, type DriveCopySource } from './source-copies';
 import { importSourceFor } from './import-extras';
 import { notify } from './notifications';
 import {
@@ -40,43 +40,66 @@ interface RowMenuOptions {
 // what the user actually presses.
 const DELETE_SHORTCUT = isApplePlatform() ? '⌫' : 'Del';
 
-function sharedDriveCopyAction(rows: readonly FileListFileRow[], primary = false) {
-    if (!rows.length || rows.length > MAX_SOURCE_COPY_SELECTION || state.myUserID <= 0) return;
-    const drive = state.channels.find(({ id }) => id === rows[0].channelId);
-    if (drive?.kind !== 'shared') return;
+function copySourceDrive(channelId: unknown): DriveCopySource | undefined {
+    if (state.myUserID <= 0) return;
+    const drive = state.channels.find(({ id }) => id === Number(channelId));
+    if (!drive || (drive.kind !== 'personal' && drive.kind !== 'shared')) return;
+    return { id: drive.id, title: drive.title, kind: drive.kind };
+}
+
+function copyToAction(rows: readonly FileListFileRow[], primary = false) {
+    if (!rows.length || rows.length > MAX_SOURCE_COPY_SELECTION) return;
+    const drive = copySourceDrive(rows[0].channelId);
+    if (!drive) return;
     const accountId = state.myUserID;
-    const files: SharedCopyFile[] = [];
+    const files: DriveCopyFile[] = [];
     for (const row of rows) {
         const id = Number(row.id);
         const revision = row.source === 'tg' ? 0 : row.revision;
         const identity = row.source === 'tg' ? row.copyIdentity : 'managed';
-        if (row.channelId !== drive.id || row.encrypted || !Number.isSafeInteger(id) || id <= 0 ||
-            !identity || revision === undefined || !Number.isSafeInteger(revision) || (row.source === 'fs' && revision <= 0)) return;
-        files.push({ id, name: row.name, revision, identity });
+        // Encrypted files can be copied only from My Drive, whose vault opens them.
+        if (row.channelId !== drive.id || (row.encrypted && drive.kind !== 'personal') || !Number.isSafeInteger(id) || id <= 0 ||
+            !identity || revision === undefined || !Number.isSafeInteger(revision) || (row.source === 'fs' && revision <= 0) ||
+            (drive.kind === 'personal' && row.source === 'tg')) return;
+        files.push({ id, name: row.name, revision, identity, encrypted: row.encrypted });
     }
-    const sourceDrive = { id: drive.id, title: drive.title };
     return {
         label: rows.length === 1
-            ? `${desktopText('Copy to My Drive')}…`
+            ? `${desktopText('Copy to')}…`
             : `${desktopMenuText('copyFiles', { count: rows.length })}…`,
         icon: 'copy',
         primary,
-        action: () => openSharedDriveCopy(accountId, sourceDrive, files),
+        action: () => openDriveCopy(accountId, drive, { files }),
     } satisfies ContextMenuItem;
 }
 
-export function selectedSharedDriveCopyAction() {
+function copyFolderAction(folderID: string, folderName: string, channelId: unknown, primary = false) {
+    const drive = copySourceDrive(channelId);
+    if (!drive || !folderID) return;
+    const accountId = state.myUserID;
+    return {
+        label: `${desktopText('Copy to')}…`,
+        icon: 'copy',
+        primary,
+        action: () => openDriveCopy(accountId, drive, { folder: { id: folderID, name: folderName } }),
+    } satisfies ContextMenuItem;
+}
+
+export function selectedCopyToAction() {
     const selected = state.selectedItems;
     if (!selected.size || selected.size > MAX_SOURCE_COPY_SELECTION) return;
 
     const rows: FileListFileRow[] = [];
     for (const [key, item] of selected) {
-        if (item.type !== 'file') return;
+        if (item.type === 'folder') {
+            // The backend copies one folder at a time, without loose files beside it.
+            return selected.size === 1 ? copyFolderAction(item.id, item.name, item.channelId ?? state.activeChannel?.id) : undefined;
+        }
         const row = fileListRowForKey(key);
         if (row?.kind !== 'file' || row.channelId !== item.channelId) return;
         rows.push(row);
     }
-    return sharedDriveCopyAction(rows);
+    return copyToAction(rows);
 }
 
 export function buildFolderContextMenuItems(
@@ -101,6 +124,10 @@ export function buildFolderContextMenuItems(
     items.push(
         { label: `${desktopText('Rename')}…`, icon: 'rename', primary: tile, shortcut: 'F2', action: () => openRenameModal({ type: "folder", id: folderID, name: folderName, parentId: state.currentFolderId }) },
         { label: `${desktopMenuText('moveTo')}…`, icon: 'move', primary: tile, action: () => openMoveModal({ type: "folder", id: folderID, name: folderName, parentId: state.currentFolderId }) },
+    );
+    const copy = copyFolderAction(folderID, folderName, sourceChannelId, tile);
+    if (copy) items.push(copy);
+    items.push(
         { type: "divider" },
         { label: desktopText('Delete'), icon: 'delete', danger: true, shortcut: DELETE_SHORTCUT, action: () => { void moveToTrash({ type: "folder", id: folderID, name: folderName, channelId: Number(sourceChannelId) }); } },
     );
@@ -135,7 +162,7 @@ export function buildFileContextMenuItems(row: FileListFileRow, { folderGroup = 
         : { type: 'file', id: fileID, name: fileName, size: fileSize, parentId: state.currentFolderId, source: 'fs' };
     if (canRename) items.push({ label: `${desktopText('Rename')}…`, icon: 'rename', primary: tile, shortcut: 'F2', action: () => openRenameModal(fileTarget) });
     items.push({ label: `${desktopMenuText('moveTo')}…`, icon: 'move', primary: tile, action: () => openMoveModal(fileTarget) });
-    const copy = sharedDriveCopyAction([row], tile);
+    const copy = copyToAction([row], tile);
     if (copy) items.push(copy);
     const sourceURL = importSourceFor(Number(sourceChannelId), fileID);
     if (sourceURL) {
@@ -223,7 +250,7 @@ export function activateContextMenu(): () => void {
 
         if (state.selectedItems.size > 1) {
             const count = state.selectedItems.size;
-            const copy = selectedSharedDriveCopyAction();
+            const copy = selectedCopyToAction();
             showContextMenu(e.clientX, e.clientY, [
                 { label: `${desktopText('Move {count} items', { count })}…`, icon: 'move', action: () => openMoveModal({ type: "bulk", items: getSelectionPayload(), parentId: state.currentFolderId }) },
                 ...(copy ? [copy] : []),
