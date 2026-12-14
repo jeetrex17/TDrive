@@ -7,9 +7,16 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"TDrive/backend/projection"
 )
+
+// copyCancelPollInterval is how often a long transform checks for a cancel
+// request recorded by CancelCopyOperation.
+var copyCancelPollInterval = time.Second
 
 // copyOperationHistoryLimit bounds the finished operations listed next to the
 // open ones.
@@ -159,17 +166,38 @@ func (s *Service) CancelCopyOperation(ctx context.Context, accountID int64, id s
 	`, accountID, sourceCopyPending, id, id); err != nil {
 		return CopyOperationView{}, fmt.Errorf("cancel copy: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return CopyOperationView{}, fmt.Errorf("cancel copy: %w", err)
-	}
-	for _, job := range jobs {
+	// Re-read each job inside the write transaction: a running worker may have
+	// saved, sent a body or staged ciphertext since the snapshot above, and a
+	// stale snapshot must not overwrite that progress or a final status.
+	var canceled []sourceCopyJob
+	for _, snapshot := range jobs {
+		if snapshot.Result.Status != sourceCopyPending || snapshot.mayHaveRemoteState() {
+			continue
+		}
+		job, err := scanSourceCopyJob(tx.QueryRowContext(ctx, `
+			SELECT `+sourceCopyJobColumns+` FROM source_copy_jobs
+			WHERE channel_id=? AND account_id=? AND id=?
+		`, snapshot.ChannelID, accountID, snapshot.Result.ID))
+		if err != nil {
+			return CopyOperationView{}, fmt.Errorf("cancel copy: %w", err)
+		}
 		if job.Result.Status != sourceCopyPending || job.mayHaveRemoteState() {
 			continue
 		}
-		job.CancelRequested = true
-		if err := s.persistSourceCopyJob(ctx, job.withStatus(sourceCopyCanceled, "Copy canceled")); err != nil {
-			return CopyOperationView{}, err
+		job = job.withStatus(sourceCopyCanceled, "Copy canceled")
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE source_copy_jobs SET status=?, status_message=?, stage=?
+			WHERE channel_id=? AND account_id=? AND id=?
+		`, job.Result.Status, job.Result.Message, job.Stage, job.ChannelID, accountID, job.Result.ID); err != nil {
+			return CopyOperationView{}, fmt.Errorf("cancel copy: %w", err)
 		}
+		canceled = append(canceled, job)
+	}
+	if err := tx.Commit(); err != nil {
+		return CopyOperationView{}, fmt.Errorf("cancel copy: %w", err)
+	}
+	for _, job := range canceled {
+		s.emitCopyJobChanged(ctx, job)
 	}
 	s.finishCopyOperation(ctx, accountID, id)
 	s.emitCopyOperationChanged(ctx, accountID, id, true)
@@ -451,6 +479,41 @@ func (w sourceCopyWorker) copyCancelRequested(ctx context.Context, job sourceCop
 		SELECT cancel_requested FROM source_copy_jobs WHERE channel_id=? AND account_id=? AND id=?
 	`, job.ChannelID, w.accountID, job.Result.ID).Scan(&requested)
 	return err == nil && requested
+}
+
+// watchCopyCancel returns a context that ends once the job's cancel request is
+// recorded, so a long download or encrypt stops without waiting for the next
+// stage boundary. stop ends the watch and reports whether it saw the request.
+func (w sourceCopyWorker) watchCopyCancel(ctx context.Context, job sourceCopyJob) (context.Context, func() bool) {
+	watched, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	var requested atomic.Bool
+	go func() {
+		ticker := time.NewTicker(copyCancelPollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-watched.Done():
+				return
+			case <-ticker.C:
+				if w.copyCancelRequested(ctx, job) {
+					requested.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return watched, func() bool {
+		once.Do(func() {
+			close(done)
+			cancel()
+		})
+		return requested.Load()
+	}
 }
 
 // stopCanceledBodies stops a canceled job before its next body send. A

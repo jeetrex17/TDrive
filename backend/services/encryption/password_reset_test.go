@@ -111,6 +111,54 @@ func TestRequestPasswordResetCodeIsRateLimited(t *testing.T) {
 	}
 }
 
+func TestRequestPasswordResetCodeSendDoesNotBlockReset(t *testing.T) {
+	svc, messages, now := newResetTestService(t)
+	if _, err := svc.RequestPasswordResetCode(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	code := messages.lastCode(t)
+	*now = now.Add(61 * time.Second)
+
+	sending := make(chan struct{})
+	release := make(chan struct{})
+	svc.sendSavedMessage = func(ctx context.Context, _ string) error {
+		close(sending)
+		<-release
+		return errors.New("telegram unavailable")
+	}
+	requestDone := make(chan error, 1)
+	go func() {
+		_, err := svc.RequestPasswordResetCode(context.Background())
+		requestDone <- err
+	}()
+	<-sending
+
+	resetDone := make(chan error, 1)
+	go func() {
+		_, err := svc.ResetPasswordWithCode(context.Background(), code, "new-password", "", true, nil)
+		resetDone <- err
+	}()
+	select {
+	case err := <-resetDone:
+		if err != nil {
+			t.Fatalf("reset during slow send: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("reset was blocked by an in-flight code delivery")
+	}
+	close(release)
+	if err := <-requestDone; err == nil {
+		t.Fatal("failed delivery returned no error")
+	}
+	svc.resetMu.Lock()
+	issued := svc.resetLastIssued
+	svc.resetMu.Unlock()
+	if !issued.Equal(now.Add(-61 * time.Second)) {
+		t.Fatalf("failed delivery kept the resend slot: %v", issued)
+	}
+}
+
 func TestResetPasswordWithCodeRejectsWrongAndMissingCodes(t *testing.T) {
 	svc, messages, _ := newResetTestService(t)
 	if _, err := svc.ResetPasswordWithCode(context.Background(), "123456", "new-password", "", true, nil); !errors.Is(err, ErrResetCodeExpired) {

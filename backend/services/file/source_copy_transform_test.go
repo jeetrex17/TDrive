@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"TDrive/backend/channelsource"
 	tdcrypto "TDrive/backend/crypto"
@@ -183,11 +184,73 @@ func TestSourceCopyEncryptsIntoSharedDriveThroughTheHook(t *testing.T) {
 	assertCopyStageEmpty(t, stageDir)
 }
 
+func TestSourceCopyRejectsInvalidSharedDriveEnvelope(t *testing.T) {
+	stageDir := useCopyStageDir(t)
+	svc, telegram, deps := newSharedDestinationSourceCopyFixture(t)
+	hook := &fakeSharedDriveEncryption{key: bytes.Repeat([]byte{4}, 32), wrongStoredSize: true}
+	svc.SharedDriveEncryption = hook
+	plain := []byte("test payload")
+	telegram.SeedHistory(tgclient.HistoryMessage{
+		ChannelID: 14, PeerKind: "group", MsgID: 8, FromID: 3, HasMedia: true, DocumentID: 9, DocumentName: "video.mp4", MediaSize: int64(len(plain)),
+	})
+	telegram.SeedDocumentBody(8, plain)
+	input := sourceCopyTestInput()
+	input.Encryption = SourceCopyEncrypt
+
+	results, _ := svc.StartSourceCopies(t.Context(), sharedChannelID, 7, "", []SourceCopyInput{input}, deps, projection.NewUploadUUID())
+	if len(results) != 1 || results[0].Status != sourceCopyFailed || hook.seals != 1 {
+		t.Fatalf("start = %+v, seals = %d; want the invalid envelope to fail the copy", results, hook.seals)
+	}
+	if len(telegram.SentFiles()) != 0 || len(telegram.SentControls()) != 0 {
+		t.Fatalf("invalid envelope reached Telegram: %d uploads, %d commits", len(telegram.SentFiles()), len(telegram.SentControls()))
+	}
+	assertCopyStageEmpty(t, stageDir)
+}
+
+func TestSourceCopyCancelStopsRunningTransform(t *testing.T) {
+	stageDir := useCopyStageDir(t)
+	previous := copyCancelPollInterval
+	copyCancelPollInterval = 5 * time.Millisecond
+	t.Cleanup(func() { copyCancelPollInterval = previous })
+	svc, telegram, deps := newSharedDestinationSourceCopyFixture(t)
+	batch := projection.NewUploadUUID()
+	hook := &fakeSharedDriveEncryption{key: bytes.Repeat([]byte{4}, 32)}
+	hook.onSeal = func(ctx context.Context) {
+		if _, err := svc.CancelCopyOperation(context.Background(), 7, batch); err != nil {
+			t.Errorf("cancel = %v", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+			t.Error("running seal was not interrupted by the cancel request")
+		}
+	}
+	svc.SharedDriveEncryption = hook
+	plain := []byte("test payload")
+	telegram.SeedHistory(tgclient.HistoryMessage{
+		ChannelID: 14, PeerKind: "group", MsgID: 8, FromID: 3, HasMedia: true, DocumentID: 9, DocumentName: "video.mp4", MediaSize: int64(len(plain)),
+	})
+	telegram.SeedDocumentBody(8, plain)
+	input := sourceCopyTestInput()
+	input.Encryption = SourceCopyEncrypt
+
+	results, _ := svc.StartSourceCopies(t.Context(), sharedChannelID, 7, "", []SourceCopyInput{input}, deps, batch)
+	if len(results) != 1 || results[0].Status != sourceCopyCanceled {
+		t.Fatalf("start = %+v; want the running copy canceled", results)
+	}
+	if len(telegram.SentFiles()) != 0 || len(telegram.SentControls()) != 0 {
+		t.Fatalf("canceled copy reached Telegram: %d uploads, %d commits", len(telegram.SentFiles()), len(telegram.SentControls()))
+	}
+	assertCopyStageEmpty(t, stageDir)
+}
+
 type fakeSharedDriveEncryption struct {
-	key       []byte
-	available int
-	seals     int
-	driveID   int64
+	key             []byte
+	available       int
+	seals           int
+	driveID         int64
+	wrongStoredSize bool
+	onSeal          func(ctx context.Context)
 }
 
 func (h *fakeSharedDriveEncryption) Available(_ context.Context, driveID int64) bool {
@@ -196,14 +259,21 @@ func (h *fakeSharedDriveEncryption) Available(_ context.Context, driveID int64) 
 	return true
 }
 
-func (h *fakeSharedDriveEncryption) Seal(_ context.Context, driveID int64, plain io.Reader, plaintextSize int64, dst io.Writer) (SharedDriveEnvelope, error) {
+func (h *fakeSharedDriveEncryption) Seal(ctx context.Context, driveID int64, plain io.Reader, plaintextSize int64, dst io.Writer) (SharedDriveEnvelope, error) {
 	h.seals++
 	h.driveID = driveID
+	if h.onSeal != nil {
+		h.onSeal(ctx)
+	}
 	if err := tdcrypto.EncryptStream(plain, dst, h.key, plaintextSize); err != nil {
 		return SharedDriveEnvelope{}, err
 	}
+	stored := tdcrypto.CiphertextSize(plaintextSize)
+	if h.wrongStoredSize {
+		stored++
+	}
 	return SharedDriveEnvelope{
-		StoredSize: tdcrypto.CiphertextSize(plaintextSize), PlaintextSize: plaintextSize, EncryptionVersion: 1,
+		StoredSize: stored, PlaintextSize: plaintextSize, EncryptionVersion: 1,
 	}, nil
 }
 

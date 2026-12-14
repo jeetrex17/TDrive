@@ -138,15 +138,6 @@ func (s *Service) RequestPasswordResetCode(ctx context.Context) (PasswordResetCo
 		return PasswordResetCode{}, err
 	}
 
-	s.resetMu.Lock()
-	defer s.resetMu.Unlock()
-	now := s.clock()
-	if !s.resetLastIssued.IsZero() {
-		resendAt := s.resetLastIssued.Add(passwordResetResendInterval)
-		if now.Before(resendAt) {
-			return PasswordResetCode{ResendAt: resendAt}, ErrResetCodeRateLimited
-		}
-	}
 	code, err := newPasswordResetCode()
 	if err != nil {
 		return PasswordResetCode{}, err
@@ -155,19 +146,45 @@ func (s *Service) RequestPasswordResetCode(ctx context.Context) (PasswordResetCo
 	if _, err := rand.Read(salt); err != nil {
 		return PasswordResetCode{}, err
 	}
+
+	// Reserve the resend slot under the lock, then deliver without it so a
+	// slow Telegram send does not block ResetPasswordWithCode.
+	s.resetMu.Lock()
+	now := s.clock()
+	previousIssued := s.resetLastIssued
+	if !previousIssued.IsZero() {
+		resendAt := previousIssued.Add(passwordResetResendInterval)
+		if now.Before(resendAt) {
+			s.resetMu.Unlock()
+			return PasswordResetCode{ResendAt: resendAt}, ErrResetCodeRateLimited
+		}
+	}
+	s.resetSeq++
+	seq := s.resetSeq
+	s.resetLastIssued = now
+	s.resetMu.Unlock()
+
 	message := fmt.Sprintf("TDrive encryption password reset code: %s. It expires in 10 minutes. If you did not request this, ignore this message.", code)
 	if err := s.sendSavedMessage(ctx, message); err != nil {
 		slog.Warn("encryption: password reset code delivery failed", "channel_id", channelID, "error", err)
+		s.resetMu.Lock()
+		if s.resetSeq == seq {
+			s.resetLastIssued = previousIssued
+		}
+		s.resetMu.Unlock()
 		return PasswordResetCode{}, err
 	}
 	expiresAt := now.Add(passwordResetCodeTTL)
-	s.reset = &passwordResetState{
-		channelID: channelID,
-		salt:      salt,
-		digest:    passwordResetDigest(salt, code),
-		expiresAt: expiresAt,
+	s.resetMu.Lock()
+	defer s.resetMu.Unlock()
+	if s.resetSeq == seq {
+		s.reset = &passwordResetState{
+			channelID: channelID,
+			salt:      salt,
+			digest:    passwordResetDigest(salt, code),
+			expiresAt: expiresAt,
+		}
 	}
-	s.resetLastIssued = now
 	slog.Info("encryption: password reset code sent to saved messages", "channel_id", channelID)
 	return PasswordResetCode{ExpiresAt: expiresAt, ResendAt: now.Add(passwordResetResendInterval)}, nil
 }

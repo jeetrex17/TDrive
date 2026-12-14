@@ -87,6 +87,33 @@ func TestCancelCopyOperationStopsBetweenFiles(t *testing.T) {
 	}
 }
 
+func TestCancelCopyOperationKeepsWorkerProgressRecordedAfterSnapshot(t *testing.T) {
+	svc, _, _ := newSourceCopyFixture(t)
+	batch := projection.NewUploadUUID()
+	jobs, err := svc.createSourceCopyJobs(t.Context(), personalChannelID, 7, "", []SourceCopyInput{sourceCopyTestInput()}, batch)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("create jobs = %+v, %v", jobs, err)
+	}
+	// The trigger fires inside the cancel, after its snapshot was read, the way
+	// a running worker records a finished save in that window.
+	if _, err := svc.DB.Exec(`
+		CREATE TRIGGER copy_worker_finishes AFTER UPDATE OF cancel_requested ON source_copy_jobs
+		WHEN NEW.cancel_requested=1 AND NEW.status='pending'
+		BEGIN
+			UPDATE source_copy_jobs SET status='` + sourceCopySaved + `', stage='` + copyStageDone + `', file_id=4242 WHERE id=NEW.id;
+		END
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CancelCopyOperation(t.Context(), 7, batch); err != nil {
+		t.Fatalf("cancel = %v", err)
+	}
+	got, err := svc.loadSourceCopyJob(t.Context(), personalChannelID, 7, jobs[0].Result.ID)
+	if err != nil || got.Result.Status != sourceCopySaved || got.Result.FileID != 4242 {
+		t.Fatalf("job after cancel = %+v, %v; want the worker's saved result kept", got.Result, err)
+	}
+}
+
 func TestRetryCopyOperationReplacesFailedJob(t *testing.T) {
 	svc, _, deps := newSourceCopyFixture(t)
 	batch := projection.NewUploadUUID()

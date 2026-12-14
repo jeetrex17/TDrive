@@ -127,8 +127,15 @@ func (w *sourceCopyWorker) transformBodies(ctx context.Context, job sourceCopyJo
 		}
 	}
 	job.Stage = copyStageDownloading
-	plain, err := w.stageCopyPlaintext(ctx, &job)
+	// Downloading and encrypting a large body can take minutes; end them as
+	// soon as a cancel is recorded instead of at the next stage boundary.
+	transformCtx, stopWatch := w.watchCopyCancel(ctx, job)
+	defer stopWatch()
+	plain, err := w.stageCopyPlaintext(transformCtx, &job)
 	if err != nil {
+		if stopWatch() && ctx.Err() == nil {
+			return w.stopCanceledBodies(ctx, job)
+		}
 		return w.stopTransform(ctx, job, err)
 	}
 	defer removeCopyStage(plain.file)
@@ -139,14 +146,18 @@ func (w *sourceCopyWorker) transformBodies(ctx context.Context, job sourceCopyJo
 	}
 	if encrypt {
 		job.Stage = copyStageEncrypting
-		sealed, envelope, err := w.sealCopyBody(ctx, job.ChannelID, plain)
+		sealed, envelope, err := w.sealCopyBody(transformCtx, job.ChannelID, plain)
 		if err != nil {
+			if stopWatch() && ctx.Err() == nil {
+				return w.stopCanceledBodies(ctx, job)
+			}
 			return w.stopTransform(ctx, job, err)
 		}
 		defer removeCopyStage(sealed)
 		stored = sealed
 		request.StoredSize, request.PlaintextSize, request.Encrypted = envelope.StoredSize, envelope.PlaintextSize, true
 	}
+	stopWatch()
 	_, storedSHA256, err := hashCopyStage(stored)
 	if err != nil {
 		return w.stopTransform(ctx, job, err)
@@ -457,7 +468,18 @@ func (w *sourceCopyWorker) sealCopyBody(ctx context.Context, channelID int64, pl
 		if err != nil {
 			return nil, SharedDriveEnvelope{}, err
 		}
-		envelope, err := w.sharedDriveEncryption().Seal(ctx, channelID, plain.file, plain.size, out)
+		envelope, err := w.sharedDriveEncryption().Seal(ctx, channelID, &contextReader{ctx: ctx, source: plain.file}, plain.size, out)
+		// Validate the hook output the same way sealSharedDriveUpload does.
+		if err == nil && (envelope.PlaintextSize != plain.size || envelope.EncryptionVersion <= 0) {
+			err = errSharedDriveEnvelope
+		}
+		var stored int64
+		if err == nil {
+			stored, err = out.Seek(0, io.SeekEnd)
+		}
+		if err == nil && (stored <= 0 || stored != envelope.StoredSize) {
+			err = errSharedDriveEnvelope
+		}
 		if err == nil {
 			_, err = out.Seek(0, io.SeekStart)
 		}
@@ -472,7 +494,7 @@ func (w *sourceCopyWorker) sealCopyBody(ctx context.Context, channelID int64, pl
 	if err != nil {
 		return nil, SharedDriveEnvelope{}, copyKeyError{err}
 	}
-	out, err := w.writeCiphertextTemp(plain.file, plain.size, key)
+	out, err := w.writeCiphertextTemp(&contextReader{ctx: ctx, source: plain.file}, plain.size, key)
 	if err != nil {
 		return nil, SharedDriveEnvelope{}, err
 	}

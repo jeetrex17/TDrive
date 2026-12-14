@@ -98,6 +98,7 @@ type Service struct {
 	resetMu         sync.Mutex
 	reset           *passwordResetState
 	resetLastIssued time.Time
+	resetSeq        uint64
 	now             func() time.Time
 }
 
