@@ -90,6 +90,7 @@ func cacheCategoryForEntry(name string) string {
 }
 
 // MeasureCacheUsage walks the active cache directory without following links.
+// Temporary files in the large-temporary-files folder count as temporary.
 func MeasureCacheUsage() (CacheUsage, error) {
 	directory, root, err := OpenCacheDir()
 	if err != nil {
@@ -97,12 +98,35 @@ func MeasureCacheUsage() (CacheUsage, error) {
 	}
 	defer root.Close()
 	usage := measureCacheRoot(root.FS())
+	if staging, _ := openStagingRoot(); staging != nil {
+		addStagedTemporaryUsage(&usage, measureCacheRoot(staging.FS()))
+		_ = staging.Close()
+	}
 	usage.Directory = directory
 	usage.FreeBytes = -1
 	if free, err := FreeSpace(directory); err == nil {
 		usage.FreeBytes = free
 	}
 	return usage, nil
+}
+
+// addStagedTemporaryUsage counts the temporary files in the
+// large-temporary-files folder, which the temporary clean also covers.
+func addStagedTemporaryUsage(usage *CacheUsage, staged CacheUsage) {
+	usage.Truncated = usage.Truncated || staged.Truncated
+	for _, category := range staged.Categories {
+		if category.ID != CacheCategoryTemporary {
+			continue
+		}
+		for index := range usage.Categories {
+			if usage.Categories[index].ID == CacheCategoryTemporary {
+				usage.Categories[index].Bytes += category.Bytes
+				usage.Categories[index].Files += category.Files
+			}
+		}
+		usage.Bytes += category.Bytes
+		usage.Files += category.Files
+	}
 }
 
 func measureCacheRoot(fsys fs.FS) CacheUsage {

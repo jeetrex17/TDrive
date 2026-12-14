@@ -233,6 +233,9 @@ func (a *App) SelectCacheLocation() (CacheLocation, error) {
 	if err != nil {
 		return CacheLocation{}, err
 	}
+	if datadir.StagingOverlapsCacheDirectory(directory) {
+		return CacheLocation{}, fmt.Errorf("cache location cannot overlap the folder for large temporary files")
+	}
 	// Refuse a folder that cannot hold a useful cache before anything is
 	// written into it, and warn when it is nearly full.
 	freeBytes, spaceWarning, err := checkCacheBaseSpace(base)

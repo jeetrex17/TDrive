@@ -108,6 +108,12 @@ func PrepareStagingBase(base string) (string, error) {
 	if cacheLocationPathsOverlap(base, dataDir) {
 		return "", fmt.Errorf("the folder cannot overlap TDrive's own data folder")
 	}
+	// Files inside the cache folder would be counted as cache content and
+	// removed with the old cache after a cache location change.
+	if cache, err := CurrentCacheCleanupTarget(); err == nil &&
+		cacheLocationPathsOverlap(filepath.Join(base, stagingDirName), filepath.Join(cache.Base, cache.Directory)) {
+		return "", fmt.Errorf("the folder cannot overlap TDrive's cache folder")
+	}
 	root, err := os.OpenRoot(base)
 	if err != nil {
 		return "", err
@@ -148,6 +154,21 @@ func SaveStagingLocation(base string) error {
 		return err
 	}
 	return writeSmallFileAtomic(dir, StagingLocationConfigName, payload)
+}
+
+// StagingOverlapsCacheDirectory reports whether the active or saved
+// large-temporary-files directory overlaps cacheDirectory.
+func StagingOverlapsCacheDirectory(cacheDirectory string) bool {
+	candidates := []string{StagingDir()}
+	if base, err := SavedStagingBase(); err == nil && base != "" {
+		candidates = append(candidates, filepath.Join(base, stagingDirName))
+	}
+	for _, staging := range candidates {
+		if staging != "" && cacheLocationPathsOverlap(staging, cacheDirectory) {
+			return true
+		}
+	}
+	return false
 }
 
 // openStagingRoot pins the active staging directory, or returns nil when none

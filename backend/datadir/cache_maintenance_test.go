@@ -227,6 +227,81 @@ func TestStagingRejectsDataDirectoryOverlap(t *testing.T) {
 	_ = data
 }
 
+func TestStagingRejectsCacheDirectoryOverlap(t *testing.T) {
+	useTempDataAndCache(t)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := filepath.Join(cacheDir, "inner")
+	if err := os.MkdirAll(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range []string{cacheDir, inner} {
+		if _, err := PrepareStagingBase(base); err == nil {
+			t.Fatalf("staging in %s inside the cache folder must be refused", base)
+		}
+		if _, err := os.Stat(filepath.Join(base, stagingDirName)); !os.IsNotExist(err) {
+			t.Fatalf("refused staging still created %s in %s", stagingDirName, base)
+		}
+	}
+	if _, err := PrepareStagingBase(filepath.Dir(cacheDir)); err != nil {
+		t.Fatalf("staging beside the cache folder was refused: %v", err)
+	}
+
+	// A cache folder holding the saved temporary-files folder is refused too.
+	parent := t.TempDir()
+	if err := SaveStagingLocation(filepath.Join(parent, "TDrive")); err != nil {
+		t.Fatal(err)
+	}
+	if !StagingOverlapsCacheDirectory(filepath.Join(parent, "TDrive")) {
+		t.Fatal("a cache folder containing the temporary-files folder was accepted")
+	}
+	if StagingOverlapsCacheDirectory(filepath.Join(t.TempDir(), "TDrive")) {
+		t.Fatal("an unrelated cache folder was reported as overlapping")
+	}
+	if err := SaveStagingLocation(""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMeasureCacheUsageCountsTemporaryFilesFolder(t *testing.T) {
+	useTempDataAndCache(t)
+	before, err := MeasureCacheUsage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	staging, err := PrepareStagingBase(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	setStagingDir(staging)
+	writeTestFile(t, filepath.Join(staging, "tdrive-enc-left"), 40, time.Time{})
+	writeTestFile(t, filepath.Join(staging, "keep.txt"), 5, time.Time{})
+
+	after, err := MeasureCacheUsage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bytesOf := func(usage CacheUsage, id string) int64 {
+		for _, category := range usage.Categories {
+			if category.ID == id {
+				return category.Bytes
+			}
+		}
+		return 0
+	}
+	if got := bytesOf(after, CacheCategoryTemporary) - bytesOf(before, CacheCategoryTemporary); got != 40 {
+		t.Fatalf("temporary grew by %d bytes, want the 40-byte staged temp", got)
+	}
+	if got := bytesOf(after, CacheCategoryOther) - bytesOf(before, CacheCategoryOther); got != 0 {
+		t.Fatalf("other grew by %d bytes; files TDrive does not own in the temporary-files folder must not count", got)
+	}
+	if got := after.Bytes - before.Bytes; got != 40 {
+		t.Fatalf("total grew by %d bytes, want 40", got)
+	}
+}
+
 func TestFindPortableRoot(t *testing.T) {
 	empty := t.TempDir()
 	withPortable := t.TempDir()

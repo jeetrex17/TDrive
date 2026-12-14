@@ -356,7 +356,10 @@ thumbnails stay on an SSD). `staging-location.json` stores the chosen folder;
 and daemon). `CreateCacheTemp` uses it first and falls back to the cache folder
 when it is missing or fails identity checks, so a removed disk never breaks
 uploads. The folder must be absolute, a real directory and must not overlap the
-data folder. `RemoveCacheTemp` accepts direct children of the staging folder and
+data folder or the cache folder; choosing a cache folder that contains it is
+refused too, because its files would otherwise count as cache content and be
+removed with an old cache. Cache usage adds its temporary files to the
+Temporary files row, which the temporary clean already covers. `RemoveCacheTemp` accepts direct children of the staging folder and
 `CleanupCacheTemps` also removes owned leftovers there; files TDrive does not
 own are never touched.
 
