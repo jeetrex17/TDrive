@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -56,6 +57,16 @@ func TestChooseImportVariant(t *testing.T) {
 	}
 	if _, ok := chooseImportVariant(fileservice.URLImportMedia{Variants: []fileservice.URLImportVariant{{ID: "x"}}}, "best"); ok {
 		t.Error("unavailable-only media chose a variant")
+	}
+}
+
+func TestImportResultJSONRedactsLink(t *testing.T) {
+	payload, err := json.Marshal(newImportResult("https://user:pw@s3.example/f.bin?X-Amz-Signature=secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), "secret") || strings.Contains(string(payload), "pw@") {
+		t.Fatalf("import JSON leaked the link: %s", payload)
 	}
 }
 

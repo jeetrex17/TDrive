@@ -266,7 +266,8 @@ func importURLs(args []string) ([]importResult, error) {
 	for _, raw := range opts.urls {
 		files, importErr := acquireImport(ctx, raw, cacheDir, opts.preset)
 		for _, staged := range files {
-			result := importResult{URL: raw, Name: staged.Name, Size: staged.Size}
+			result := newImportResult(raw)
+			result.Name, result.Size = staged.Name, staged.Size
 			if importErr == nil {
 				fmt.Fprintf(importLog, "upload %s\n", terminalSafeText(staged.Name))
 				out, uploadErr := client.UploadInDrive(cliCurrentOptions().DriveID, staged.Path, dest, opts.encrypt, opts.extract && fileservice.IsArchive(staged.Name), importEventHandler())
@@ -284,7 +285,9 @@ func importURLs(args []string) ([]importResult, error) {
 			results = append(results, result)
 		}
 		if len(files) == 0 && importErr != nil {
-			results = append(results, importResult{URL: raw, Error: importErr.Error()})
+			result := newImportResult(raw)
+			result.Error = importErr.Error()
+			results = append(results, result)
 		}
 		if importErr != nil && (!opts.keepGoing || ctx.Err() != nil) {
 			break
@@ -376,6 +379,12 @@ func renameStagedImports(staged []fileservice.URLDownloadResult) ([]fileservice.
 		staged[index].Name = name
 	}
 	return staged, nil
+}
+
+// newImportResult starts a result whose link is redacted, because JSON output
+// must not echo signed query strings either.
+func newImportResult(raw string) importResult {
+	return importResult{URL: redactImportURL(raw)}
 }
 
 // redactImportURL keeps signed query strings out of terminals and logs.
