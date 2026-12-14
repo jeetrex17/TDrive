@@ -128,6 +128,24 @@ export interface SourceCopyResult {
     "status": string;
     "file_id": number;
     "message": string;
+
+    /**
+     * the batch ID
+     */
+    "operation_id": string;
+
+    /**
+     * the destination channel ID
+     */
+    "drive_id": number;
+    "stage": string;
+    "bytes_done": number;
+    "bytes_total": number;
+
+    /**
+     * the destination body is TDE1
+     */
+    "encrypted": boolean;
 }
 
 /**
