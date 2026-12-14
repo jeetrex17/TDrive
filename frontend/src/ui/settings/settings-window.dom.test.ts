@@ -6,7 +6,7 @@ vi.mock('../../modules/updates', () => ({ checkForUpdates: vi.fn(async () => und
 
 const cacheLocationApi = vi.hoisted(() => ({
     isMobilePlatform: vi.fn(() => false),
-    getCacheLocation: vi.fn(async () => ({ directory: '/home/test/.cache/TDrive', base: '', pending_restart: false })),
+    getCacheLocation: vi.fn(async (): Promise<{ directory: string; base: string; pending_restart?: boolean }> => ({ directory: '/home/test/.cache/TDrive', base: '' })),
     getCacheLocationStartupIssue: vi.fn(async () => ''),
     selectCacheLocation: vi.fn(async () => ({ directory: '/mnt/new-cache/TDrive', base: '/mnt/new-cache' })),
     useDefaultCacheLocation: vi.fn(async () => undefined),
@@ -109,6 +109,8 @@ import { setPreferredTheme, setThemeMode, THEME_TRANSITION_CLASS, themeControlle
 import { setLocalePreference } from '../i18n/locale-store';
 import { initialUpdateState } from '../updates/update-model';
 import { updateState } from '../updates/update-store';
+import { ENCRYPT_UPLOADS_STORAGE_KEY, encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
+import { SHARED_DRIVE_ENCRYPTION_UNAVAILABLE } from '../../modules/encryption-capabilities';
 
 let component: Record<string, unknown> | null = null;
 let host: HTMLElement | null = null;
@@ -347,6 +349,41 @@ describe('SettingsWindow', () => {
         await settle();
         const restoredHost = document.getElementById('settings-modal');
         expect(restoredHost?.querySelector<HTMLSelectElement>('#dropped-paste-mode')?.value).toBe('review');
+    });
+
+    it('toggles encrypting new uploads and imports by default and explains shared drives', async () => {
+        setEncryptUploads(false);
+        setup();
+        openSettings('imports');
+        await settle();
+
+        const encryptSwitch = () =>
+            [...(host?.querySelectorAll<HTMLButtonElement>('[role="switch"]') ?? [])].find((row) =>
+                row.textContent?.includes('Encrypt new uploads and imports by default'),
+            );
+        const toggle = encryptSwitch();
+        if (!toggle) throw new Error('encrypt uploads switch did not render');
+        expect(toggle.getAttribute('aria-checked')).toBe('false');
+        // Shared drives cannot encrypt yet: the row says so but stays usable for My Drive.
+        expect(toggle.disabled).toBe(false);
+        expect(toggle.textContent).toContain(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE);
+        const descriptionId = toggle.getAttribute('aria-describedby');
+        expect(descriptionId && host?.querySelector(`[id="${descriptionId}"]`)?.textContent).toBe(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE);
+
+        toggle.click();
+        await settle();
+        expect(get(encryptUploads)).toBe(true);
+        expect(window.localStorage.getItem(ENCRYPT_UPLOADS_STORAGE_KEY)).toBe('true');
+        expect(encryptSwitch()?.getAttribute('aria-checked')).toBe('true');
+
+        encryptSwitch()?.click();
+        await settle();
+        expect(get(encryptUploads)).toBe(false);
+        expect(window.localStorage.getItem(ENCRYPT_UPLOADS_STORAGE_KEY)).toBe('false');
+        expect(encryptSwitch()?.getAttribute('aria-checked')).toBe('false');
+
+        encryptUploads.set(null);
+        window.localStorage.removeItem(ENCRYPT_UPLOADS_STORAGE_KEY);
     });
 
     it('re-hydrates the dropped and pasted mode after a fresh module load', async () => {

@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import UrlImportModal from './UrlImportModal.svelte';
-import { appendURLImportReviewItems } from '../../modules/modals/url-import';
+import { get } from 'svelte/store';
+import { appendURLImportReviewItems, confirmURLImport, openURLImportReview } from '../../modules/modals/url-import';
+import { ENCRYPT_UPLOADS_STORAGE_KEY, encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
+import { SHARED_DRIVE_ENCRYPTION_UNAVAILABLE, defaultUploadEncrypt } from '../../modules/encryption-capabilities';
 import { urlImportModal } from './url-import-modal-store';
 import { stageBrowserDataURIForReview, stageBrowserFileForReview, takeBrowserFileReviewStage } from '../../modules/browser-file-import';
 
@@ -464,5 +467,79 @@ describe('platform media selection', () => {
         expect(host.textContent).toContain('Install yt-dlp to import YouTube videos.');
         expect(host.textContent).toContain('This post is private or deleted.');
         expect(queueButton()?.disabled).toBe(true);
+    });
+});
+
+describe('URL import Encrypt checkbox', () => {
+    const item = { id: 'enc-url', url: 'https://cdn.test/enc.mp4', displayName: 'enc.mp4' };
+
+    afterEach(() => {
+        encryptUploads.set(null);
+        window.localStorage.removeItem(ENCRYPT_UPLOADS_STORAGE_KEY);
+    });
+
+    async function openReview(personal: boolean, driveId: number) {
+        const review = openURLImportReview({
+            destination: personal ? 'My Drive' : 'Team drive', personal, preflightID: 'test-preflight', expectedChannelID: driveId,
+            encrypt: defaultUploadEncrypt({ personal, driveId }),
+        }, [item]);
+        await settle();
+        await vi.waitFor(() => expect(host.querySelector('[data-state="valid"]')?.textContent).toContain('Ready'));
+        const encrypt = host.querySelector<HTMLInputElement>('#url-import-encrypt-input');
+        if (!encrypt) throw new Error('Encrypt checkbox did not render');
+        return { review, encrypt };
+    }
+
+    async function queueAndConfirm(review: ReturnType<typeof openURLImportReview>) {
+        queueButton()?.click();
+        expect(onConfirm).toHaveBeenCalledWith([item]);
+        confirmURLImport(onConfirm.mock.calls[0][0]);
+        const result = await review;
+        expect(result?.items).toEqual([item]);
+        return result;
+    }
+
+    it('starts checked from the Settings default for My Drive and confirms the batch unencrypted once unticked', async () => {
+        setEncryptUploads(true);
+        const { review, encrypt } = await openReview(true, 1);
+        expect(encrypt.checked).toBe(true);
+        expect(encrypt.disabled).toBe(false);
+        expect(host.querySelector('#url-import-encrypt')?.textContent).not.toContain(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE);
+
+        encrypt.click();
+        await settle();
+        expect(host.querySelector<HTMLInputElement>('#url-import-encrypt-input')?.checked).toBe(false);
+
+        const result = await queueAndConfirm(review);
+        expect(result?.payload.encrypt).toBe(false);
+        // The batch choice leaves the Settings default alone.
+        expect(get(encryptUploads)).toBe(true);
+    });
+
+    it('starts unchecked when Settings does not encrypt and confirms the batch encrypted once ticked', async () => {
+        setEncryptUploads(false);
+        const { review, encrypt } = await openReview(true, 1);
+        expect(encrypt.checked).toBe(false);
+
+        encrypt.click();
+        await settle();
+        expect(host.querySelector<HTMLInputElement>('#url-import-encrypt-input')?.checked).toBe(true);
+
+        const result = await queueAndConfirm(review);
+        expect(result?.payload.encrypt).toBe(true);
+        expect(get(encryptUploads)).toBe(false);
+    });
+
+    it('keeps Encrypt off and disabled for a shared drive even when Settings encrypts by default', async () => {
+        setEncryptUploads(true);
+        const { review, encrypt } = await openReview(false, 7);
+        expect(encrypt.checked).toBe(false);
+        expect(encrypt.disabled).toBe(true);
+        const label = host.querySelector<HTMLLabelElement>('#url-import-encrypt');
+        expect(label?.title).toBe(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE);
+        expect(label?.textContent).toContain(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE);
+
+        const result = await queueAndConfirm(review);
+        expect(result?.payload.encrypt).toBe(false);
     });
 });
