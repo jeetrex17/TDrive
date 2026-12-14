@@ -23,6 +23,16 @@ func TestMachineHelpTopics(t *testing.T) {
 	}
 }
 
+func TestMountStartHelpDescribesEncryptedWrites(t *testing.T) {
+	text := helpTopics["mount start"]
+	if strings.Contains(text, "encrypted drives fall back to read-only") || strings.Contains(text, "personal plaintext drives") {
+		t.Fatalf("mount help still says encrypted drives are read-only:\n%s", text)
+	}
+	if !strings.Contains(text, "Encrypt new files saved to the mounted drive") {
+		t.Fatal("mount help does not mention the new-file encryption setting")
+	}
+}
+
 func TestRequestedHelpHonorsOptionTerminator(t *testing.T) {
 	for _, test := range []struct {
 		name string
