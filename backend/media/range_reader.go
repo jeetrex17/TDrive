@@ -844,9 +844,13 @@ func openingKey(ref tgclient.DocumentRef) string {
 	return blockKey(ref, 0) + ":open"
 }
 
-// docKey identifies one stored document across every block key.
+// docKey identifies one stored document across every block key. The block
+// cache is shared by every session, so the key names the document itself, not
+// only the message that carries it: a message whose media was replaced, or a
+// user chat and a channel with the same numeric id, must never share blocks.
 func docKey(ref tgclient.DocumentRef) string {
-	return strconv.FormatInt(ref.Peer.ChannelID, 10) + ":" + strconv.FormatInt(ref.MsgID, 10)
+	return string(ref.Peer.PeerKind()) + ":" + strconv.FormatInt(ref.Peer.ChannelID, 10) + ":" + strconv.FormatInt(ref.MsgID, 10) +
+		":" + strconv.FormatInt(ref.DocumentID, 10) + ":" + strconv.FormatInt(ref.Size, 10) + ":" + ref.PhotoSizeType
 }
 
 func blockKey(ref tgclient.DocumentRef, blockStart int64) string {

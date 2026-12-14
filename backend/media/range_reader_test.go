@@ -713,6 +713,27 @@ func TestRangeReaderReservesBlockBeforeFetching(t *testing.T) {
 	}
 }
 
+func TestBlockKeysSeparateDocumentsOfTheSameMessage(t *testing.T) {
+	base := tgclient.DocumentRef{Peer: tgclient.InputPeer{ChannelID: 7}, MsgID: 9, DocumentID: 1, Size: 100}
+	variants := map[string]tgclient.DocumentRef{
+		"replaced media": {Peer: base.Peer, MsgID: 9, DocumentID: 2, Size: 100},
+		"other size":     {Peer: base.Peer, MsgID: 9, DocumentID: 1, Size: 200},
+		"photo variant":  {Peer: base.Peer, MsgID: 9, DocumentID: 1, Size: 100, PhotoSizeType: "y"},
+		"user peer":      {Peer: tgclient.InputPeer{ChannelID: 7, Kind: tgclient.PeerUser}, MsgID: 9, DocumentID: 1, Size: 100},
+	}
+	for name, ref := range variants {
+		if blockKey(ref, 0) == blockKey(base, 0) {
+			t.Fatalf("%s shares block key %q with the original document", name, blockKey(ref, 0))
+		}
+	}
+	refreshed := base
+	refreshed.FileReference = []byte("new")
+	refreshed.AccessHash = 42
+	if blockKey(refreshed, 0) != blockKey(base, 0) {
+		t.Fatal("a refreshed file reference must keep the cached blocks")
+	}
+}
+
 func TestRangeReaderEvictsCachedBlockBeforeReservingFetch(t *testing.T) {
 	data := testBytes(tgclient.RangeReadMaxBytes * 2)
 	fake := newStrictRangeFake(data)
