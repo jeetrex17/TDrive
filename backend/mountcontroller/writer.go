@@ -38,6 +38,18 @@ func newEngineWriterBuilder(engine *core.Engine) WriterBuilder {
 	return engineWriterBuilder{engine: engine}
 }
 
+// mountPlaintextNewFiles reads the user's choice once per mount start, so a
+// change applies the next time the drive is mounted. A preference that cannot
+// be read keeps the safe default of encrypting every write.
+func mountPlaintextNewFiles(driveID int64) bool {
+	preferences, err := datadir.LoadMountPreferences()
+	if err != nil {
+		slog.Warn("mountcontroller: mount preferences unavailable, encrypting new files", "drive_id", driveID, "error", err)
+		return false
+	}
+	return preferences.PlaintextNewFiles
+}
+
 func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, filesystem *mountfs.FS, lease MountKeyLease) (WriteSession, error) {
 	if ctx == nil {
 		return nil, ErrInvalidContext
@@ -92,14 +104,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 		}
 	}()
 
-	// Mount preferences are read once per mount start, so a change applies the
-	// next time the drive is mounted. A preference that cannot be read keeps
-	// the safe default of encrypting every write.
-	preferences, err := datadir.LoadMountPreferences()
-	if err != nil {
-		slog.Warn("mountcontroller: mount preferences unavailable, encrypting new files", "drive_id", drive.ID, "error", err)
-		preferences = datadir.MountPreferences{}
-	}
+	plaintextNewFiles := mountPlaintextNewFiles(drive.ID)
 
 	canonical, err := mountadapter.New(ctx, mountadapter.Config{
 		DriveID: drive.ID,
@@ -123,7 +128,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 		MaxConcurrentStaging: defaultWriterStagingConcurrency,
 		MaxActiveOperations:  defaultWriterActiveOperations,
 		MaxQueuedOperations:  defaultWriterQueuedOperations,
-		PlaintextNewFiles:    preferences.PlaintextNewFiles,
+		PlaintextNewFiles:    plaintextNewFiles,
 	})
 	if err != nil {
 		slog.Warn("mountcontroller: writer construction failed", "drive_id", drive.ID, "error", err)

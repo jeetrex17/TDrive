@@ -174,3 +174,29 @@ func TestWriterLegacyStagingRootsIncludesPendingPreviousCustomVolume(t *testing.
 	}
 	t.Fatalf("legacy staging roots = %#v, want previous custom root %q so durable mount-write journal paths remain recoverable", roots, previousStagingRoot)
 }
+
+func TestMountPlaintextNewFilesFollowsSavedPreference(t *testing.T) {
+	datadir.Set(t.TempDir())
+	t.Cleanup(func() { datadir.Set("") })
+
+	if mountPlaintextNewFiles(42) {
+		t.Fatal("without a saved preference new files must stay encrypted")
+	}
+	if err := datadir.SaveMountPreferences(datadir.MountPreferences{PlaintextNewFiles: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !mountPlaintextNewFiles(42) {
+		t.Fatal("the saved choice to store new files unencrypted was not applied")
+	}
+
+	dir, err := datadir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, datadir.MountPreferencesConfigName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if mountPlaintextNewFiles(42) {
+		t.Fatal("an unreadable preference must keep new files encrypted")
+	}
+}
