@@ -893,5 +893,6 @@
   "Physical memory unavailable; using safe default.": "حافظهٔ فیزیکی در دسترس نیست؛ از مقدار پیش‌فرض ایمن استفاده می‌شود.",
   "Save memory limit": "ذخیرهٔ محدودیت حافظه",
   "Memory limit saved and applied to this process.": "محدودیت حافظه ذخیره و روی این فرایند اعمال شد.",
-  "This setting applies now. The background service uses it after restart.": "این تنظیم اکنون اعمال می‌شود. سرویس پس‌زمینه پس از راه‌اندازی دوباره از آن استفاده می‌کند."
+  "This setting applies now. The background service uses it after restart.": "این تنظیم اکنون اعمال می‌شود. سرویس پس‌زمینه پس از راه‌اندازی دوباره از آن استفاده می‌کند.",
+  "Encrypt new uploads and imports by default": "رمزگذاری بارگذاری‌ها و درون‌ریزی‌های جدید به‌طور پیش‌فرض"
 }

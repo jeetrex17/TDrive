@@ -156,6 +156,8 @@ func classifyUploadFailure(ctx context.Context, index int, name string, err erro
 		failure.Code = "name_unconfirmed"
 	case errors.Is(err, ErrEmptyFile):
 		failure.Code = "empty_file"
+	case errors.Is(err, ErrSharedDriveEncryptionUnavailable):
+		failure.Code = "shared_drive_encryption_unavailable"
 	case errors.Is(err, errUploadProjection):
 		failure.Code = "projection_pending"
 	case errors.Is(err, errUploadResumable):

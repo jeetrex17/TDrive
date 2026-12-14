@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import { importDestinationLabel, urlImportModal, type ImportDestinationChoice, type URLImportPayload } from '../../ui/modals/url-import-modal-store';
 import type { URLImportReviewItem } from '../url-import-model';
 import { discardBrowserFileReviewStage } from '../browser-file-import';
+import { defaultUploadEncrypt } from '../encryption-capabilities';
 
 export type URLImportChoice = URLImportReviewItem[] | null;
 /** The confirmed rows plus the payload as the review left it (its destination may have changed). */
@@ -94,6 +95,7 @@ export async function switchURLImportDrive(driveId: number): Promise<void> {
         ...view.payload,
         expectedChannelID: target.driveId,
         personal: target.personal,
+        encrypt: defaultUploadEncrypt({ personal: target.personal, driveId: target.driveId }),
         destinationChoice: target.choice,
         destination: importDestinationLabel(target.choice),
     });

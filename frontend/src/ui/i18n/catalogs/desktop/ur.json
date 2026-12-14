@@ -893,5 +893,6 @@
   "Physical memory unavailable; using safe default.": "فزیکل میموری دستیاب نہیں؛ محفوظ ڈیفالٹ استعمال کیا جا رہا ہے۔",
   "Save memory limit": "میموری کی حد محفوظ کریں",
   "Memory limit saved and applied to this process.": "میموری کی حد محفوظ کر کے اس عمل پر لاگو کر دی گئی ہے۔",
-  "This setting applies now. The background service uses it after restart.": "یہ سیٹنگ ابھی لاگو ہوتی ہے۔ بیک گراؤنڈ سروس دوبارہ شروع ہونے کے بعد اسے استعمال کرے گی۔"
+  "This setting applies now. The background service uses it after restart.": "یہ سیٹنگ ابھی لاگو ہوتی ہے۔ بیک گراؤنڈ سروس دوبارہ شروع ہونے کے بعد اسے استعمال کرے گی۔",
+  "Encrypt new uploads and imports by default": "نئے اپ لوڈز اور امپورٹس کو بطور ڈیفالٹ انکرپٹ کریں"
 }

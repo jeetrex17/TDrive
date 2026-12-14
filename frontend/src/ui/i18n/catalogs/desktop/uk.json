@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "Фізична пам’ять недоступна; використовується безпечне значення за замовчуванням.",
   "Save memory limit": "Зберегти обмеження пам’яті",
   "Memory limit saved and applied to this process.": "Обмеження пам’яті збережено й застосовано до цього процесу.",
-  "This setting applies now. The background service uses it after restart.": "Це налаштування застосовується зараз. Фонова служба використовуватиме його після перезапуску."
+  "This setting applies now. The background service uses it after restart.": "Це налаштування застосовується зараз. Фонова служба використовуватиме його після перезапуску.",
+  "Encrypt new uploads and imports by default": "Типово шифрувати нові завантаження та імпорти"
 }

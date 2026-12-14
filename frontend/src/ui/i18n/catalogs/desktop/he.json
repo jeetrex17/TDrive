@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "הזיכרון הפיזי אינו זמין; ייעשה שימוש בערך ברירת המחדל הבטוח.",
   "Save memory limit": "שמירת מגבלת הזיכרון",
   "Memory limit saved and applied to this process.": "מגבלת הזיכרון נשמרה והוחלה על התהליך הזה.",
-  "This setting applies now. The background service uses it after restart.": "ההגדרה הזו חלה כעת. שירות הרקע ישתמש בה לאחר הפעלה מחדש."
+  "This setting applies now. The background service uses it after restart.": "ההגדרה הזו חלה כעת. שירות הרקע ישתמש בה לאחר הפעלה מחדש.",
+  "Encrypt new uploads and imports by default": "הצפנת העלאות וייבואים חדשים כברירת מחדל"
 }

@@ -8,6 +8,7 @@ const OPERATION_ERROR_CODES: Record<OperationErrorCode, true> = {
     invalid_encryption_password: true,
     encryption_password_already_set: true,
     encryption_policy_unavailable: true,
+    shared_drive_encryption_unavailable: true,
     biometric_canceled: true,
     biometric_unavailable: true,
     biometric_invalidated: true,

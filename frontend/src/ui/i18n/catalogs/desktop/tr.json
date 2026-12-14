@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "Fiziksel bellek kullanılamıyor; güvenli varsayılan değer kullanılıyor.",
   "Save memory limit": "Bellek sınırını kaydet",
   "Memory limit saved and applied to this process.": "Bellek sınırı kaydedildi ve bu işleme uygulandı.",
-  "This setting applies now. The background service uses it after restart.": "Bu ayar şimdi uygulanır. Arka plan hizmeti yeniden başlatıldıktan sonra kullanır."
+  "This setting applies now. The background service uses it after restart.": "Bu ayar şimdi uygulanır. Arka plan hizmeti yeniden başlatıldıktan sonra kullanır.",
+  "Encrypt new uploads and imports by default": "Yeni yüklemeleri ve içe aktarmaları varsayılan olarak şifrele"
 }

@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "물리적 메모리를 사용할 수 없습니다. 안전한 기본값을 사용합니다.",
   "Save memory limit": "메모리 제한 저장",
   "Memory limit saved and applied to this process.": "메모리 제한을 저장하고 이 프로세스에 적용했습니다.",
-  "This setting applies now. The background service uses it after restart.": "이 설정은 지금 적용됩니다. 백그라운드 서비스는 다시 시작한 후 이 설정을 사용합니다."
+  "This setting applies now. The background service uses it after restart.": "이 설정은 지금 적용됩니다. 백그라운드 서비스는 다시 시작한 후 이 설정을 사용합니다.",
+  "Encrypt new uploads and imports by default": "새 업로드와 가져오기를 기본적으로 암호화"
 }

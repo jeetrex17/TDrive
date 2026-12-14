@@ -26,6 +26,8 @@ export interface URLImportPayload {
     destinationChoice?: ImportDestinationChoice;
     /** Folder the rows go to when no picker is offered; used to spot duplicates. */
     parentID?: string;
+    /** This batch's Encrypt checkbox; starts at the Settings default for the drive. */
+    encrypt?: boolean;
 }
 
 /** Where the review currently imports to. */

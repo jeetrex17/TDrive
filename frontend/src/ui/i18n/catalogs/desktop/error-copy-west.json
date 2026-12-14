@@ -79,7 +79,8 @@
     "You can't add to this drive.": "Sie können diesem Laufwerk nicht hinzufügen.",
     "You don't have permission to do that.": "Du hast keine Berechtigung für diese Aktion.",
     "You were removed from this drive.": "Sie wurden von diesem Laufwerk entfernt.",
-    "Your Telegram session expired. Sign in again.": "Ihre Telegramsitzung ist abgelaufen. Melden Sie sich erneut an."
+    "Your Telegram session expired. Sign in again.": "Ihre Telegramsitzung ist abgelaufen. Melden Sie sich erneut an.",
+    "Shared drive encryption is not available yet": "Verschlüsselung für geteilte Laufwerke ist noch nicht verfügbar"
   },
   "es": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Otro aviso biométrico está activo. Termine o cancele, luego vuelva a intentarlo.",
@@ -161,7 +162,8 @@
     "You can't add to this drive.": "No se puede agregar a esta unidad.",
     "You don't have permission to do that.": "No tienes permiso para realizar esta acción.",
     "You were removed from this drive.": "Fuiste eliminado de esta unidad.",
-    "Your Telegram session expired. Sign in again.": "Su sesión de Telegram expiró. Vuelva a iniciar sesión."
+    "Your Telegram session expired. Sign in again.": "Su sesión de Telegram expiró. Vuelva a iniciar sesión.",
+    "Shared drive encryption is not available yet": "El cifrado de unidades compartidas aún no está disponible"
   },
   "fr": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Une autre invite biométrique est active. Terminez ou annulez, puis réessayez.",
@@ -243,7 +245,8 @@
     "You can't add to this drive.": "Vous ne pouvez pas ajouter à ce lecteur.",
     "You don't have permission to do that.": "Vous n’avez pas l’autorisation d’effectuer cette action.",
     "You were removed from this drive.": "Vous avez été retiré de ce lecteur.",
-    "Your Telegram session expired. Sign in again.": "Votre session de Telegram a expiré. Connectez-vous à nouveau."
+    "Your Telegram session expired. Sign in again.": "Votre session de Telegram a expiré. Connectez-vous à nouveau.",
+    "Shared drive encryption is not available yet": "Le chiffrement des espaces partagés n’est pas encore disponible"
   },
   "it": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Un altro prompt biometrice è attivo. Completalo o cancellalo, poi prova di nuovo.",
@@ -325,7 +328,8 @@
     "You can't add to this drive.": "Non puoi aggiungere a questa unità.",
     "You don't have permission to do that.": "Non hai il permesso di eseguire questa azione.",
     "You were removed from this drive.": "Sei stato rimosso da questa unità.",
-    "Your Telegram session expired. Sign in again.": "La tua sessione Telegram è scaduta. Accedi di nuovo."
+    "Your Telegram session expired. Sign in again.": "La tua sessione Telegram è scaduta. Accedi di nuovo.",
+    "Shared drive encryption is not available yet": "La crittografia delle unità condivise non è ancora disponibile"
   },
   "nl": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Een andere biometrische prompt is actief. Voltooien of annuleren, en probeer dan opnieuw.",
@@ -407,7 +411,8 @@
     "You can't add to this drive.": "Je kunt niet toevoegen aan deze schijf.",
     "You don't have permission to do that.": "Je hebt geen toestemming om deze actie uit te voeren.",
     "You were removed from this drive.": "Je bent van deze schijf verwijderd.",
-    "Your Telegram session expired. Sign in again.": "Je Telegram-sessie is verlopen. Log in opnieuw."
+    "Your Telegram session expired. Sign in again.": "Je Telegram-sessie is verlopen. Log in opnieuw.",
+    "Shared drive encryption is not available yet": "Versleuteling voor gedeelde schijven is nog niet beschikbaar"
   },
   "pt-BR": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Outro prompt biométrico está ativo. Conclua ou cancele, e tente novamente.",
@@ -489,7 +494,8 @@
     "You can't add to this drive.": "Você não pode adicionar a este disco.",
     "You don't have permission to do that.": "Você não tem permissão para fazer isso.",
     "You were removed from this drive.": "Você foi removido deste disco.",
-    "Your Telegram session expired. Sign in again.": "Sua sessão do Telegram expirou. Faça login novamente."
+    "Your Telegram session expired. Sign in again.": "Sua sessão do Telegram expirou. Faça login novamente.",
+    "Shared drive encryption is not available yet": "A criptografia de unidades compartilhadas ainda não está disponível"
   },
   "pt-PT": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Outro prompt biométrico está ativo. Conclua ou cancele-o e tente novamente.",
@@ -571,6 +577,7 @@
     "You can't add to this drive.": "Não pode adicionar a este disco.",
     "You don't have permission to do that.": "Não tem permissão para realizar esta ação.",
     "You were removed from this drive.": "Foi removido deste disco.",
-    "Your Telegram session expired. Sign in again.": "A sua sessão do Telegram expirou. Inicie sessão novamente."
+    "Your Telegram session expired. Sign in again.": "A sua sessão do Telegram expirou. Inicie sessão novamente.",
+    "Shared drive encryption is not available yet": "A encriptação de unidades partilhadas ainda não está disponível"
   }
 }

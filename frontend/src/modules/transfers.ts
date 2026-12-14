@@ -35,7 +35,7 @@ import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
 import { loadEncryptionStatus } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
-import { openURLImportModal, openURLImportReview, appendURLImportReviewItems, setURLImportDriveSwitcher, type URLImportDriveTarget } from './modals/url-import';
+import { openURLImportReview, appendURLImportReviewItems, setURLImportDriveSwitcher, type URLImportDriveTarget } from './modals/url-import';
 import { getChooseImportDestination, getStartImportAtLastDestination } from './import-destination-preferences';
 import {
     clearPendingImports,
@@ -52,6 +52,7 @@ import { setImportRetryHandler, setRetryableImports } from './import-retry-store
 import { MAX_URL_IMPORT_ITEMS, expandPlatformItem, parseURLImportList, type URLImportItem, type URLImportPreflightResult, type URLImportPreflightState, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
+import { defaultUploadEncrypt, uploadEncryptFor } from './encryption-capabilities';
 import { activateFileSelectionProgress } from './file-selection';
 import {
     BrowserFileImportError,
@@ -943,9 +944,11 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                 preflightID,
                 expectedChannelID: destination.driveId,
                 parentID,
+                encrypt: defaultUploadEncrypt(destination),
             };
             const reviewItems = session.items;
             let selected: URLImportReviewItem[] | null;
+            let encryptChoice: boolean | undefined;
             let targetParentID = parentID;
             let target = destination;
             if (chooseDestination) {
@@ -963,6 +966,7 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                     stopSwitching();
                 }
                 selected = result?.items ?? null;
+                encryptChoice = result?.payload.encrypt;
                 const choice = result?.payload.destinationChoice;
                 if (result && choice) {
                     targetParentID = choice.parentID;
@@ -970,9 +974,11 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                     if (selected?.length) rememberImportDestination(target.driveId, { parentID: choice.parentID, path: choice.path });
                 }
             } else {
-                selected = reviewItems.length
-                    ? await openURLImportModal(payload, reviewItems)
-                    : await openURLImportModal(payload);
+                const result = reviewItems.length
+                    ? await openURLImportReview(payload, reviewItems)
+                    : await openURLImportReview(payload);
+                selected = result?.items ?? null;
+                encryptChoice = result?.payload.encrypt;
             }
             if (!selected?.length || !isCurrentDestination(destination)) return;
 
@@ -980,7 +986,7 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
             const selectedIDs = new Set(selected.map((item) => item.id));
             discardReviewSources(session.items.filter((item) => isBrowserReviewItem(item) && !selectedIDs.has(item.id)));
             const uploads = selected.map(browserReviewItemToUpload).filter((item): item is BrowserImportItem => item !== null);
-            if (uploads.length) enqueueBrowserImportItems(uploads, targetParentID, target);
+            if (uploads.length) enqueueBrowserImportItems(uploads, targetParentID, target, undefined, encryptChoice);
         } finally {
             if (preflightID) {
                 try {
@@ -1273,6 +1279,7 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
                     parentID,
                     target,
                     folders: created,
+                    encrypt,
                 });
             }
             finishUploadActivity(activityId, canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done', allFailures);
@@ -1338,6 +1345,7 @@ interface ImportRetry {
     parentID: string;
     target: UploadDestination;
     folders: ReadonlyMap<string, string>;
+    encrypt: boolean;
 }
 
 // Finished URL/Archive batches whose failed or cancelled links can be queued
@@ -1371,15 +1379,19 @@ export function retryFailedImports(activityId: string): boolean {
     importRetries.delete(activityId);
     publishImportRetries();
     if (!isCurrentDestination(retry.target)) return false;
-    enqueueBrowserImportItems(retry.items, retry.parentID, retry.target, retry.folders);
+    enqueueBrowserImportItems(retry.items, retry.parentID, retry.target, retry.folders, retry.encrypt);
     return true;
 }
 
 setImportRetryHandler(retryFailedImports);
 
-function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, seedFolders?: ReadonlyMap<string, string>): void {
+/**
+ * Queues browser and URL items. encryptChoice is the review pop-up's Encrypt
+ * checkbox for this batch; without a pop-up the Settings default applies.
+ */
+function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, seedFolders?: ReadonlyMap<string, string>, encryptChoice?: boolean): void {
     if (!items.length || !isCurrentDestination(destination)) return;
-    const encrypt = destination.personal ? (get(encryptUploads) ?? false) : false;
+    const encrypt = uploadEncryptFor(destination, encryptChoice);
     const activity = uploadActivity(destination, items.map((item) => item.name), encrypt, items.length,
         items.map((item, index) => ({ index, name: item.name, size: item.size || undefined, status: 'queued' })));
     try {

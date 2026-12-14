@@ -33,6 +33,8 @@ test('URL import review explains every row and queues only importable links', as
     await page.locator('#upload-btn').click();
     await page.locator('#upload-menu-url').click();
     const dialog = page.getByRole('dialog', { name: 'Import from URL' });
+    // Each review carries its own Encrypt choice, seeded from Settings.
+    await expect(dialog.getByRole('checkbox', { name: /^Encrypt/ })).toBeVisible();
     await dialog.getByLabel('File URLs').fill([READY, CLOUD, BLOCKED, NO_SPACE].join('\n'));
 
     await expect.poll(() => mock.calls('ResolveURLImports')).toMatchObject([

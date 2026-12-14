@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     notify: vi.fn(),
     openURLImportModal: vi.fn(),
     openURLImportReview: vi.fn(),
+    reviewChoice: vi.fn(),
     setURLImportDriveSwitcher: vi.fn((_switcher: (driveId: number) => Promise<unknown>) => () => {}),
     switchActiveChannel: vi.fn(async (_id: number) => true),
     pushTransferStart: vi.fn(),
@@ -109,6 +110,11 @@ function archiveItem(path: string, folder: string, name = path.split('/').pop() 
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // The review resolves with the rows reviewChoice returns and the payload it was opened with.
+    mocks.openURLImportReview.mockImplementation(async (...args: unknown[]) => {
+        const items = await mocks.reviewChoice(...args);
+        return items ? { items, payload: args[0] } : null;
+    });
     eventListeners.clear();
     state.activeChannel = { id: 1, title: 'Test drive', kind: 'personal' };
     state.currentFolderId = 'dest';
@@ -154,7 +160,7 @@ describe('Internet Archive import queue', () => {
             archiveItem('Documents/notes/ch2.pdf', 'Lectures/Documents/notes'),
             archiveItem('readme.txt', 'Lectures'),
         ];
-        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        mocks.reviewChoice.mockResolvedValueOnce(items);
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
 
         importURLForCurrentFolder();
@@ -182,7 +188,7 @@ describe('Internet Archive import queue', () => {
             archiveItem('Broken/b.pdf', 'Broken'),
             archiveItem('ok.pdf', ''),
         ];
-        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        mocks.reviewChoice.mockResolvedValueOnce(items);
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         const before = get(uploadActivities).length;
 
@@ -198,7 +204,7 @@ describe('Internet Archive import queue', () => {
 
     it('starts a sized batch for selections larger than 20 files', async () => {
         const items = Array.from({ length: 25 }, (_, index) => archiveItem(`f${index}.bin`, ''));
-        mocks.openURLImportModal.mockResolvedValueOnce(items);
+        mocks.reviewChoice.mockResolvedValueOnce(items);
         const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
         const before = get(uploadActivities).length;
 
@@ -210,13 +216,60 @@ describe('Internet Archive import queue', () => {
     });
 });
 
+describe('Encrypt choice in the review', () => {
+    async function importWith(encrypt: boolean | undefined): Promise<void> {
+        mocks.openURLImportReview.mockImplementationOnce(async (payload: Record<string, unknown>) => ({
+            items: [archiveItem('readme.txt', '')],
+            payload: { ...payload, encrypt },
+        }));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const before = get(uploadActivities).length;
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
+    }
+
+    afterEach(async () => {
+        const { encryptUploads } = await import('./upload-preferences');
+        encryptUploads.set(null);
+    });
+
+    it('opens the review with the Settings default and sends the batch with the pop-up choice', async () => {
+        const { encryptUploads } = await import('./upload-preferences');
+        encryptUploads.set(true);
+        await importWith(false);
+        expect(mocks.openURLImportReview.mock.calls[0][0]).toMatchObject({ personal: true, encrypt: true });
+        expect(app.ImportArchiveFileToDriveFS.mock.calls[0][6]).toBe(false);
+
+        encryptUploads.set(false);
+        await importWith(true);
+        expect(mocks.openURLImportReview.mock.calls[1][0]).toMatchObject({ encrypt: false });
+        expect(app.ImportArchiveFileToDriveFS.mock.calls[1][6]).toBe(true);
+    });
+
+    it('falls back to the Settings default when the review leaves Encrypt unset', async () => {
+        const { encryptUploads } = await import('./upload-preferences');
+        encryptUploads.set(true);
+        await importWith(undefined);
+        expect(app.ImportArchiveFileToDriveFS.mock.calls[0][6]).toBe(true);
+    });
+
+    it('never encrypts into a shared drive, whatever the default or the pop-up says', async () => {
+        const { encryptUploads } = await import('./upload-preferences');
+        encryptUploads.set(true);
+        state.activeChannel = { id: 2, title: 'Team', kind: 'shared' };
+        await importWith(true);
+        expect(mocks.openURLImportReview.mock.calls[0][0]).toMatchObject({ personal: false, encrypt: false });
+        expect(app.ImportArchiveFileToDriveFS.mock.calls[0][6]).toBe(false);
+    });
+});
+
 describe('Import destination choice', () => {
     it('keeps the plain review when Settings does not ask for a destination', async () => {
-        mocks.openURLImportModal.mockResolvedValueOnce(null);
+        mocks.reviewChoice.mockResolvedValueOnce(null);
         importURLForCurrentFolder();
-        await vi.waitFor(() => expect(mocks.openURLImportModal).toHaveBeenCalledOnce());
-        expect(mocks.openURLImportReview).not.toHaveBeenCalled();
-        expect(mocks.openURLImportModal.mock.calls[0][0]).not.toHaveProperty('destinationChoice');
+        await vi.waitFor(() => expect(mocks.reviewChoice).toHaveBeenCalledOnce());
+        expect(mocks.openURLImportReview).toHaveBeenCalledOnce();
+        expect(mocks.reviewChoice.mock.calls[0][0]).not.toHaveProperty('destinationChoice');
     });
 
     it('offers the open folder as the starting point and imports into the folder picked in the review', async () => {
@@ -236,7 +289,7 @@ describe('Import destination choice', () => {
         importURLForCurrentFolder();
         await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('done'));
 
-        expect(mocks.openURLImportModal).not.toHaveBeenCalled();
+        expect(mocks.reviewChoice).not.toHaveBeenCalled();
         expect(mocks.openURLImportReview.mock.calls[0][0]).toMatchObject({
             destination: 'Test drive / Dest',
             expectedChannelID: 1,
@@ -335,7 +388,7 @@ describe('Import destination choice', () => {
             }
             return { result: { ok: true }, files: [{ name, size: 10 }], failures: [] };
         });
-        mocks.openURLImportModal.mockResolvedValueOnce([
+        mocks.reviewChoice.mockResolvedValueOnce([
             archiveItem('Docs/a.pdf', 'Lectures/Docs'),
             archiveItem('Docs/b.pdf', 'Lectures/Docs'),
         ]);

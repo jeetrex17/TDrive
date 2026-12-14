@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "物理メモリを取得できません。安全な既定値を使用します。",
   "Save memory limit": "メモリ上限を保存",
   "Memory limit saved and applied to this process.": "メモリ上限を保存し、このプロセスに適用しました。",
-  "This setting applies now. The background service uses it after restart.": "この設定はすぐに適用されます。バックグラウンドサービスでは再起動後に使用されます。"
+  "This setting applies now. The background service uses it after restart.": "この設定はすぐに適用されます。バックグラウンドサービスでは再起動後に使用されます。",
+  "Encrypt new uploads and imports by default": "新しいアップロードとインポートをデフォルトで暗号化"
 }

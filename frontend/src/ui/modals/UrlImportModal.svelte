@@ -13,6 +13,7 @@
     import { SvelteSet } from 'svelte/reactivity';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import { importDestinationParent, urlImportModal } from './url-import-modal-store';
+    import { SHARED_DRIVE_ENCRYPTION_UNAVAILABLE, canEncryptUploadsTo } from '../../modules/encryption-capabilities';
     import {
         canSwitchURLImportDrive,
         removeURLImportReviewItem,
@@ -565,6 +566,13 @@
             : $desktopCopy('Every link in {name} is already in the list.', { name: file.name });
     }
 
+    /** This batch's Encrypt choice; transfers.ts reads it back as payload.encrypt. */
+    function setEncryptChoice(encrypt: boolean): void {
+        const payload = $view.payload;
+        if (!payload) return;
+        urlImportModal.setPayload({ ...payload, encrypt: canEncryptUploadsTo({ personal: payload.personal, driveId: payload.expectedChannelID }) && encrypt });
+    }
+
     /**
      * Queues the review. Rows that would land next to a file with the same
      * name and size are shown first so the user can skip them; if that check
@@ -763,6 +771,20 @@
                     </button>
                 {/if}
             </div>
+            {@const encryptAllowed = canEncryptUploadsTo({ personal: $view.payload.personal, driveId: $view.payload.expectedChannelID })}
+            <label class="url-import-encrypt" id="url-import-encrypt" title={encryptAllowed ? undefined : $desktopCopy(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE)}>
+                <input
+                    type="checkbox"
+                    id="url-import-encrypt-input"
+                    checked={encryptAllowed && $view.payload.encrypt === true}
+                    disabled={!encryptAllowed}
+                    onchange={(event) => setEncryptChoice(event.currentTarget.checked)}
+                />
+                <span>{$desktopCopy('Encrypt')}</span>
+                {#if !encryptAllowed}
+                    <span class="url-import-metadata">{$desktopCopy(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE)}</span>
+                {/if}
+            </label>
         {/if}
         {#if reviewItems.length > 0}
             <details class="url-import-filter" id="url-import-filter">
@@ -1000,6 +1022,7 @@
     .url-import-destination-label { flex: none; color: var(--color-text-soft); font-weight: var(--weight-medium); }
     .url-import-destination-value { flex: 1 1 10rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .url-import-destination-change { flex: none; }
+    .url-import-encrypt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--type-sm); }
     .url-import-review { display: grid; gap: var(--space-1); max-height: 220px; overflow: auto; }
     .url-import-review h4 { margin: 0; font-size: var(--type-sm); font-weight: var(--weight-semibold); }
     .url-import-row { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); }

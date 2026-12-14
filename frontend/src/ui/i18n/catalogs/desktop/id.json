@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "Memori fisik tidak tersedia; nilai default yang aman akan digunakan.",
   "Save memory limit": "Simpan batas memori",
   "Memory limit saved and applied to this process.": "Batas memori disimpan dan diterapkan ke proses ini.",
-  "This setting applies now. The background service uses it after restart.": "Pengaturan ini langsung berlaku. Layanan latar belakang akan menggunakannya setelah dimulai ulang."
+  "This setting applies now. The background service uses it after restart.": "Pengaturan ini langsung berlaku. Layanan latar belakang akan menggunakannya setelah dimulai ulang.",
+  "Encrypt new uploads and imports by default": "Enkripsi unggahan dan impor baru secara default"
 }

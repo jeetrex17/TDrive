@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "Mémoire physique indisponible ; la valeur sûre par défaut sera utilisée.",
   "Save memory limit": "Enregistrer la limite de mémoire",
   "Memory limit saved and applied to this process.": "Limite de mémoire enregistrée et appliquée à ce processus.",
-  "This setting applies now. The background service uses it after restart.": "Ce paramètre s’applique immédiatement. Le service en arrière-plan l’utilisera après son redémarrage."
+  "This setting applies now. The background service uses it after restart.": "Ce paramètre s’applique immédiatement. Le service en arrière-plan l’utilisera après son redémarrage.",
+  "Encrypt new uploads and imports by default": "Chiffrer par défaut les nouveaux envois et imports"
 }

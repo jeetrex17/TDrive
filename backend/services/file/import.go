@@ -480,7 +480,12 @@ func (s *Service) runImport(ctx context.Context, channelID int64, paths []string
 	if err != nil {
 		return err
 	}
-	if encrypt {
+	// #189 hook (uploads): shared drives encrypt through SharedDriveEncryption.
+	sharedDrive, err := s.sharedDriveEncryptedUpload(ctx, channelID, encrypt)
+	if err != nil {
+		return err
+	}
+	if encrypt && !sharedDrive {
 		masterKey, err := s.masterKeyForUpload(channelID, true)
 		clearOwnedKey(masterKey)
 		if err != nil {

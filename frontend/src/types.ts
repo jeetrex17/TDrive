@@ -148,6 +148,7 @@ export type OperationErrorCode =
     | "invalid_encryption_password"
     | "encryption_password_already_set"
     | "encryption_policy_unavailable"
+    | "shared_drive_encryption_unavailable"
     | "biometric_canceled"
     | "biometric_unavailable"
     | "biometric_invalidated"

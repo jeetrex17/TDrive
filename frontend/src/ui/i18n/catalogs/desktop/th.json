@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "ไม่พบหน่วยความจำจริง จึงใช้ค่าเริ่มต้นที่ปลอดภัย",
   "Save memory limit": "บันทึกขีดจำกัดหน่วยความจำ",
   "Memory limit saved and applied to this process.": "บันทึกขีดจำกัดหน่วยความจำและนำไปใช้กับโปรเซสนี้แล้ว",
-  "This setting applies now. The background service uses it after restart.": "การตั้งค่านี้มีผลทันที บริการเบื้องหลังจะเริ่มใช้หลังจากรีสตาร์ท"
+  "This setting applies now. The background service uses it after restart.": "การตั้งค่านี้มีผลทันที บริการเบื้องหลังจะเริ่มใช้หลังจากรีสตาร์ท",
+  "Encrypt new uploads and imports by default": "เข้ารหัสการอัปโหลดและการนำเข้าใหม่เป็นค่าเริ่มต้น"
 }

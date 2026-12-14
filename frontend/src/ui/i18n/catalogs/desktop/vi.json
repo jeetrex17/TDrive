@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "Không thể xác định bộ nhớ vật lý; đang dùng giá trị mặc định an toàn.",
   "Save memory limit": "Lưu giới hạn bộ nhớ",
   "Memory limit saved and applied to this process.": "Đã lưu giới hạn bộ nhớ và áp dụng cho tiến trình này.",
-  "This setting applies now. The background service uses it after restart.": "Thiết lập này có hiệu lực ngay. Dịch vụ chạy nền sẽ sử dụng thiết lập sau khi khởi động lại."
+  "This setting applies now. The background service uses it after restart.": "Thiết lập này có hiệu lực ngay. Dịch vụ chạy nền sẽ sử dụng thiết lập sau khi khởi động lại.",
+  "Encrypt new uploads and imports by default": "Mã hóa các lượt tải lên và nhập mới theo mặc định"
 }

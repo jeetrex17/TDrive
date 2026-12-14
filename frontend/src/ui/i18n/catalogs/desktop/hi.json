@@ -899,5 +899,6 @@
   "Physical memory unavailable; using safe default.": "भौतिक मेमोरी उपलब्ध नहीं है; सुरक्षित डिफ़ॉल्ट का उपयोग किया जा रहा है।",
   "Save memory limit": "मेमोरी सीमा सहेजें",
   "Memory limit saved and applied to this process.": "मेमोरी सीमा सहेजी गई और इस प्रक्रिया पर लागू की गई।",
-  "This setting applies now. The background service uses it after restart.": "यह सेटिंग अभी लागू होती है। बैकग्राउंड सेवा पुनः आरंभ होने के बाद इसका उपयोग करेगी।"
+  "This setting applies now. The background service uses it after restart.": "यह सेटिंग अभी लागू होती है। बैकग्राउंड सेवा पुनः आरंभ होने के बाद इसका उपयोग करेगी।",
+  "Encrypt new uploads and imports by default": "नए अपलोड और इम्पोर्ट को डिफ़ॉल्ट रूप से एन्क्रिप्ट करें"
 }

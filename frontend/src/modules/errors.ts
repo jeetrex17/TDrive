@@ -98,6 +98,11 @@ const OPERATION_PRESENTATIONS: Record<Exclude<OperationErrorCode, 'operation_fai
         title: 'Encryption unavailable',
         message: 'Encryption is unavailable for this drive.',
     },
+    shared_drive_encryption_unavailable: {
+        kind: 'unavailable',
+        title: 'Encryption unavailable',
+        message: 'Shared drive encryption is not available yet',
+    },
     biometric_canceled: {
         kind: 'canceled',
         title: 'Biometric unlock canceled',

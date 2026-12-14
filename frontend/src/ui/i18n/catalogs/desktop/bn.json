@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "শারীরিক মেমরি পাওয়া যায়নি; নিরাপদ ডিফল্ট ব্যবহার করা হচ্ছে।",
   "Save memory limit": "মেমরির সীমা সংরক্ষণ করুন",
   "Memory limit saved and applied to this process.": "মেমরির সীমা সংরক্ষণ করা হয়েছে এবং এই প্রক্রিয়ায় প্রয়োগ করা হয়েছে।",
-  "This setting applies now. The background service uses it after restart.": "এই সেটিং এখনই প্রয়োগ হয়। ব্যাকগ্রাউন্ড পরিষেবা পুনরায় চালু হলে এটি ব্যবহার করবে।"
+  "This setting applies now. The background service uses it after restart.": "এই সেটিং এখনই প্রয়োগ হয়। ব্যাকগ্রাউন্ড পরিষেবা পুনরায় চালু হলে এটি ব্যবহার করবে।",
+  "Encrypt new uploads and imports by default": "ডিফল্টভাবে নতুন আপলোড ও ইমপোর্ট এনক্রিপ্ট করুন"
 }

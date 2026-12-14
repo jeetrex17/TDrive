@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "无法获取物理内存；正在使用安全默认值。",
   "Save memory limit": "保存内存上限",
   "Memory limit saved and applied to this process.": "内存上限已保存并应用到此进程。",
-  "This setting applies now. The background service uses it after restart.": "此设置现在立即生效。后台服务将在重启后使用此设置。"
+  "This setting applies now. The background service uses it after restart.": "此设置现在立即生效。后台服务将在重启后使用此设置。",
+  "Encrypt new uploads and imports by default": "默认加密新的上传和导入"
 }

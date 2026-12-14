@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "Physischer Arbeitsspeicher nicht verfügbar; sicherer Standardwert wird verwendet.",
   "Save memory limit": "Speicherlimit speichern",
   "Memory limit saved and applied to this process.": "Speicherlimit gespeichert und auf diesen Prozess angewendet.",
-  "This setting applies now. The background service uses it after restart.": "Diese Einstellung gilt sofort. Der Hintergrunddienst verwendet sie nach einem Neustart."
+  "This setting applies now. The background service uses it after restart.": "Diese Einstellung gilt sofort. Der Hintergrunddienst verwendet sie nach einem Neustart.",
+  "Encrypt new uploads and imports by default": "Neue Uploads und Importe standardmäßig verschlüsseln"
 }

@@ -20,20 +20,21 @@ import (
 type OperationErrorCode string
 
 const (
-	OperationCodeFailed                      = "operation_failed"
-	OperationCodeBackendUnavailable          = "backend_unavailable"
-	OperationCodeEncryptionPasswordRequired  = "encryption_password_required"
-	OperationCodeInvalidEncryptionPassword   = "invalid_encryption_password"
-	OperationCodeEncryptionPasswordExists    = "encryption_password_already_set"
-	OperationCodeEncryptionPolicyUnavailable = "encryption_policy_unavailable"
-	OperationCodeCanceled                    = "canceled"
-	OperationCodeDeadlineExceeded            = "deadline_exceeded"
-	OperationCodeNotFound                    = "not_found"
-	OperationCodePermissionDenied            = "permission_denied"
-	OperationCodeAlreadyExists               = "already_exists"
-	OperationCodeInsufficientStorage         = "insufficient_storage"
-	OperationCodeNetworkUnavailable          = "network_unavailable"
-	OperationCodeFileTooLarge                = "file_too_large"
+	OperationCodeFailed                           = "operation_failed"
+	OperationCodeBackendUnavailable               = "backend_unavailable"
+	OperationCodeEncryptionPasswordRequired       = "encryption_password_required"
+	OperationCodeInvalidEncryptionPassword        = "invalid_encryption_password"
+	OperationCodeEncryptionPasswordExists         = "encryption_password_already_set"
+	OperationCodeEncryptionPolicyUnavailable      = "encryption_policy_unavailable"
+	OperationCodeSharedDriveEncryptionUnavailable = "shared_drive_encryption_unavailable"
+	OperationCodeCanceled                         = "canceled"
+	OperationCodeDeadlineExceeded                 = "deadline_exceeded"
+	OperationCodeNotFound                         = "not_found"
+	OperationCodePermissionDenied                 = "permission_denied"
+	OperationCodeAlreadyExists                    = "already_exists"
+	OperationCodeInsufficientStorage              = "insufficient_storage"
+	OperationCodeNetworkUnavailable               = "network_unavailable"
+	OperationCodeFileTooLarge                     = "file_too_large"
 )
 
 var errBackendUnavailable = errors.New("backend not ready")
@@ -166,6 +167,8 @@ func operationErrorCode(err error) OperationErrorCode {
 		return OperationCodeEncryptionPasswordExists
 	case errors.Is(err, mountpolicy.ErrEncryptionPolicyUnavailable):
 		return OperationCodeEncryptionPolicyUnavailable
+	case errors.Is(err, fileservice.ErrSharedDriveEncryptionUnavailable):
+		return OperationCodeSharedDriveEncryptionUnavailable
 	case errors.Is(err, context.Canceled):
 		return OperationCodeCanceled
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, fileservice.ErrURLDownloadTimeout):

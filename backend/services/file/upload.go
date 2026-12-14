@@ -334,12 +334,26 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 		return Metadata{}, projection.Op{}, "", err
 	}
 
-	masterKey, err := s.masterKeyForUpload(channelID, wantEncrypted)
-	defer clearOwnedKey(masterKey)
+	// #189 hook (uploads): an encrypted upload into a shared drive is sealed by
+	// SharedDriveEncryption instead of the My Drive vault.
+	sharedDrive, err := s.sharedDriveEncryptedUpload(ctx, channelID, wantEncrypted)
 	if err != nil {
 		return Metadata{}, projection.Op{}, "", err
 	}
+	var masterKey []byte
+	if !sharedDrive {
+		masterKey, err = s.masterKeyForUpload(channelID, wantEncrypted)
+		defer clearOwnedKey(masterKey)
+		if err != nil {
+			return Metadata{}, projection.Op{}, "", err
+		}
+	}
 
+	if multipart && sharedDrive {
+		// #189 hook (uploads): Seal produces one body; multipart bodies are not
+		// defined by the hook contract yet.
+		return Metadata{}, projection.Op{}, "", fmt.Errorf("%w: %s is too large for one encrypted part", ErrSharedDriveEncryptionUnavailable, filename)
+	}
 	if multipart {
 		if resumable && !wantEncrypted && sourcePath != "" && plaintextSize > s.minResumableUploadBytes() {
 			return s.startResumableUpload(ctx, uploadID, sourcePath, filename, plaintextSize, parent, channelID, peer, observer)
@@ -354,7 +368,25 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 	encrypted := wantEncrypted
 	var uploadSource io.Reader = source
 	uploadSize := plaintextSize
-	if encrypted {
+	encryptionVersion := 1
+	if encrypted && sharedDrive {
+		// #189 hook (uploads).
+		started := time.Now()
+		sealed, envelope, err := s.sealSharedDriveUpload(ctx, channelID, source, plaintextSize)
+		reportBackupTiming(ctx, "encrypt", started)
+		if err != nil {
+			return Metadata{}, projection.Op{}, "", fmt.Errorf("encrypt: %w", err)
+		}
+		defer func() {
+			_ = discardStagedTemp(sealed)
+		}()
+		if envelope.StoredSize > s.maxPartBytes() {
+			return Metadata{}, projection.Op{}, "", fmt.Errorf("%w: %s is too large for one encrypted part", ErrSharedDriveEncryptionUnavailable, filename)
+		}
+		uploadSource = sealed
+		uploadSize = envelope.StoredSize
+		encryptionVersion = envelope.EncryptionVersion
+	} else if encrypted {
 		started := time.Now()
 		tempCipher, err := s.writeCiphertextTemp(&contextReader{ctx: ctx, source: source}, plaintextSize, masterKey)
 		reportBackupTiming(ctx, "encrypt", started)
@@ -383,7 +415,7 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 	if encrypted {
 		op.Encrypted = true
 		op.PlaintextSize = plaintextSize
-		op.EncryptionVersion = 1
+		op.EncryptionVersion = encryptionVersion
 	}
 	header := projection.Format(op)
 	caption := header + "\nTDrive: " + filename

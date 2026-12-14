@@ -48,6 +48,7 @@ export const errorSources = [
     "Permission denied",
     "Request timed out",
     "Review biometric enrollment",
+    "Shared drive encryption is not available yet",
     "Sign in again",
     "Something went wrong",
     "Something went wrong. Try again.",

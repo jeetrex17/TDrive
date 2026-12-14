@@ -27,6 +27,7 @@
     import { getCacheLocation, getCacheLocationStartupIssue, getMemoryLimit, isMobilePlatform, openCacheLocation, selectCacheLocation, setMemoryLimit, useDefaultCacheLocation, type CacheLocation, type MemoryLimitMode, type MemoryLimitPreference } from '../../api';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
+    import { SHARED_DRIVE_ENCRYPTION_UNAVAILABLE, sharedDriveEncryptionAvailable } from '../../modules/encryption-capabilities';
     import { droppedPasteMode, setDroppedPasteMode } from '../../modules/drop-import-preferences';
     import {
         chooseImportDestination,
@@ -55,7 +56,7 @@
     } from '../../modules/import-download-preferences';
     import { closeSettings, openSettings, settingsView, showSettingsSection, type SettingsSection } from './settings-store';
     import { locale, localePreference, setLocalePreference } from '../i18n/locale-store';
-    import { desktopText } from '../i18n/desktop-copy';
+    import { desktopCopy, desktopText } from '../i18n/desktop-copy';
     import { isLocale, localeDirection, localeOptions, translate, type MessageKey } from '../i18n/messages';
 
     interface Props {
@@ -443,6 +444,12 @@
                                 </span>
                             </div>
                         </div>
+                        <SwitchRow
+                            title={$desktopCopy('Encrypt new uploads and imports by default')}
+                            description={sharedDriveEncryptionAvailable ? '' : $desktopCopy(SHARED_DRIVE_ENCRYPTION_UNAVAILABLE)}
+                            checked={$encryptUploads === true}
+                            onchange={(checked) => setEncryptUploads(checked)}
+                        />
                         <SwitchRow
                             title="Choose where imports are saved"
                             description="Import from URL, Internet Archive and reviewed drops show a Save to picker: pick or create any folder, in any of your drives. Off saves to the open folder."

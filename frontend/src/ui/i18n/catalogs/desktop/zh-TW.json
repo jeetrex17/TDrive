@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "無法取得實體記憶體；將使用安全的預設值。",
   "Save memory limit": "儲存記憶體上限",
   "Memory limit saved and applied to this process.": "記憶體上限已儲存並套用至此程序。",
-  "This setting applies now. The background service uses it after restart.": "此設定會立即套用。背景服務將在重新啟動後使用此設定。"
+  "This setting applies now. The background service uses it after restart.": "此設定會立即套用。背景服務將在重新啟動後使用此設定。",
+  "Encrypt new uploads and imports by default": "預設加密新的上傳與匯入"
 }

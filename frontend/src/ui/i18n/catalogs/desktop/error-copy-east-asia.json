@@ -79,7 +79,8 @@
     "You can't add to this drive.": "このドライブに追加することはできません",
     "You don't have permission to do that.": "この操作を行う権限がありません。",
     "You were removed from this drive.": "このドライブから削除されました",
-    "Your Telegram session expired. Sign in again.": "Telegramセッションが期限切れです。再ログインしてください"
+    "Your Telegram session expired. Sign in again.": "Telegramセッションが期限切れです。再ログインしてください",
+    "Shared drive encryption is not available yet": "共有ドライブの暗号化はまだ利用できません"
   },
   "ko": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "다른 생체 인식 요청이 활성화되어 있습니다. 완료하거나 취소한 후 다시 시도하세요.",
@@ -161,7 +162,8 @@
     "You can't add to this drive.": "이 드라이브에 파일을 추가할 수 없습니다.",
     "You don't have permission to do that.": "이 작업을 수행할 권한이 없습니다.",
     "You were removed from this drive.": "이 작업을 수행할 권한이 없습니다.,",
-    "Your Telegram session expired. Sign in again.": "당신의 Telegram 세션이 만료되었습니다. 다시 로그인하세요."
+    "Your Telegram session expired. Sign in again.": "당신의 Telegram 세션이 만료되었습니다. 다시 로그인하세요.",
+    "Shared drive encryption is not available yet": "공유 드라이브 암호화는 아직 사용할 수 없습니다"
   },
   "zh-CN": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "另一个生物识别验证请求尚未结束。请完成或取消该验证后重试。",
@@ -243,7 +245,8 @@
     "You can't add to this drive.": "您无法添加到此驱动器。",
     "You don't have permission to do that.": "你没有执行此操作的权限。",
     "You were removed from this drive.": "您已从此驱动器中删除。",
-    "Your Telegram session expired. Sign in again.": "您的Telegram会话已过期。 再次登录。"
+    "Your Telegram session expired. Sign in again.": "您的Telegram会话已过期。 再次登录。",
+    "Shared drive encryption is not available yet": "共享云盘暂不支持加密"
   },
   "zh-TW": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "另一個生物辨識驗證要求尚未結束。請完成或取消該驗證後再試一次。",
@@ -325,6 +328,7 @@
     "You can't add to this drive.": "您無法添加到此驅動器。",
     "You don't have permission to do that.": "你沒有執行此操作的權限。",
     "You were removed from this drive.": "您已從此驅動器中刪除。",
-    "Your Telegram session expired. Sign in again.": "您的Telegram會議已過期。 再次登入。"
+    "Your Telegram session expired. Sign in again.": "您的Telegram會議已過期。 再次登入。",
+    "Shared drive encryption is not available yet": "共用雲端硬碟尚不支援加密"
   }
 }

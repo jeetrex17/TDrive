@@ -79,7 +79,8 @@
     "You can't add to this drive.": "لا يمكنك إضافة إلى هذا الجهاز.",
     "You don't have permission to do that.": "ليست لديك صلاحية تنفيذ هذا الإجراء.",
     "You were removed from this drive.": "تم حذفك من هذا الجهاز.",
-    "Your Telegram session expired. Sign in again.": "جلسة Telegram الخاصة بك انتهت. قم بتسجيل الدخول مرة أخرى."
+    "Your Telegram session expired. Sign in again.": "جلسة Telegram الخاصة بك انتهت. قم بتسجيل الدخول مرة أخرى.",
+    "Shared drive encryption is not available yet": "تشفير مساحات التخزين المشتركة غير متاح بعد"
   },
   "fa": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "درخواست دیگری برای احراز هویت بیومتریک فعال است. آن را تکمیل یا لغو کنید و دوباره تلاش کنید.",
@@ -161,7 +162,8 @@
     "You can't add to this drive.": "نمی‌توانید به این درایو اضافه کنید.",
     "You don't have permission to do that.": "اجازهٔ انجام این کار را ندارید.",
     "You were removed from this drive.": "شما از این درایو حذف شده‌اید.",
-    "Your Telegram session expired. Sign in again.": "نشست Telegram شما منقضی شده است. دوباره وارد شوید."
+    "Your Telegram session expired. Sign in again.": "نشست Telegram شما منقضی شده است. دوباره وارد شوید.",
+    "Shared drive encryption is not available yet": "رمزنگاری درایو مشترک هنوز در دسترس نیست"
   },
   "he": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "הצעד הביומטרי הבא פעיל. השלים או ביטל אותו, ואז נסה שוב.",
@@ -243,7 +245,8 @@
     "You can't add to this drive.": "אינך יכול להוסיף לדיסק הזה.",
     "You don't have permission to do that.": "אין לך הרשאה לבצע את הפעולה הזו.",
     "You were removed from this drive.": "נעלמת מהדיסק הזה.",
-    "Your Telegram session expired. Sign in again.": "השיחה שלך עם Telegram פגמה. חייג שוב."
+    "Your Telegram session expired. Sign in again.": "השיחה שלך עם Telegram פגמה. חייג שוב.",
+    "Shared drive encryption is not available yet": "הצפנה של כוננים משותפים עדיין אינה זמינה"
   },
   "pl": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Aktywny jest kolejny prompt biometryczny. Zakończ lub odwołaj, a następnie spróbuj ponownie.",
@@ -325,7 +328,8 @@
     "You can't add to this drive.": "Nie możesz dodać do tego dysku.",
     "You don't have permission to do that.": "Nie masz uprawnień do wykonania tej czynności.",
     "You were removed from this drive.": "Zostałeś usunięty z tego dysku.",
-    "Your Telegram session expired. Sign in again.": "Twoja sesja Telegramu wygasła. Zaloguj się ponownie."
+    "Your Telegram session expired. Sign in again.": "Twoja sesja Telegramu wygasła. Zaloguj się ponownie.",
+    "Shared drive encryption is not available yet": "Szyfrowanie dysków współdzielonych nie jest jeszcze dostępne"
   },
   "ru": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Активен еще один биометрический запрос. Завершите или отмените его, а затем попробуйте снова.",
@@ -407,7 +411,8 @@
     "You can't add to this drive.": "Вы не можете добавлять в этот диск.",
     "You don't have permission to do that.": "У вас нет разрешения на это действие.",
     "You were removed from this drive.": "Вас удалили из этого диска.",
-    "Your Telegram session expired. Sign in again.": "Ваша сессия Telegram истекла. Войдите снова."
+    "Your Telegram session expired. Sign in again.": "Ваша сессия Telegram истекла. Войдите снова.",
+    "Shared drive encryption is not available yet": "Шифрование общих дисков пока недоступно"
   },
   "tr": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Başka bir biyometrik komut aktif. Bitirin veya iptal edin, sonra tekrar deneyin.",
@@ -489,7 +494,8 @@
     "You can't add to this drive.": "Bu sürücüye ekleme yapamazsınız.",
     "You don't have permission to do that.": "Bu işlemi yapma izniniz yok.",
     "You were removed from this drive.": "Bu sürücüden çıkarıldınız.",
-    "Your Telegram session expired. Sign in again.": "Telegram oturumu sona erdi. Yeniden giriş yapın."
+    "Your Telegram session expired. Sign in again.": "Telegram oturumu sona erdi. Yeniden giriş yapın.",
+    "Shared drive encryption is not available yet": "Paylaşılan sürücü şifrelemesi henüz kullanılamıyor"
   },
   "uk": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Активний інструмент біометричної автентифікації. Завершіть або скасуйте його, а потім спробуйте знову.",
@@ -571,6 +577,7 @@
     "You can't add to this drive.": "Ви не можете додати до цього диска.",
     "You don't have permission to do that.": "У вас немає дозволу на цю дію.",
     "You were removed from this drive.": "Вас видалили з цього диска.",
-    "Your Telegram session expired. Sign in again.": "Ваша сесія Telegram закінчилася. Ввійдіть знову."
+    "Your Telegram session expired. Sign in again.": "Ваша сесія Telegram закінчилася. Ввійдіть знову.",
+    "Shared drive encryption is not available yet": "Шифрування спільних дисків поки недоступне"
   }
 }

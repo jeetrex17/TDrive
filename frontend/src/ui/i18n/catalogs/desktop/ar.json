@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "الذاكرة الفعلية غير متاحة؛ سيتم استخدام القيمة الافتراضية الآمنة.",
   "Save memory limit": "حفظ حد الذاكرة",
   "Memory limit saved and applied to this process.": "تم حفظ حد الذاكرة وتطبيقه على هذه العملية.",
-  "This setting applies now. The background service uses it after restart.": "يُطبَّق هذا الإعداد الآن. ستستخدمه خدمة الخلفية بعد إعادة التشغيل."
+  "This setting applies now. The background service uses it after restart.": "يُطبَّق هذا الإعداد الآن. ستستخدمه خدمة الخلفية بعد إعادة التشغيل.",
+  "Encrypt new uploads and imports by default": "تشفير عمليات الرفع والاستيراد الجديدة افتراضيًا"
 }

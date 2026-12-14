@@ -79,7 +79,8 @@
     "You can't add to this drive.": "আপনি এই ড্রাইভে কিছু যোগ করতে পারবেন না",
     "You don't have permission to do that.": "এই কাজটি করার অনুমতি আপনার নেই।",
     "You were removed from this drive.": "আপনাকে এই ড্রাইভ থেকে বাদ দেওয়া হয়েছে",
-    "Your Telegram session expired. Sign in again.": "আপনার Telegram সেশনের মেয়াদ শেষ হয়েছে। আবার সাইন ইন করুন।"
+    "Your Telegram session expired. Sign in again.": "আপনার Telegram সেশনের মেয়াদ শেষ হয়েছে। আবার সাইন ইন করুন।",
+    "Shared drive encryption is not available yet": "শেয়ার করা ড্রাইভের এনক্রিপশন এখনো উপলব্ধ নয়"
   },
   "hi": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "एक और बायोमेट्रिक प्रमाणीकरण अनुरोध खुला है। उसे पूरा या रद्द करके फिर कोशिश करें।",
@@ -161,7 +162,8 @@
     "You can't add to this drive.": "आप इस ड्राइव में नहीं जोड़ सकते।",
     "You don't have permission to do that.": "आपके पास यह कार्रवाई करने की अनुमति नहीं है।",
     "You were removed from this drive.": "आपको इस ड्राइव से हटा दिया गया था।",
-    "Your Telegram session expired. Sign in again.": "आपका Telegram सत्र समाप्त हो गया है। फिर से साइन इन करें।"
+    "Your Telegram session expired. Sign in again.": "आपका Telegram सत्र समाप्त हो गया है। फिर से साइन इन करें।",
+    "Shared drive encryption is not available yet": "शेयर की गई ड्राइव के लिए एन्क्रिप्शन अभी उपलब्ध नहीं है"
   },
   "id": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Prompt biometrik lain aktif. Selesaikan atau batalkan, lalu coba lagi.",
@@ -243,7 +245,8 @@
     "You can't add to this drive.": "Anda tidak bisa menambahkan ke drive ini.",
     "You don't have permission to do that.": "Anda tidak memiliki izin untuk melakukan tindakan ini.",
     "You were removed from this drive.": "Anda telah dihapus dari drive ini.",
-    "Your Telegram session expired. Sign in again.": "Sesi Telegram Anda habis. Masuk lagi."
+    "Your Telegram session expired. Sign in again.": "Sesi Telegram Anda habis. Masuk lagi.",
+    "Shared drive encryption is not available yet": "Enkripsi drive bersama belum tersedia"
   },
   "th": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "มีคำขอการยืนยันทางชีวภาพอีกหนึ่งอยู่。ทำการเสร็จสิ้นหรือยกเลิกก่อน จากนั้นลองอีกครั้ง。",
@@ -325,7 +328,8 @@
     "You can't add to this drive.": "คุณไม่สามารถเพิ่มสิ่งนี้เข้าไปใน drive ได้",
     "You don't have permission to do that.": "คุณไม่มีสิทธิ์ดำเนินการนี้",
     "You were removed from this drive.": "คุณถูกลบออกจาก drive นี้",
-    "Your Telegram session expired. Sign in again.": "เซสชัน Telegram ของคุณหมดอายุ ลงชื่อเข้าใช้งานอีกครั้ง"
+    "Your Telegram session expired. Sign in again.": "เซสชัน Telegram ของคุณหมดอายุ ลงชื่อเข้าใช้งานอีกครั้ง",
+    "Shared drive encryption is not available yet": "ยังไม่รองรับการเข้ารหัสไดรฟ์ที่แชร์"
   },
   "ur": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "بایومیٹرک تصدیق کی ایک اور درخواست کھلی ہے۔ اسے مکمل یا منسوخ کریں، پھر دوبارہ کوشش کریں۔",
@@ -407,7 +411,8 @@
     "You can't add to this drive.": "آپ اس ڈرائیو میں مواد شامل نہیں کر سکتے۔",
     "You don't have permission to do that.": "آپ کو یہ کام کرنے کی اجازت نہیں ہے۔",
     "You were removed from this drive.": "آپ کو اس ڈرائیو سے ہٹا دیا گیا ہے۔",
-    "Your Telegram session expired. Sign in again.": "آپ کا Telegram سیشن ختم ہو گیا ہے۔ دوبارہ سائن ان کریں۔"
+    "Your Telegram session expired. Sign in again.": "آپ کا Telegram سیشن ختم ہو گیا ہے۔ دوبارہ سائن ان کریں۔",
+    "Shared drive encryption is not available yet": "شیئر کردہ ڈرائیو کی انکرپشن ابھی دستیاب نہیں ہے"
   },
   "vi": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Một lệnh nhận dạng sinh trắc học đang hoạt động. Hoàn thành hoặc hủy nó, sau đó thử lại.",
@@ -489,6 +494,7 @@
     "You can't add to this drive.": "Bạn không thể thêm vào ổ đĩa này.",
     "You don't have permission to do that.": "Bạn không có quyền thực hiện thao tác này.",
     "You were removed from this drive.": "Bạn đã bị loại khỏi ổ đĩa này.",
-    "Your Telegram session expired. Sign in again.": "Chương trình Telegram của bạn đã hết thời. Đăng nhập lại."
+    "Your Telegram session expired. Sign in again.": "Chương trình Telegram của bạn đã hết thời. Đăng nhập lại.",
+    "Shared drive encryption is not available yet": "Chưa hỗ trợ mã hóa cho ổ dùng chung"
   }
 }

@@ -886,5 +886,6 @@
   "Physical memory unavailable; using safe default.": "Fysiek geheugen niet beschikbaar; de veilige standaardwaarde wordt gebruikt.",
   "Save memory limit": "Geheugenlimiet opslaan",
   "Memory limit saved and applied to this process.": "Geheugenlimiet opgeslagen en toegepast op dit proces.",
-  "This setting applies now. The background service uses it after restart.": "Deze instelling wordt nu toegepast. De achtergrondservice gebruikt deze na opnieuw opstarten."
+  "This setting applies now. The background service uses it after restart.": "Deze instelling wordt nu toegepast. De achtergrondservice gebruikt deze na opnieuw opstarten.",
+  "Encrypt new uploads and imports by default": "Nieuwe uploads en imports standaard versleutelen"
 }
