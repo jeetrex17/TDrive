@@ -207,6 +207,13 @@ func (s *Service) sharedCopyPeer(ctx context.Context, source sharedCopySelection
 }
 
 func (s *Service) sharedCopyManagedFile(ctx context.Context, source sharedCopySelection) (projection.DownloadFile, error) {
+	return s.driveCopyManagedFile(ctx, source, false)
+}
+
+// driveCopyManagedFile reads the pinned revision of a managed drive file.
+// Encrypted revisions are accepted only for the transform path, which decides
+// per drive kind whether it can read them.
+func (s *Service) driveCopyManagedFile(ctx context.Context, source sharedCopySelection, allowEncrypted bool) (projection.DownloadFile, error) {
 	file, found, err := projection.FileDownloadRefContext(ctx, s.DB, source.driveID, source.fileID)
 	if err != nil {
 		return projection.DownloadFile{}, err
@@ -214,7 +221,7 @@ func (s *Service) sharedCopyManagedFile(ctx context.Context, source sharedCopySe
 	if !found || file.Revision != source.revision {
 		return projection.DownloadFile{}, channelsource.ErrCopyChanged
 	}
-	if file.Encrypted || file.EncryptionVersion != 0 || file.StoredSize <= 0 {
+	if file.StoredSize <= 0 || (!allowEncrypted && (file.Encrypted || file.EncryptionVersion != 0)) {
 		return projection.DownloadFile{}, channelsource.ErrCopyNotAllowed
 	}
 	if len(file.Parts) == 0 {

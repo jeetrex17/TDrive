@@ -857,6 +857,9 @@ func (e *Engine) newFileService() *fileservice.Service {
 		Thumbs:               thumbs,
 		CacheNamespace:       cacheNamespace,
 		MaxConcurrentUploads: e.maxUploads,
+		// Shared-drive encryption (upstream #189) registers here once it exists:
+		// SharedDriveEncryption: <implementation of fileservice.SharedDriveEncryption>,
+		// While unset, Copy to refuses to encrypt into or decrypt out of shared drives.
 	}
 }
 

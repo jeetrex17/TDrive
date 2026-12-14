@@ -303,16 +303,18 @@ func (s *Service) createSourceCopyJobs(ctx context.Context, channelID, accountID
 			BatchID:   batchID,
 			StartedAt: s.now().Unix(),
 			Stage:     copyStageQueued,
+			Transform: sourceCopyTransform(item.Encryption),
 		}
 		if job.Result.Name != "" {
 			job.Result.Name = NormalizeSourceCopyName(job.Result.Name)
 		}
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO source_copy_jobs(id, channel_id, account_id, peer_kind, peer_id, generation,
-				message_id, identity, parent_id, started_at, name, status, batch_id, stage)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				message_id, identity, parent_id, started_at, name, status, batch_id, stage, transform)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`, job.Result.ID, channelID, accountID, job.Source.PeerKind, job.Source.PeerID, job.Source.Generation,
-			job.Source.MsgID, job.Source.Identity, parent, job.StartedAt, job.Result.Name, job.Result.Status, batchID, job.Stage)
+			job.Source.MsgID, job.Source.Identity, parent, job.StartedAt, job.Result.Name, job.Result.Status, batchID, job.Stage,
+			job.Transform)
 		if err != nil {
 			return nil, fmt.Errorf("record selected Telegram file: %w", err)
 		}

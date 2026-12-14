@@ -18,6 +18,9 @@ const SourceCopyBatchLimit = 50
 type SourceCopyInput struct {
 	Source channelsource.CopySource `json:"source"`
 	Name   string                   `json:"name"`
+	// Encryption is SourceCopyKeep (empty), SourceCopyEncrypt or
+	// SourceCopyDecrypt. Keep resends the source body unchanged.
+	Encryption string `json:"encryption,omitempty"`
 }
 
 type SourceCopyResult struct {
@@ -55,7 +58,8 @@ func NormalizeSourceCopyName(name string) string {
 }
 
 // StartSourceCopies records the selection before attempting any remote writes.
-// It only creates plaintext copies. The caller must first confirm that mode.
+// Each item's Encryption selects the destination body format; the default
+// keeps the source body. The caller must first confirm a decrypting copy.
 func (s *Service) StartSourceCopies(ctx context.Context, channelID, accountID int64, parent string, items []SourceCopyInput, deps SourceCopyDependencies, batchID string) ([]SourceCopyResult, error) {
 	if !validSourceCopyBatchID(batchID) {
 		return nil, SourceCopyPreflightError{errors.New("Invalid copy batch")}
@@ -70,6 +74,9 @@ func (s *Service) StartSourceCopies(ctx context.Context, channelID, accountID in
 	defer release()
 	worker, err := s.newSourceCopyWorker(ctx, channelID, accountID, deps)
 	if err != nil {
+		return nil, SourceCopyPreflightError{err}
+	}
+	if err := worker.preflightCopyTransforms(ctx, items); err != nil {
 		return nil, SourceCopyPreflightError{err}
 	}
 	if err := worker.sync(ctx); err != nil {

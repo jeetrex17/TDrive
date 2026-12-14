@@ -139,6 +139,9 @@ type Service struct {
 	// GUI/import/daemon calls and hidden mount writes. Set it before the first
 	// upload; <= 0 uses defaultUploadConcurrency.
 	MaxConcurrentUploads int
+	// SharedDriveEncryption is the inert shared-drive encryption hook (upstream
+	// #189). Nil means unavailable; see shared_drive_encryption.go.
+	SharedDriveEncryption SharedDriveEncryption
 	// photoSnapshotBudget is an isolated budget seam for package tests. Production
 	// leaves it nil and uses the process-wide memory budget.
 	photoSnapshotBudget *memorylimit.Budget

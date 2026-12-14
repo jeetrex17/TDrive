@@ -44,6 +44,11 @@ func (job sourceCopyJob) bodyIDs() []int64 {
 }
 
 func (job sourceCopyJob) startedBody() bool {
+	// Transformed bodies are uploaded, so their receipts carry no source
+	// document; any recorded part means an upload was attempted.
+	if job.transforms() && len(job.Parts) > 0 {
+		return true
+	}
 	return slices.ContainsFunc(job.Parts, func(part sourceCopyPart) bool { return part.DocumentID != 0 })
 }
 
@@ -78,7 +83,18 @@ func (w *sourceCopyWorker) prepareBodies(ctx context.Context, job sourceCopyJob)
 		job = reconciled
 	}
 	if !job.hasBodies() {
-		prepared, stopped, err := w.sendMissingBodies(ctx, job)
+		send := w.sendMissingBodies
+		if job.transforms() {
+			send = w.transformBodies
+		}
+		prepared, stopped, err := send(ctx, job)
+		if stopped || err != nil {
+			return prepared, stopped, err
+		}
+		job = prepared
+	} else if job.transforms() && slices.ContainsFunc(job.Parts, func(part sourceCopyPart) bool { return part.DocumentID == 0 }) {
+		// An upload accepted before its documents were pinned.
+		prepared, stopped, err := w.pinTransformedBodies(ctx, job)
 		if stopped || err != nil {
 			return prepared, stopped, err
 		}
@@ -328,7 +344,7 @@ func (w sourceCopyWorker) projectedBodies(ctx context.Context, job sourceCopyJob
 			return nil, errors.New("Unexpected destination attachment")
 		}
 		expected := job.Parts[part.PartIndex]
-		if expected.DocumentID == 0 || expected.Size != part.Size || (expected.BodyID > 0 && expected.BodyID != part.MsgID) {
+		if (expected.DocumentID == 0 && !job.transforms()) || expected.Size != part.Size || (expected.BodyID > 0 && expected.BodyID != part.MsgID) {
 			return nil, errors.New("Destination attachment no longer matches the receipt")
 		}
 		receipts[part.PartIndex] = part.MsgID

@@ -12,12 +12,22 @@ import (
 const sourceCopyNameAttempts = 200
 
 func (job sourceCopyJob) commitOp() projection.Op {
-	return projection.Op{
+	op := projection.Op{
 		Type: projection.OpFileCommit, ProtocolVersion: 1,
 		OpID:   job.commitOpID(job.Attempt),
 		Parent: job.Result.ParentID, Name: job.Candidate,
 		UploadUUID: job.bodyUUID(), PartCount: len(job.Parts), FileSize: job.size(), FileUploadTime: job.StartedAt,
 	}
+	// Legacy resend rows leave these zero, so their commit text is unchanged.
+	// This mirrors mountadapter.applyBody.
+	op.PlaintextSize = job.PlaintextSize
+	op.Encrypted = job.DestEncrypted
+	if job.DestEncrypted {
+		op.EncryptionVersion = 1
+	} else {
+		op.ContentHash = job.ContentHash
+	}
+	return op
 }
 
 func (job sourceCopyJob) commitOpID(attempt int) string {
