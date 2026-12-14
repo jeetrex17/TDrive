@@ -887,5 +887,17 @@
   "Save memory limit": "حفظ حد الذاكرة",
   "Memory limit saved and applied to this process.": "تم حفظ حد الذاكرة وتطبيقه على هذه العملية.",
   "This setting applies now. The background service uses it after restart.": "يُطبَّق هذا الإعداد الآن. ستستخدمه خدمة الخلفية بعد إعادة التشغيل.",
-  "Encrypt new uploads and imports by default": "تشفير عمليات الرفع والاستيراد الجديدة افتراضيًا"
+  "Encrypt new uploads and imports by default": "تشفير عمليات الرفع والاستيراد الجديدة افتراضيًا",
+  "Forgot password?": "هل نسيت كلمة المرور؟",
+  "Reset password": "إعادة تعيين كلمة المرور",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "طريقة استرداد مؤقتة. يُرسل الرمز إلى الرسائل المحفوظة في Telegram.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "لا يمكن فتح ملفاتك المشفرة الحالية بدون كلمة المرور القديمة. ستُنشأ خزنة جديدة. ستبقى الملفات القديمة غير قابلة للقراءة ما لم تتذكر كلمة المرور القديمة لاحقًا.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "سيرسل TDrive رمزًا لمرة واحدة إلى الرسائل المحفوظة في Telegram. أدخله هنا مع كلمة مرور تشفير جديدة.",
+  "Resend code in {seconds}s": "إعادة إرسال الرمز بعد {seconds} ث",
+  "Resend code": "إعادة إرسال الرمز",
+  "Send code to Saved Messages": "إرسال الرمز إلى الرسائل المحفوظة",
+  "6-digit code": "رمز من 6 أرقام",
+  "Type RESET to confirm": "اكتب RESET للتأكيد",
+  "Encryption password reset": "أُعيد تعيين كلمة مرور التشفير",
+  "Code sent. It expires in 10 minutes.": "أُرسل الرمز. تنتهي صلاحيته بعد 10 دقائق."
 }

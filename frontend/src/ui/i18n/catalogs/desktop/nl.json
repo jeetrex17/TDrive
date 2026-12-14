@@ -887,5 +887,17 @@
   "Save memory limit": "Geheugenlimiet opslaan",
   "Memory limit saved and applied to this process.": "Geheugenlimiet opgeslagen en toegepast op dit proces.",
   "This setting applies now. The background service uses it after restart.": "Deze instelling wordt nu toegepast. De achtergrondservice gebruikt deze na opnieuw opstarten.",
-  "Encrypt new uploads and imports by default": "Nieuwe uploads en imports standaard versleutelen"
+  "Encrypt new uploads and imports by default": "Nieuwe uploads en imports standaard versleutelen",
+  "Forgot password?": "Wachtwoord vergeten?",
+  "Reset password": "Wachtwoord opnieuw instellen",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "Tijdelijke herstelmethode. De code wordt naar je Opgeslagen berichten in Telegram gestuurd.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "Je bestaande versleutelde bestanden kunnen niet worden geopend zonder het oude wachtwoord. Er wordt een nieuwe kluis gemaakt. Oude bestanden blijven onleesbaar, tenzij je het oude wachtwoord later weer weet.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive stuurt een eenmalige code naar je Opgeslagen berichten in Telegram. Vul die hier in met een nieuw versleutelingswachtwoord.",
+  "Resend code in {seconds}s": "Code opnieuw versturen over {seconds} s",
+  "Resend code": "Code opnieuw versturen",
+  "Send code to Saved Messages": "Code naar Opgeslagen berichten sturen",
+  "6-digit code": "Code van 6 cijfers",
+  "Type RESET to confirm": "Typ RESET om te bevestigen",
+  "Encryption password reset": "Versleutelingswachtwoord opnieuw ingesteld",
+  "Code sent. It expires in 10 minutes.": "Code verstuurd. Hij verloopt over 10 minuten."
 }

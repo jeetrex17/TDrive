@@ -398,6 +398,18 @@ export interface OperationResult {
 }
 
 /**
+ * PasswordResetResult is the envelope for the Saved Messages reset calls.
+ * Mode is "rewrap" (files stay readable) or "new_vault" (old files stay
+ * unreadable). ExpiresAt and ResendAt are Unix milliseconds, zero when unset.
+ */
+export interface PasswordResetResult {
+    "result": OperationResult;
+    "mode": string;
+    "expires_at": number;
+    "resend_at": number;
+}
+
+/**
  * PendingJoinInfo is a local record for approval-required invite links where
  * the current Telegram account has requested access but is not a member yet.
  */

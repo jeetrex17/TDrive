@@ -45,6 +45,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	tdcrypto "TDrive/backend/crypto"
 	"TDrive/backend/datadir"
@@ -78,6 +79,9 @@ type Config struct {
 	// the local encryption config is absent. It prevents stale projections from
 	// creating an unrelated replacement master key.
 	EnsurePolicy mountpolicy.RefreshFunc
+	// SendSavedMessage delivers the temporary password reset code to the
+	// signed-in account's Saved Messages. Nil disables code delivery.
+	SendSavedMessage SendSavedMessageFunc
 }
 
 type Service struct {
@@ -89,6 +93,12 @@ type Service struct {
 	masterKey         []byte
 	kdfMu             sync.Mutex
 	deriveKEK         deriveKEKFunc
+	sendSavedMessage  SendSavedMessageFunc
+	// TEMPORARY: Saved Messages reset state; see password_reset.go.
+	resetMu         sync.Mutex
+	reset           *passwordResetState
+	resetLastIssued time.Time
+	now             func() time.Time
 }
 
 func NewService(cfg Config) *Service {
@@ -98,6 +108,7 @@ func NewService(cfg Config) *Service {
 		emitOp:            cfg.EmitOp,
 		ensurePolicy:      cfg.EnsurePolicy,
 		deriveKEK:         tdcrypto.DeriveKEK,
+		sendSavedMessage:  cfg.SendSavedMessage,
 	}
 }
 

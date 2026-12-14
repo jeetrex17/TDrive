@@ -887,5 +887,17 @@
   "Save memory limit": "Bellek sınırını kaydet",
   "Memory limit saved and applied to this process.": "Bellek sınırı kaydedildi ve bu işleme uygulandı.",
   "This setting applies now. The background service uses it after restart.": "Bu ayar şimdi uygulanır. Arka plan hizmeti yeniden başlatıldıktan sonra kullanır.",
-  "Encrypt new uploads and imports by default": "Yeni yüklemeleri ve içe aktarmaları varsayılan olarak şifrele"
+  "Encrypt new uploads and imports by default": "Yeni yüklemeleri ve içe aktarmaları varsayılan olarak şifrele",
+  "Forgot password?": "Parolanızı mı unuttunuz?",
+  "Reset password": "Parolayı sıfırla",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "Geçici kurtarma yöntemi. Kod, Telegram'daki Kayıtlı Mesajlar'ınıza gönderilir.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "Mevcut şifreli dosyalarınız eski parola olmadan açılamaz. Yeni bir kasa oluşturulacak. Eski parolayı daha sonra hatırlamazsanız eski dosyalar okunamaz kalır.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive, Telegram'daki Kayıtlı Mesajlar'ınıza tek kullanımlık bir kod gönderecek. Kodu yeni bir şifreleme parolasıyla birlikte buraya girin.",
+  "Resend code in {seconds}s": "{seconds} sn sonra kodu yeniden gönder",
+  "Resend code": "Kodu yeniden gönder",
+  "Send code to Saved Messages": "Kodu Kayıtlı Mesajlar'a gönder",
+  "6-digit code": "6 haneli kod",
+  "Type RESET to confirm": "Onaylamak için RESET yazın",
+  "Encryption password reset": "Şifreleme parolası sıfırlandı",
+  "Code sent. It expires in 10 minutes.": "Kod gönderildi. 10 dakika içinde geçerliliğini yitirir."
 }

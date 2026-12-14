@@ -36,6 +36,9 @@ import {
     ChangeEncryptionPassword as rawChangeEncryptionPassword,
     CreateEncryptionPassword as rawCreateEncryptionPassword,
     EncryptionStatus as rawEncryptionStatus,
+    PasswordResetMode as rawPasswordResetMode,
+    RequestPasswordResetCode as rawRequestPasswordResetCode,
+    ResetPasswordWithCode as rawResetPasswordWithCode,
     UseEncryptionPassword as rawUseEncryptionPassword,
 } from "../../bindings/TDrive/internal/app/encryptionservice";
 import type { FileMetaData, Folder, SearchResult } from "../../bindings/TDrive/backend/models";
@@ -310,6 +313,46 @@ export async function changeEncryptionPassword(currentPassword: string, newPassw
     return normalizeOperationResult(
         await invokeBackend(rawChangeEncryptionPassword, currentPassword, newPassword, hint),
         "Could not change encryption password",
+    );
+}
+
+// TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native
+// recovery design. The code only proves control of the signed-in Telegram
+// session; it does not add cryptographic protection.
+export type PasswordResetMode = "rewrap" | "new_vault";
+
+export interface PasswordResetView {
+    result: OperationResult;
+    mode: PasswordResetMode | "";
+    /** Unix milliseconds; 0 when unknown. */
+    expiresAt: number;
+    /** Unix milliseconds; 0 when unknown. */
+    resendAt: number;
+}
+
+export function normalizePasswordResetView(value: unknown, fallbackMessage: string): PasswordResetView {
+    const raw = asRecord(value);
+    const mode = raw.mode === "rewrap" || raw.mode === "new_vault" ? raw.mode : "";
+    return {
+        result: normalizeOperationResult(raw.result, fallbackMessage),
+        mode,
+        expiresAt: nonNegativeNumber(raw.expires_at),
+        resendAt: nonNegativeNumber(raw.resend_at),
+    };
+}
+
+export async function getPasswordResetMode(): Promise<PasswordResetView> {
+    return normalizePasswordResetView(await invokeBackend(rawPasswordResetMode), "Could not check password reset");
+}
+
+export async function requestPasswordResetCode(): Promise<PasswordResetView> {
+    return normalizePasswordResetView(await invokeBackend(rawRequestPasswordResetCode), "Could not send reset code");
+}
+
+export async function resetPasswordWithCode(code: string, newPassword: string, hint: string, confirmDataLoss: boolean): Promise<PasswordResetView> {
+    return normalizePasswordResetView(
+        await invokeBackend(rawResetPasswordWithCode, code, newPassword, hint, confirmDataLoss),
+        "Could not reset encryption password",
     );
 }
 

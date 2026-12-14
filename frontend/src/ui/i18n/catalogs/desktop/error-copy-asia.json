@@ -80,7 +80,18 @@
     "You don't have permission to do that.": "এই কাজটি করার অনুমতি আপনার নেই।",
     "You were removed from this drive.": "আপনাকে এই ড্রাইভ থেকে বাদ দেওয়া হয়েছে",
     "Your Telegram session expired. Sign in again.": "আপনার Telegram সেশনের মেয়াদ শেষ হয়েছে। আবার সাইন ইন করুন।",
-    "Shared drive encryption is not available yet": "শেয়ার করা ড্রাইভের এনক্রিপশন এখনো উপলব্ধ নয়"
+    "Shared drive encryption is not available yet": "শেয়ার করা ড্রাইভের এনক্রিপশন এখনো উপলব্ধ নয়",
+    "Wait before requesting another code": "আরেকটি কোড চাওয়ার আগে অপেক্ষা করুন",
+    "A code was sent recently. Wait a minute before requesting another one.": "কিছুক্ষণ আগে একটি কোড পাঠানো হয়েছে। আরেকটি চাওয়ার আগে এক মিনিট অপেক্ষা করুন।",
+    "That reset code is incorrect. Check Saved Messages and try again.": "রিসেট কোডটি ভুল। সংরক্ষিত বার্তা দেখে আবার চেষ্টা করুন।",
+    "Reset code expired": "রিসেট কোডের মেয়াদ শেষ",
+    "This reset code expired or was replaced. Request a new code.": "এই রিসেট কোডের মেয়াদ শেষ হয়েছে বা এটি বদলে গেছে। নতুন কোড চান।",
+    "Too many attempts": "অনেকবার চেষ্টা করা হয়েছে",
+    "Too many incorrect codes. Request a new code.": "অনেকগুলো ভুল কোড। নতুন কোড চান।",
+    "Confirmation required": "নিশ্চিতকরণ প্রয়োজন",
+    "Type RESET to confirm that a new vault will be created.": "নতুন ভল্ট তৈরি হবে তা নিশ্চিত করতে RESET লিখুন।",
+    "Code could not be sent": "কোড পাঠানো যায়নি",
+    "The reset code could not be sent to Saved Messages. Try again later.": "রিসেট কোড সংরক্ষিত বার্তায় পাঠানো যায়নি। পরে আবার চেষ্টা করুন।"
   },
   "hi": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "एक और बायोमेट्रिक प्रमाणीकरण अनुरोध खुला है। उसे पूरा या रद्द करके फिर कोशिश करें।",
@@ -163,7 +174,18 @@
     "You don't have permission to do that.": "आपके पास यह कार्रवाई करने की अनुमति नहीं है।",
     "You were removed from this drive.": "आपको इस ड्राइव से हटा दिया गया था।",
     "Your Telegram session expired. Sign in again.": "आपका Telegram सत्र समाप्त हो गया है। फिर से साइन इन करें।",
-    "Shared drive encryption is not available yet": "शेयर की गई ड्राइव के लिए एन्क्रिप्शन अभी उपलब्ध नहीं है"
+    "Shared drive encryption is not available yet": "शेयर की गई ड्राइव के लिए एन्क्रिप्शन अभी उपलब्ध नहीं है",
+    "Wait before requesting another code": "दूसरा कोड मांगने से पहले रुकें",
+    "A code was sent recently. Wait a minute before requesting another one.": "हाल ही में एक कोड भेजा गया है। दूसरा कोड मांगने से पहले एक मिनट रुकें।",
+    "That reset code is incorrect. Check Saved Messages and try again.": "यह रीसेट कोड गलत है। सहेजे गए संदेश देखें और फिर से कोशिश करें।",
+    "Reset code expired": "रीसेट कोड की समय-सीमा खत्म हो गई",
+    "This reset code expired or was replaced. Request a new code.": "इस रीसेट कोड की समय-सीमा खत्म हो गई है या इसे बदल दिया गया है। नया कोड मांगें।",
+    "Too many attempts": "बहुत ज़्यादा प्रयास",
+    "Too many incorrect codes. Request a new code.": "बहुत ज़्यादा गलत कोड। नया कोड मांगें।",
+    "Confirmation required": "पुष्टि ज़रूरी है",
+    "Type RESET to confirm that a new vault will be created.": "नया वॉल्ट बनाए जाने की पुष्टि के लिए RESET टाइप करें।",
+    "Code could not be sent": "कोड नहीं भेजा जा सका",
+    "The reset code could not be sent to Saved Messages. Try again later.": "रीसेट कोड सहेजे गए संदेश में नहीं भेजा जा सका। बाद में फिर से कोशिश करें।"
   },
   "id": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Prompt biometrik lain aktif. Selesaikan atau batalkan, lalu coba lagi.",
@@ -246,7 +268,18 @@
     "You don't have permission to do that.": "Anda tidak memiliki izin untuk melakukan tindakan ini.",
     "You were removed from this drive.": "Anda telah dihapus dari drive ini.",
     "Your Telegram session expired. Sign in again.": "Sesi Telegram Anda habis. Masuk lagi.",
-    "Shared drive encryption is not available yet": "Enkripsi drive bersama belum tersedia"
+    "Shared drive encryption is not available yet": "Enkripsi drive bersama belum tersedia",
+    "Wait before requesting another code": "Tunggu sebelum meminta kode lain",
+    "A code was sent recently. Wait a minute before requesting another one.": "Kode baru saja dikirim. Tunggu satu menit sebelum meminta kode lain.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Kode reset itu salah. Periksa Pesan Tersimpan lalu coba lagi.",
+    "Reset code expired": "Kode reset kedaluwarsa",
+    "This reset code expired or was replaced. Request a new code.": "Kode reset ini sudah kedaluwarsa atau diganti. Minta kode baru.",
+    "Too many attempts": "Terlalu banyak percobaan",
+    "Too many incorrect codes. Request a new code.": "Terlalu banyak kode yang salah. Minta kode baru.",
+    "Confirmation required": "Konfirmasi diperlukan",
+    "Type RESET to confirm that a new vault will be created.": "Ketik RESET untuk mengonfirmasi bahwa brankas baru akan dibuat.",
+    "Code could not be sent": "Kode tidak dapat dikirim",
+    "The reset code could not be sent to Saved Messages. Try again later.": "Kode reset tidak dapat dikirim ke Pesan Tersimpan. Coba lagi nanti."
   },
   "th": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "มีคำขอการยืนยันทางชีวภาพอีกหนึ่งอยู่。ทำการเสร็จสิ้นหรือยกเลิกก่อน จากนั้นลองอีกครั้ง。",
@@ -329,7 +362,18 @@
     "You don't have permission to do that.": "คุณไม่มีสิทธิ์ดำเนินการนี้",
     "You were removed from this drive.": "คุณถูกลบออกจาก drive นี้",
     "Your Telegram session expired. Sign in again.": "เซสชัน Telegram ของคุณหมดอายุ ลงชื่อเข้าใช้งานอีกครั้ง",
-    "Shared drive encryption is not available yet": "ยังไม่รองรับการเข้ารหัสไดรฟ์ที่แชร์"
+    "Shared drive encryption is not available yet": "ยังไม่รองรับการเข้ารหัสไดรฟ์ที่แชร์",
+    "Wait before requesting another code": "โปรดรอก่อนขอรหัสใหม่",
+    "A code was sent recently. Wait a minute before requesting another one.": "เพิ่งส่งรหัสไปเมื่อสักครู่ โปรดรอหนึ่งนาทีก่อนขอรหัสใหม่",
+    "That reset code is incorrect. Check Saved Messages and try again.": "รหัสรีเซ็ตไม่ถูกต้อง ตรวจสอบข้อความที่บันทึกไว้แล้วลองอีกครั้ง",
+    "Reset code expired": "รหัสรีเซ็ตหมดอายุแล้ว",
+    "This reset code expired or was replaced. Request a new code.": "รหัสรีเซ็ตนี้หมดอายุหรือถูกแทนที่แล้ว โปรดขอรหัสใหม่",
+    "Too many attempts": "ลองหลายครั้งเกินไป",
+    "Too many incorrect codes. Request a new code.": "ใส่รหัสผิดหลายครั้งเกินไป โปรดขอรหัสใหม่",
+    "Confirmation required": "ต้องยืนยัน",
+    "Type RESET to confirm that a new vault will be created.": "พิมพ์ RESET เพื่อยืนยันว่าจะสร้างห้องนิรภัยใหม่",
+    "Code could not be sent": "ส่งรหัสไม่ได้",
+    "The reset code could not be sent to Saved Messages. Try again later.": "ส่งรหัสรีเซ็ตไปยังข้อความที่บันทึกไว้ไม่ได้ โปรดลองอีกครั้งภายหลัง"
   },
   "ur": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "بایومیٹرک تصدیق کی ایک اور درخواست کھلی ہے۔ اسے مکمل یا منسوخ کریں، پھر دوبارہ کوشش کریں۔",
@@ -412,7 +456,18 @@
     "You don't have permission to do that.": "آپ کو یہ کام کرنے کی اجازت نہیں ہے۔",
     "You were removed from this drive.": "آپ کو اس ڈرائیو سے ہٹا دیا گیا ہے۔",
     "Your Telegram session expired. Sign in again.": "آپ کا Telegram سیشن ختم ہو گیا ہے۔ دوبارہ سائن ان کریں۔",
-    "Shared drive encryption is not available yet": "شیئر کردہ ڈرائیو کی انکرپشن ابھی دستیاب نہیں ہے"
+    "Shared drive encryption is not available yet": "شیئر کردہ ڈرائیو کی انکرپشن ابھی دستیاب نہیں ہے",
+    "Wait before requesting another code": "دوسرا کوڈ مانگنے سے پہلے انتظار کریں",
+    "A code was sent recently. Wait a minute before requesting another one.": "ابھی ایک کوڈ بھیجا گیا ہے۔ دوسرا کوڈ مانگنے سے پہلے ایک منٹ انتظار کریں۔",
+    "That reset code is incorrect. Check Saved Messages and try again.": "یہ ری سیٹ کوڈ غلط ہے۔ محفوظ شدہ پیغامات دیکھیں اور دوبارہ کوشش کریں۔",
+    "Reset code expired": "ری سیٹ کوڈ کی میعاد ختم ہو گئی",
+    "This reset code expired or was replaced. Request a new code.": "اس ری سیٹ کوڈ کی میعاد ختم ہو گئی ہے یا اسے بدل دیا گیا ہے۔ نیا کوڈ مانگیں۔",
+    "Too many attempts": "بہت زیادہ کوششیں",
+    "Too many incorrect codes. Request a new code.": "بہت زیادہ غلط کوڈ۔ نیا کوڈ مانگیں۔",
+    "Confirmation required": "تصدیق درکار ہے",
+    "Type RESET to confirm that a new vault will be created.": "نیا والٹ بنائے جانے کی تصدیق کے لیے RESET ٹائپ کریں۔",
+    "Code could not be sent": "کوڈ نہیں بھیجا جا سکا",
+    "The reset code could not be sent to Saved Messages. Try again later.": "ری سیٹ کوڈ محفوظ شدہ پیغامات میں نہیں بھیجا جا سکا۔ بعد میں دوبارہ کوشش کریں۔"
   },
   "vi": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Một lệnh nhận dạng sinh trắc học đang hoạt động. Hoàn thành hoặc hủy nó, sau đó thử lại.",
@@ -495,6 +550,17 @@
     "You don't have permission to do that.": "Bạn không có quyền thực hiện thao tác này.",
     "You were removed from this drive.": "Bạn đã bị loại khỏi ổ đĩa này.",
     "Your Telegram session expired. Sign in again.": "Chương trình Telegram của bạn đã hết thời. Đăng nhập lại.",
-    "Shared drive encryption is not available yet": "Chưa hỗ trợ mã hóa cho ổ dùng chung"
+    "Shared drive encryption is not available yet": "Chưa hỗ trợ mã hóa cho ổ dùng chung",
+    "Wait before requesting another code": "Hãy chờ trước khi yêu cầu mã khác",
+    "A code was sent recently. Wait a minute before requesting another one.": "Một mã vừa được gửi. Hãy chờ một phút trước khi yêu cầu mã khác.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Mã đặt lại không đúng. Hãy kiểm tra Tin nhắn đã lưu và thử lại.",
+    "Reset code expired": "Mã đặt lại đã hết hạn",
+    "This reset code expired or was replaced. Request a new code.": "Mã đặt lại này đã hết hạn hoặc đã bị thay thế. Hãy yêu cầu mã mới.",
+    "Too many attempts": "Quá nhiều lần thử",
+    "Too many incorrect codes. Request a new code.": "Nhập sai mã quá nhiều lần. Hãy yêu cầu mã mới.",
+    "Confirmation required": "Cần xác nhận",
+    "Type RESET to confirm that a new vault will be created.": "Nhập RESET để xác nhận rằng một kho mới sẽ được tạo.",
+    "Code could not be sent": "Không thể gửi mã",
+    "The reset code could not be sent to Saved Messages. Try again later.": "Không thể gửi mã đặt lại tới Tin nhắn đã lưu. Hãy thử lại sau."
   }
 }

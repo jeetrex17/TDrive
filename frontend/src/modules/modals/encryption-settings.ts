@@ -1,6 +1,9 @@
 // Encryption settings: safely change the encryption password and hint.
-// There is intentionally no "forgot password" reset; without the current
-// password encrypted files cannot be recovered.
+// Changing the password here needs the current password. The only reset path
+// is the temporary Saved Messages flow in ui/settings/PasswordResetPanel.svelte.
+// TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native
+// recovery design. The code only proves control of the signed-in Telegram
+// session; it does not add cryptographic protection.
 
 import { get } from 'svelte/store';
 import { changeEncryptionPassword, disableBiometricUnlock, enableBiometricUnlock, getBiometricStatus, type OperationResult } from '../../api';

@@ -887,5 +887,17 @@
   "Save memory limit": "儲存記憶體上限",
   "Memory limit saved and applied to this process.": "記憶體上限已儲存並套用至此程序。",
   "This setting applies now. The background service uses it after restart.": "此設定會立即套用。背景服務將在重新啟動後使用此設定。",
-  "Encrypt new uploads and imports by default": "預設加密新的上傳與匯入"
+  "Encrypt new uploads and imports by default": "預設加密新的上傳與匯入",
+  "Forgot password?": "忘記密碼？",
+  "Reset password": "重設密碼",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "暫時性的復原方式。驗證碼會傳送到你的 Telegram 儲存的訊息。",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "沒有舊密碼就無法開啟現有的加密檔案。將建立新的保險庫。除非你之後想起舊密碼，否則舊檔案將維持無法讀取。",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive 會將一次性驗證碼傳送到你的 Telegram 儲存的訊息。請在此輸入驗證碼和新的加密密碼。",
+  "Resend code in {seconds}s": "{seconds} 秒後重新傳送",
+  "Resend code": "重新傳送驗證碼",
+  "Send code to Saved Messages": "傳送驗證碼到儲存的訊息",
+  "6-digit code": "6 位數驗證碼",
+  "Type RESET to confirm": "輸入 RESET 以確認",
+  "Encryption password reset": "加密密碼已重設",
+  "Code sent. It expires in 10 minutes.": "驗證碼已傳送，10 分鐘後過期。"
 }

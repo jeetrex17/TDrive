@@ -67,6 +67,43 @@ export function EncryptionStatus(): $CancellablePromise<$models.EncryptionStatus
     return $Call.ByID(2984400310);
 }
 
+/**
+ * PasswordResetMode reports what a Saved Messages reset would do now without
+ * changing anything.
+ * 
+ * TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native
+ * recovery design. The code only proves control of the signed-in Telegram
+ * session; it does not add cryptographic protection.
+ */
+export function PasswordResetMode(): $CancellablePromise<$models.PasswordResetResult> {
+    return $Call.ByID(3092547632);
+}
+
+/**
+ * RequestPasswordResetCode sends a one-time code to the signed-in account's
+ * Telegram Saved Messages. When rate limited, ResendAt says when to retry.
+ * 
+ * TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native
+ * recovery design. The code only proves control of the signed-in Telegram
+ * session; it does not add cryptographic protection.
+ */
+export function RequestPasswordResetCode(): $CancellablePromise<$models.PasswordResetResult> {
+    return $Call.ByID(4001639331);
+}
+
+/**
+ * ResetPasswordWithCode verifies the Saved Messages code and sets a new
+ * password. In "new_vault" mode confirmDataLoss must be true. Biometric
+ * enrollment is removed first, as a password change does.
+ * 
+ * TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native
+ * recovery design. The code only proves control of the signed-in Telegram
+ * session; it does not add cryptographic protection.
+ */
+export function ResetPasswordWithCode(code: string, newPassword: string, hint: string, confirmDataLoss: boolean): $CancellablePromise<$models.PasswordResetResult> {
+    return $Call.ByID(1604994828, code, newPassword, hint, confirmDataLoss);
+}
+
 export function UseBiometricUnlock(): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(107644490);
 }

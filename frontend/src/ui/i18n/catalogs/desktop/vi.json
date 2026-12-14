@@ -887,5 +887,17 @@
   "Save memory limit": "Lưu giới hạn bộ nhớ",
   "Memory limit saved and applied to this process.": "Đã lưu giới hạn bộ nhớ và áp dụng cho tiến trình này.",
   "This setting applies now. The background service uses it after restart.": "Thiết lập này có hiệu lực ngay. Dịch vụ chạy nền sẽ sử dụng thiết lập sau khi khởi động lại.",
-  "Encrypt new uploads and imports by default": "Mã hóa các lượt tải lên và nhập mới theo mặc định"
+  "Encrypt new uploads and imports by default": "Mã hóa các lượt tải lên và nhập mới theo mặc định",
+  "Forgot password?": "Quên mật khẩu?",
+  "Reset password": "Đặt lại mật khẩu",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "Phương thức khôi phục tạm thời. Mã được gửi tới Tin nhắn đã lưu trên Telegram của bạn.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "Không thể mở các tệp đã mã hóa hiện có nếu không có mật khẩu cũ. Một kho mới sẽ được tạo. Các tệp cũ sẽ vẫn không đọc được trừ khi sau này bạn nhớ lại mật khẩu cũ.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive sẽ gửi mã dùng một lần tới Tin nhắn đã lưu trên Telegram của bạn. Hãy nhập mã đó tại đây cùng mật khẩu mã hóa mới.",
+  "Resend code in {seconds}s": "Gửi lại mã sau {seconds} giây",
+  "Resend code": "Gửi lại mã",
+  "Send code to Saved Messages": "Gửi mã tới Tin nhắn đã lưu",
+  "6-digit code": "Mã 6 chữ số",
+  "Type RESET to confirm": "Nhập RESET để xác nhận",
+  "Encryption password reset": "Đã đặt lại mật khẩu mã hóa",
+  "Code sent. It expires in 10 minutes.": "Đã gửi mã. Mã hết hạn sau 10 phút."
 }

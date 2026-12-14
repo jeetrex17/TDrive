@@ -887,5 +887,17 @@
   "Save memory limit": "บันทึกขีดจำกัดหน่วยความจำ",
   "Memory limit saved and applied to this process.": "บันทึกขีดจำกัดหน่วยความจำและนำไปใช้กับโปรเซสนี้แล้ว",
   "This setting applies now. The background service uses it after restart.": "การตั้งค่านี้มีผลทันที บริการเบื้องหลังจะเริ่มใช้หลังจากรีสตาร์ท",
-  "Encrypt new uploads and imports by default": "เข้ารหัสการอัปโหลดและการนำเข้าใหม่เป็นค่าเริ่มต้น"
+  "Encrypt new uploads and imports by default": "เข้ารหัสการอัปโหลดและการนำเข้าใหม่เป็นค่าเริ่มต้น",
+  "Forgot password?": "ลืมรหัสผ่านใช่ไหม",
+  "Reset password": "รีเซ็ตรหัสผ่าน",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "วิธีกู้คืนชั่วคราว รหัสจะถูกส่งไปยังข้อความที่บันทึกไว้ใน Telegram ของคุณ",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "ไฟล์ที่เข้ารหัสอยู่เดิมจะเปิดไม่ได้หากไม่มีรหัสผ่านเดิม ระบบจะสร้างห้องนิรภัยใหม่ ไฟล์เก่าจะยังอ่านไม่ได้จนกว่าคุณจะนึกรหัสผ่านเดิมออกในภายหลัง",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive จะส่งรหัสใช้ครั้งเดียวไปยังข้อความที่บันทึกไว้ใน Telegram ของคุณ ป้อนรหัสที่นี่พร้อมรหัสผ่านเข้ารหัสใหม่",
+  "Resend code in {seconds}s": "ส่งรหัสอีกครั้งใน {seconds} วิ",
+  "Resend code": "ส่งรหัสอีกครั้ง",
+  "Send code to Saved Messages": "ส่งรหัสไปยังข้อความที่บันทึกไว้",
+  "6-digit code": "รหัส 6 หลัก",
+  "Type RESET to confirm": "พิมพ์ RESET เพื่อยืนยัน",
+  "Encryption password reset": "รีเซ็ตรหัสผ่านเข้ารหัสแล้ว",
+  "Code sent. It expires in 10 minutes.": "ส่งรหัสแล้ว รหัสจะหมดอายุใน 10 นาที"
 }

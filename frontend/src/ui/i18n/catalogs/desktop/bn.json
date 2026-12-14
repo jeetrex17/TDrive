@@ -887,5 +887,17 @@
   "Save memory limit": "মেমরির সীমা সংরক্ষণ করুন",
   "Memory limit saved and applied to this process.": "মেমরির সীমা সংরক্ষণ করা হয়েছে এবং এই প্রক্রিয়ায় প্রয়োগ করা হয়েছে।",
   "This setting applies now. The background service uses it after restart.": "এই সেটিং এখনই প্রয়োগ হয়। ব্যাকগ্রাউন্ড পরিষেবা পুনরায় চালু হলে এটি ব্যবহার করবে।",
-  "Encrypt new uploads and imports by default": "ডিফল্টভাবে নতুন আপলোড ও ইমপোর্ট এনক্রিপ্ট করুন"
+  "Encrypt new uploads and imports by default": "ডিফল্টভাবে নতুন আপলোড ও ইমপোর্ট এনক্রিপ্ট করুন",
+  "Forgot password?": "পাসওয়ার্ড ভুলে গেছেন?",
+  "Reset password": "পাসওয়ার্ড রিসেট করুন",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "অস্থায়ী পুনরুদ্ধার পদ্ধতি। কোডটি আপনার Telegram-এর সংরক্ষিত বার্তায় পাঠানো হয়।",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "পুরোনো পাসওয়ার্ড ছাড়া আপনার বিদ্যমান এনক্রিপ্ট করা ফাইল খোলা যাবে না। একটি নতুন ভল্ট তৈরি হবে। পরে পুরোনো পাসওয়ার্ড মনে না পড়লে পুরোনো ফাইলগুলো অপাঠযোগ্য থাকবে।",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive আপনার Telegram-এর সংরক্ষিত বার্তায় একবার ব্যবহারযোগ্য একটি কোড পাঠাবে। নতুন এনক্রিপশন পাসওয়ার্ডসহ এখানে সেটি লিখুন।",
+  "Resend code in {seconds}s": "{seconds} সেকেন্ড পরে আবার কোড পাঠান",
+  "Resend code": "আবার কোড পাঠান",
+  "Send code to Saved Messages": "সংরক্ষিত বার্তায় কোড পাঠান",
+  "6-digit code": "৬ সংখ্যার কোড",
+  "Type RESET to confirm": "নিশ্চিত করতে RESET লিখুন",
+  "Encryption password reset": "এনক্রিপশন পাসওয়ার্ড রিসেট হয়েছে",
+  "Code sent. It expires in 10 minutes.": "কোড পাঠানো হয়েছে। এটি ১০ মিনিটে মেয়াদোত্তীর্ণ হবে।"
 }

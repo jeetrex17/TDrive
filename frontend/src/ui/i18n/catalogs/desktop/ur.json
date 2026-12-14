@@ -894,5 +894,17 @@
   "Save memory limit": "میموری کی حد محفوظ کریں",
   "Memory limit saved and applied to this process.": "میموری کی حد محفوظ کر کے اس عمل پر لاگو کر دی گئی ہے۔",
   "This setting applies now. The background service uses it after restart.": "یہ سیٹنگ ابھی لاگو ہوتی ہے۔ بیک گراؤنڈ سروس دوبارہ شروع ہونے کے بعد اسے استعمال کرے گی۔",
-  "Encrypt new uploads and imports by default": "نئے اپ لوڈز اور امپورٹس کو بطور ڈیفالٹ انکرپٹ کریں"
+  "Encrypt new uploads and imports by default": "نئے اپ لوڈز اور امپورٹس کو بطور ڈیفالٹ انکرپٹ کریں",
+  "Forgot password?": "پاس ورڈ بھول گئے؟",
+  "Reset password": "پاس ورڈ ری سیٹ کریں",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "عارضی بحالی کا طریقہ۔ کوڈ آپ کے Telegram کے محفوظ شدہ پیغامات میں بھیجا جاتا ہے۔",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "پرانے پاس ورڈ کے بغیر آپ کی موجودہ انکرپٹڈ فائلیں نہیں کھولی جا سکتیں۔ ایک نیا والٹ بنایا جائے گا۔ جب تک آپ کو بعد میں پرانا پاس ورڈ یاد نہ آئے، پرانی فائلیں ناقابلِ مطالعہ رہیں گی۔",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive آپ کے Telegram کے محفوظ شدہ پیغامات میں ایک بار استعمال ہونے والا کوڈ بھیجے گا۔ اسے یہاں نئے انکرپشن پاس ورڈ کے ساتھ درج کریں۔",
+  "Resend code in {seconds}s": "{seconds} سیکنڈ میں کوڈ دوبارہ بھیجیں",
+  "Resend code": "کوڈ دوبارہ بھیجیں",
+  "Send code to Saved Messages": "محفوظ شدہ پیغامات میں کوڈ بھیجیں",
+  "6-digit code": "6 ہندسوں کا کوڈ",
+  "Type RESET to confirm": "تصدیق کے لیے RESET ٹائپ کریں",
+  "Encryption password reset": "انکرپشن پاس ورڈ ری سیٹ ہو گیا",
+  "Code sent. It expires in 10 minutes.": "کوڈ بھیج دیا گیا۔ اس کی میعاد 10 منٹ میں ختم ہو جائے گی۔"
 }

@@ -769,6 +769,16 @@ func (e *Engine) newEncryptionService() *encservice.Service {
 			_, err := e.EmitAndProject(channelID, op)
 			return err
 		},
+		// TEMPORARY: Saved Messages reset. Replace when the maintainer ships a
+		// native recovery design. The code only proves control of the signed-in
+		// Telegram session; it does not add cryptographic protection.
+		SendSavedMessage: func(ctx context.Context, text string) error {
+			if e == nil || e.tg == nil {
+				return fmt.Errorf("tg client not ready")
+			}
+			_, err := e.tg.SendControl(ctx, tgclient.InputPeer{Kind: tgclient.PeerSelf}, text, false)
+			return err
+		},
 	})
 }
 

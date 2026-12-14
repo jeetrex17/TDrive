@@ -80,7 +80,18 @@
     "You don't have permission to do that.": "Du hast keine Berechtigung für diese Aktion.",
     "You were removed from this drive.": "Sie wurden von diesem Laufwerk entfernt.",
     "Your Telegram session expired. Sign in again.": "Ihre Telegramsitzung ist abgelaufen. Melden Sie sich erneut an.",
-    "Shared drive encryption is not available yet": "Verschlüsselung für geteilte Laufwerke ist noch nicht verfügbar"
+    "Shared drive encryption is not available yet": "Verschlüsselung für geteilte Laufwerke ist noch nicht verfügbar",
+    "Wait before requesting another code": "Warten Sie, bevor Sie einen neuen Code anfordern",
+    "A code was sent recently. Wait a minute before requesting another one.": "Vor Kurzem wurde ein Code gesendet. Warten Sie eine Minute, bevor Sie einen neuen anfordern.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Dieser Zurücksetzungscode ist falsch. Prüfen Sie „Gespeicherte Nachrichten“ und versuchen Sie es erneut.",
+    "Reset code expired": "Zurücksetzungscode abgelaufen",
+    "This reset code expired or was replaced. Request a new code.": "Dieser Zurücksetzungscode ist abgelaufen oder wurde ersetzt. Fordern Sie einen neuen Code an.",
+    "Too many attempts": "Zu viele Versuche",
+    "Too many incorrect codes. Request a new code.": "Zu viele falsche Codes. Fordern Sie einen neuen Code an.",
+    "Confirmation required": "Bestätigung erforderlich",
+    "Type RESET to confirm that a new vault will be created.": "Geben Sie RESET ein, um zu bestätigen, dass ein neuer Tresor erstellt wird.",
+    "Code could not be sent": "Code konnte nicht gesendet werden",
+    "The reset code could not be sent to Saved Messages. Try again later.": "Der Zurücksetzungscode konnte nicht an „Gespeicherte Nachrichten“ gesendet werden. Versuchen Sie es später erneut."
   },
   "es": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Otro aviso biométrico está activo. Termine o cancele, luego vuelva a intentarlo.",
@@ -163,7 +174,18 @@
     "You don't have permission to do that.": "No tienes permiso para realizar esta acción.",
     "You were removed from this drive.": "Fuiste eliminado de esta unidad.",
     "Your Telegram session expired. Sign in again.": "Su sesión de Telegram expiró. Vuelva a iniciar sesión.",
-    "Shared drive encryption is not available yet": "El cifrado de unidades compartidas aún no está disponible"
+    "Shared drive encryption is not available yet": "El cifrado de unidades compartidas aún no está disponible",
+    "Wait before requesting another code": "Espera antes de pedir otro código",
+    "A code was sent recently. Wait a minute before requesting another one.": "Se envió un código hace poco. Espera un minuto antes de pedir otro.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Ese código de restablecimiento no es correcto. Revisa Mensajes guardados e inténtalo de nuevo.",
+    "Reset code expired": "El código de restablecimiento caducó",
+    "This reset code expired or was replaced. Request a new code.": "Este código de restablecimiento caducó o fue reemplazado. Pide un código nuevo.",
+    "Too many attempts": "Demasiados intentos",
+    "Too many incorrect codes. Request a new code.": "Demasiados códigos incorrectos. Pide un código nuevo.",
+    "Confirmation required": "Se requiere confirmación",
+    "Type RESET to confirm that a new vault will be created.": "Escribe RESET para confirmar que se creará una bóveda nueva.",
+    "Code could not be sent": "No se pudo enviar el código",
+    "The reset code could not be sent to Saved Messages. Try again later.": "No se pudo enviar el código de restablecimiento a Mensajes guardados. Inténtalo más tarde."
   },
   "fr": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Une autre invite biométrique est active. Terminez ou annulez, puis réessayez.",
@@ -246,7 +268,18 @@
     "You don't have permission to do that.": "Vous n’avez pas l’autorisation d’effectuer cette action.",
     "You were removed from this drive.": "Vous avez été retiré de ce lecteur.",
     "Your Telegram session expired. Sign in again.": "Votre session de Telegram a expiré. Connectez-vous à nouveau.",
-    "Shared drive encryption is not available yet": "Le chiffrement des espaces partagés n’est pas encore disponible"
+    "Shared drive encryption is not available yet": "Le chiffrement des espaces partagés n’est pas encore disponible",
+    "Wait before requesting another code": "Patientez avant de demander un autre code",
+    "A code was sent recently. Wait a minute before requesting another one.": "Un code vient d’être envoyé. Patientez une minute avant d’en demander un autre.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Ce code de réinitialisation est incorrect. Vérifiez vos Messages enregistrés et réessayez.",
+    "Reset code expired": "Code de réinitialisation expiré",
+    "This reset code expired or was replaced. Request a new code.": "Ce code de réinitialisation a expiré ou a été remplacé. Demandez un nouveau code.",
+    "Too many attempts": "Trop de tentatives",
+    "Too many incorrect codes. Request a new code.": "Trop de codes incorrects. Demandez un nouveau code.",
+    "Confirmation required": "Confirmation requise",
+    "Type RESET to confirm that a new vault will be created.": "Saisissez RESET pour confirmer la création d’un nouveau coffre.",
+    "Code could not be sent": "Impossible d’envoyer le code",
+    "The reset code could not be sent to Saved Messages. Try again later.": "Le code de réinitialisation n’a pas pu être envoyé dans vos Messages enregistrés. Réessayez plus tard."
   },
   "it": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Un altro prompt biometrice è attivo. Completalo o cancellalo, poi prova di nuovo.",
@@ -329,7 +362,18 @@
     "You don't have permission to do that.": "Non hai il permesso di eseguire questa azione.",
     "You were removed from this drive.": "Sei stato rimosso da questa unità.",
     "Your Telegram session expired. Sign in again.": "La tua sessione Telegram è scaduta. Accedi di nuovo.",
-    "Shared drive encryption is not available yet": "La crittografia delle unità condivise non è ancora disponibile"
+    "Shared drive encryption is not available yet": "La crittografia delle unità condivise non è ancora disponibile",
+    "Wait before requesting another code": "Attendi prima di richiedere un altro codice",
+    "A code was sent recently. Wait a minute before requesting another one.": "Un codice è stato inviato da poco. Attendi un minuto prima di richiederne un altro.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Il codice di reimpostazione non è corretto. Controlla i Messaggi salvati e riprova.",
+    "Reset code expired": "Codice di reimpostazione scaduto",
+    "This reset code expired or was replaced. Request a new code.": "Questo codice di reimpostazione è scaduto o è stato sostituito. Richiedi un nuovo codice.",
+    "Too many attempts": "Troppi tentativi",
+    "Too many incorrect codes. Request a new code.": "Troppi codici errati. Richiedi un nuovo codice.",
+    "Confirmation required": "Conferma necessaria",
+    "Type RESET to confirm that a new vault will be created.": "Digita RESET per confermare che verrà creata una nuova cassaforte.",
+    "Code could not be sent": "Impossibile inviare il codice",
+    "The reset code could not be sent to Saved Messages. Try again later.": "Impossibile inviare il codice di reimpostazione ai Messaggi salvati. Riprova più tardi."
   },
   "nl": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Een andere biometrische prompt is actief. Voltooien of annuleren, en probeer dan opnieuw.",
@@ -412,7 +456,18 @@
     "You don't have permission to do that.": "Je hebt geen toestemming om deze actie uit te voeren.",
     "You were removed from this drive.": "Je bent van deze schijf verwijderd.",
     "Your Telegram session expired. Sign in again.": "Je Telegram-sessie is verlopen. Log in opnieuw.",
-    "Shared drive encryption is not available yet": "Versleuteling voor gedeelde schijven is nog niet beschikbaar"
+    "Shared drive encryption is not available yet": "Versleuteling voor gedeelde schijven is nog niet beschikbaar",
+    "Wait before requesting another code": "Wacht voordat je een nieuwe code aanvraagt",
+    "A code was sent recently. Wait a minute before requesting another one.": "Er is net een code verstuurd. Wacht een minuut voordat je een nieuwe aanvraagt.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Die herstelcode is onjuist. Controleer Opgeslagen berichten en probeer het opnieuw.",
+    "Reset code expired": "Herstelcode verlopen",
+    "This reset code expired or was replaced. Request a new code.": "Deze herstelcode is verlopen of vervangen. Vraag een nieuwe code aan.",
+    "Too many attempts": "Te veel pogingen",
+    "Too many incorrect codes. Request a new code.": "Te veel onjuiste codes. Vraag een nieuwe code aan.",
+    "Confirmation required": "Bevestiging vereist",
+    "Type RESET to confirm that a new vault will be created.": "Typ RESET om te bevestigen dat er een nieuwe kluis wordt gemaakt.",
+    "Code could not be sent": "Code kon niet worden verstuurd",
+    "The reset code could not be sent to Saved Messages. Try again later.": "De herstelcode kon niet naar Opgeslagen berichten worden verstuurd. Probeer het later opnieuw."
   },
   "pt-BR": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Outro prompt biométrico está ativo. Conclua ou cancele, e tente novamente.",
@@ -495,7 +550,18 @@
     "You don't have permission to do that.": "Você não tem permissão para fazer isso.",
     "You were removed from this drive.": "Você foi removido deste disco.",
     "Your Telegram session expired. Sign in again.": "Sua sessão do Telegram expirou. Faça login novamente.",
-    "Shared drive encryption is not available yet": "A criptografia de unidades compartilhadas ainda não está disponível"
+    "Shared drive encryption is not available yet": "A criptografia de unidades compartilhadas ainda não está disponível",
+    "Wait before requesting another code": "Aguarde antes de pedir outro código",
+    "A code was sent recently. Wait a minute before requesting another one.": "Um código foi enviado há pouco. Aguarde um minuto antes de pedir outro.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Esse código de redefinição está incorreto. Verifique as Mensagens Salvas e tente novamente.",
+    "Reset code expired": "Código de redefinição expirado",
+    "This reset code expired or was replaced. Request a new code.": "Este código de redefinição expirou ou foi substituído. Peça um novo código.",
+    "Too many attempts": "Tentativas demais",
+    "Too many incorrect codes. Request a new code.": "Códigos incorretos demais. Peça um novo código.",
+    "Confirmation required": "Confirmação necessária",
+    "Type RESET to confirm that a new vault will be created.": "Digite RESET para confirmar que um novo cofre será criado.",
+    "Code could not be sent": "Não foi possível enviar o código",
+    "The reset code could not be sent to Saved Messages. Try again later.": "Não foi possível enviar o código de redefinição para as Mensagens Salvas. Tente novamente mais tarde."
   },
   "pt-PT": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "Outro prompt biométrico está ativo. Conclua ou cancele-o e tente novamente.",
@@ -578,6 +644,17 @@
     "You don't have permission to do that.": "Não tem permissão para realizar esta ação.",
     "You were removed from this drive.": "Foi removido deste disco.",
     "Your Telegram session expired. Sign in again.": "A sua sessão do Telegram expirou. Inicie sessão novamente.",
-    "Shared drive encryption is not available yet": "A encriptação de unidades partilhadas ainda não está disponível"
+    "Shared drive encryption is not available yet": "A encriptação de unidades partilhadas ainda não está disponível",
+    "Wait before requesting another code": "Aguarde antes de pedir outro código",
+    "A code was sent recently. Wait a minute before requesting another one.": "Foi enviado um código há pouco. Aguarde um minuto antes de pedir outro.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "Esse código de reposição está incorreto. Verifique as Mensagens guardadas e tente novamente.",
+    "Reset code expired": "Código de reposição expirado",
+    "This reset code expired or was replaced. Request a new code.": "Este código de reposição expirou ou foi substituído. Peça um novo código.",
+    "Too many attempts": "Demasiadas tentativas",
+    "Too many incorrect codes. Request a new code.": "Demasiados códigos incorretos. Peça um novo código.",
+    "Confirmation required": "Confirmação necessária",
+    "Type RESET to confirm that a new vault will be created.": "Escreva RESET para confirmar que será criado um novo cofre.",
+    "Code could not be sent": "Não foi possível enviar o código",
+    "The reset code could not be sent to Saved Messages. Try again later.": "Não foi possível enviar o código de reposição para as Mensagens guardadas. Tente novamente mais tarde."
   }
 }

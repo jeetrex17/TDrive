@@ -22,6 +22,7 @@
     import { recoverThemeTransitionClick } from '../theme/theme-interaction';
     import UpdatesPanel from '../updates/UpdatesPanel.svelte';
     import CacheStoragePanel from './CacheStoragePanel.svelte';
+    import PasswordResetPanel from './PasswordResetPanel.svelte';
     import { updateBadge } from '../updates/update-store';
     import { checkForUpdates } from '../../modules/updates';
     import { getCacheLocation, getCacheLocationStartupIssue, getMemoryLimit, isMobilePlatform, openCacheLocation, selectCacheLocation, setMemoryLimit, useDefaultCacheLocation, type CacheLocation, type MemoryLimitMode, type MemoryLimitPreference } from '../../api';
@@ -560,6 +561,10 @@
                                 <button class="secondary-btn" type="button" onclick={() => handOff(onEncryptionSettings)}>{translate('manage', $locale)}</button>
                             {/if}
                         </div>
+                        {#if $encryptionEntryVisible}
+                            <!-- TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native recovery design. The code only proves control of the signed-in Telegram session; it does not add cryptographic protection. -->
+                            <PasswordResetPanel />
+                        {/if}
                     </div>
                 {:else if current.id === 'language'}
                     <div class="settings-group">

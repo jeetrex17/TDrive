@@ -887,5 +887,17 @@
   "Save memory limit": "Simpan batas memori",
   "Memory limit saved and applied to this process.": "Batas memori disimpan dan diterapkan ke proses ini.",
   "This setting applies now. The background service uses it after restart.": "Pengaturan ini langsung berlaku. Layanan latar belakang akan menggunakannya setelah dimulai ulang.",
-  "Encrypt new uploads and imports by default": "Enkripsi unggahan dan impor baru secara default"
+  "Encrypt new uploads and imports by default": "Enkripsi unggahan dan impor baru secara default",
+  "Forgot password?": "Lupa kata sandi?",
+  "Reset password": "Reset kata sandi",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "Metode pemulihan sementara. Kode dikirim ke Pesan Tersimpan Telegram Anda.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "File terenkripsi Anda yang ada tidak dapat dibuka tanpa kata sandi lama. Brankas baru akan dibuat. File lama tetap tidak dapat dibaca kecuali Anda nanti mengingat kata sandi lama.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive akan mengirim kode sekali pakai ke Pesan Tersimpan Telegram Anda. Masukkan di sini bersama kata sandi enkripsi baru.",
+  "Resend code in {seconds}s": "Kirim ulang kode dalam {seconds} dtk",
+  "Resend code": "Kirim ulang kode",
+  "Send code to Saved Messages": "Kirim kode ke Pesan Tersimpan",
+  "6-digit code": "Kode 6 digit",
+  "Type RESET to confirm": "Ketik RESET untuk mengonfirmasi",
+  "Encryption password reset": "Kata sandi enkripsi direset",
+  "Code sent. It expires in 10 minutes.": "Kode terkirim. Kode berlaku selama 10 menit."
 }

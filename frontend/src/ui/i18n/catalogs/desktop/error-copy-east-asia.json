@@ -80,7 +80,18 @@
     "You don't have permission to do that.": "この操作を行う権限がありません。",
     "You were removed from this drive.": "このドライブから削除されました",
     "Your Telegram session expired. Sign in again.": "Telegramセッションが期限切れです。再ログインしてください",
-    "Shared drive encryption is not available yet": "共有ドライブの暗号化はまだ利用できません"
+    "Shared drive encryption is not available yet": "共有ドライブの暗号化はまだ利用できません",
+    "Wait before requesting another code": "別のコードをリクエストする前にお待ちください",
+    "A code was sent recently. Wait a minute before requesting another one.": "少し前にコードを送信しました。別のコードをリクエストする前に1分お待ちください。",
+    "That reset code is incorrect. Check Saved Messages and try again.": "リセットコードが正しくありません。保存済みメッセージを確認して、もう一度お試しください。",
+    "Reset code expired": "リセットコードの有効期限が切れました",
+    "This reset code expired or was replaced. Request a new code.": "このリセットコードは有効期限が切れたか、置き換えられました。新しいコードをリクエストしてください。",
+    "Too many attempts": "試行回数が多すぎます",
+    "Too many incorrect codes. Request a new code.": "誤ったコードが多すぎます。新しいコードをリクエストしてください。",
+    "Confirmation required": "確認が必要です",
+    "Type RESET to confirm that a new vault will be created.": "新しい保管庫が作成されることを確認するには RESET と入力してください。",
+    "Code could not be sent": "コードを送信できませんでした",
+    "The reset code could not be sent to Saved Messages. Try again later.": "リセットコードを保存済みメッセージに送信できませんでした。後でもう一度お試しください。"
   },
   "ko": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "다른 생체 인식 요청이 활성화되어 있습니다. 완료하거나 취소한 후 다시 시도하세요.",
@@ -163,7 +174,18 @@
     "You don't have permission to do that.": "이 작업을 수행할 권한이 없습니다.",
     "You were removed from this drive.": "이 작업을 수행할 권한이 없습니다.,",
     "Your Telegram session expired. Sign in again.": "당신의 Telegram 세션이 만료되었습니다. 다시 로그인하세요.",
-    "Shared drive encryption is not available yet": "공유 드라이브 암호화는 아직 사용할 수 없습니다"
+    "Shared drive encryption is not available yet": "공유 드라이브 암호화는 아직 사용할 수 없습니다",
+    "Wait before requesting another code": "다른 코드를 요청하기 전에 기다려 주세요",
+    "A code was sent recently. Wait a minute before requesting another one.": "방금 코드를 보냈습니다. 다른 코드를 요청하려면 1분 기다려 주세요.",
+    "That reset code is incorrect. Check Saved Messages and try again.": "재설정 코드가 올바르지 않습니다. 저장된 메시지를 확인하고 다시 시도하세요.",
+    "Reset code expired": "재설정 코드가 만료됨",
+    "This reset code expired or was replaced. Request a new code.": "이 재설정 코드는 만료되었거나 교체되었습니다. 새 코드를 요청하세요.",
+    "Too many attempts": "시도 횟수 초과",
+    "Too many incorrect codes. Request a new code.": "잘못된 코드를 너무 많이 입력했습니다. 새 코드를 요청하세요.",
+    "Confirmation required": "확인 필요",
+    "Type RESET to confirm that a new vault will be created.": "새 보관함이 만들어진다는 것을 확인하려면 RESET을 입력하세요.",
+    "Code could not be sent": "코드를 보낼 수 없음",
+    "The reset code could not be sent to Saved Messages. Try again later.": "재설정 코드를 저장된 메시지로 보낼 수 없습니다. 나중에 다시 시도하세요."
   },
   "zh-CN": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "另一个生物识别验证请求尚未结束。请完成或取消该验证后重试。",
@@ -246,7 +268,18 @@
     "You don't have permission to do that.": "你没有执行此操作的权限。",
     "You were removed from this drive.": "您已从此驱动器中删除。",
     "Your Telegram session expired. Sign in again.": "您的Telegram会话已过期。 再次登录。",
-    "Shared drive encryption is not available yet": "共享云盘暂不支持加密"
+    "Shared drive encryption is not available yet": "共享云盘暂不支持加密",
+    "Wait before requesting another code": "请稍候再请求新验证码",
+    "A code was sent recently. Wait a minute before requesting another one.": "刚刚已发送验证码。请等待一分钟后再请求新的验证码。",
+    "That reset code is incorrect. Check Saved Messages and try again.": "重置验证码不正确。请查看收藏夹后重试。",
+    "Reset code expired": "重置验证码已过期",
+    "This reset code expired or was replaced. Request a new code.": "此重置验证码已过期或已被替换。请请求新的验证码。",
+    "Too many attempts": "尝试次数过多",
+    "Too many incorrect codes. Request a new code.": "错误验证码次数过多。请请求新的验证码。",
+    "Confirmation required": "需要确认",
+    "Type RESET to confirm that a new vault will be created.": "输入 RESET 以确认将创建新的保险库。",
+    "Code could not be sent": "无法发送验证码",
+    "The reset code could not be sent to Saved Messages. Try again later.": "无法将重置验证码发送到收藏夹。请稍后重试。"
   },
   "zh-TW": {
     "Another biometric prompt is active. Finish or cancel it, then try again.": "另一個生物辨識驗證要求尚未結束。請完成或取消該驗證後再試一次。",
@@ -329,6 +362,17 @@
     "You don't have permission to do that.": "你沒有執行此操作的權限。",
     "You were removed from this drive.": "您已從此驅動器中刪除。",
     "Your Telegram session expired. Sign in again.": "您的Telegram會議已過期。 再次登入。",
-    "Shared drive encryption is not available yet": "共用雲端硬碟尚不支援加密"
+    "Shared drive encryption is not available yet": "共用雲端硬碟尚不支援加密",
+    "Wait before requesting another code": "請稍候再要求新的驗證碼",
+    "A code was sent recently. Wait a minute before requesting another one.": "剛剛已傳送驗證碼。請等待一分鐘再要求新的驗證碼。",
+    "That reset code is incorrect. Check Saved Messages and try again.": "重設驗證碼不正確。請查看儲存的訊息後再試一次。",
+    "Reset code expired": "重設驗證碼已過期",
+    "This reset code expired or was replaced. Request a new code.": "此重設驗證碼已過期或已被取代。請要求新的驗證碼。",
+    "Too many attempts": "嘗試次數過多",
+    "Too many incorrect codes. Request a new code.": "錯誤驗證碼次數過多。請要求新的驗證碼。",
+    "Confirmation required": "需要確認",
+    "Type RESET to confirm that a new vault will be created.": "輸入 RESET 以確認將建立新的保險庫。",
+    "Code could not be sent": "無法傳送驗證碼",
+    "The reset code could not be sent to Saved Messages. Try again later.": "無法將重設驗證碼傳送到儲存的訊息。請稍後再試。"
   }
 }

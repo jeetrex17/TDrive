@@ -887,5 +887,17 @@
   "Save memory limit": "保存内存上限",
   "Memory limit saved and applied to this process.": "内存上限已保存并应用到此进程。",
   "This setting applies now. The background service uses it after restart.": "此设置现在立即生效。后台服务将在重启后使用此设置。",
-  "Encrypt new uploads and imports by default": "默认加密新的上传和导入"
+  "Encrypt new uploads and imports by default": "默认加密新的上传和导入",
+  "Forgot password?": "忘记密码？",
+  "Reset password": "重置密码",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "临时恢复方式。验证码会发送到你的 Telegram 收藏夹。",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "没有旧密码就无法打开现有的加密文件。将创建新的保险库。除非你以后想起旧密码，否则旧文件将保持无法读取。",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive 将向你的 Telegram 收藏夹发送一次性验证码。请在此处输入验证码和新的加密密码。",
+  "Resend code in {seconds}s": "{seconds} 秒后重新发送",
+  "Resend code": "重新发送验证码",
+  "Send code to Saved Messages": "发送验证码到收藏夹",
+  "6-digit code": "6 位验证码",
+  "Type RESET to confirm": "输入 RESET 以确认",
+  "Encryption password reset": "加密密码已重置",
+  "Code sent. It expires in 10 minutes.": "验证码已发送，10 分钟后过期。"
 }

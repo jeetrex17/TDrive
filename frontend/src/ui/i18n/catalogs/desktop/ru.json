@@ -887,5 +887,17 @@
   "Save memory limit": "Сохранить ограничение памяти",
   "Memory limit saved and applied to this process.": "Ограничение памяти сохранено и применено к этому процессу.",
   "This setting applies now. The background service uses it after restart.": "Эта настройка применяется сразу. Фоновая служба начнёт использовать её после перезапуска.",
-  "Encrypt new uploads and imports by default": "Шифровать новые загрузки и импорты по умолчанию"
+  "Encrypt new uploads and imports by default": "Шифровать новые загрузки и импорты по умолчанию",
+  "Forgot password?": "Забыли пароль?",
+  "Reset password": "Сбросить пароль",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "Временный способ восстановления. Код отправляется в «Избранное» в Telegram.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "Существующие зашифрованные файлы нельзя открыть без старого пароля. Будет создано новое хранилище. Старые файлы останутся нечитаемыми, пока вы не вспомните старый пароль.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive отправит одноразовый код в «Избранное» в Telegram. Введите его здесь вместе с новым паролем шифрования.",
+  "Resend code in {seconds}s": "Повторная отправка через {seconds} с",
+  "Resend code": "Отправить код повторно",
+  "Send code to Saved Messages": "Отправить код в «Избранное»",
+  "6-digit code": "6-значный код",
+  "Type RESET to confirm": "Введите RESET для подтверждения",
+  "Encryption password reset": "Пароль шифрования сброшен",
+  "Code sent. It expires in 10 minutes.": "Код отправлен. Он действует 10 минут."
 }

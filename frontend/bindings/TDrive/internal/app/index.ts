@@ -51,6 +51,7 @@ export type {
     OperationError,
     OperationErrorCode,
     OperationResult,
+    PasswordResetResult,
     PendingJoinInfo,
     PersonalDriveCandidate,
     PersonalDriveSetupState,

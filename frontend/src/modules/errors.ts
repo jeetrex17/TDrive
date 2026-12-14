@@ -103,6 +103,39 @@ const OPERATION_PRESENTATIONS: Record<Exclude<OperationErrorCode, 'operation_fai
         title: 'Encryption unavailable',
         message: 'Shared drive encryption is not available yet',
     },
+    // TEMPORARY: Saved Messages reset. Replace when the maintainer ships a native
+    // recovery design. The code only proves control of the signed-in Telegram
+    // session; it does not add cryptographic protection.
+    password_reset_rate_limited: {
+        kind: 'conflict',
+        title: 'Wait before requesting another code',
+        message: 'A code was sent recently. Wait a minute before requesting another one.',
+    },
+    password_reset_code_invalid: {
+        kind: 'validation',
+        title: 'Code not accepted',
+        message: 'That reset code is incorrect. Check Saved Messages and try again.',
+    },
+    password_reset_code_expired: {
+        kind: 'validation',
+        title: 'Reset code expired',
+        message: 'This reset code expired or was replaced. Request a new code.',
+    },
+    password_reset_attempts_exceeded: {
+        kind: 'authentication',
+        title: 'Too many attempts',
+        message: 'Too many incorrect codes. Request a new code.',
+    },
+    password_reset_needs_confirm: {
+        kind: 'validation',
+        title: 'Confirmation required',
+        message: 'Type RESET to confirm that a new vault will be created.',
+    },
+    password_reset_unavailable: {
+        kind: 'unavailable',
+        title: 'Code could not be sent',
+        message: 'The reset code could not be sent to Saved Messages. Try again later.',
+    },
     biometric_canceled: {
         kind: 'canceled',
         title: 'Biometric unlock canceled',

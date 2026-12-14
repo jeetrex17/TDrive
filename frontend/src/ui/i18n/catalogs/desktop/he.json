@@ -887,5 +887,17 @@
   "Save memory limit": "שמירת מגבלת הזיכרון",
   "Memory limit saved and applied to this process.": "מגבלת הזיכרון נשמרה והוחלה על התהליך הזה.",
   "This setting applies now. The background service uses it after restart.": "ההגדרה הזו חלה כעת. שירות הרקע ישתמש בה לאחר הפעלה מחדש.",
-  "Encrypt new uploads and imports by default": "הצפנת העלאות וייבואים חדשים כברירת מחדל"
+  "Encrypt new uploads and imports by default": "הצפנת העלאות וייבואים חדשים כברירת מחדל",
+  "Forgot password?": "שכחת את הסיסמה?",
+  "Reset password": "איפוס סיסמה",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "שיטת שחזור זמנית. הקוד נשלח להודעות השמורות שלך ב-Telegram.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "לא ניתן לפתוח את הקבצים המוצפנים הקיימים ללא הסיסמה הישנה. תיווצר כספת חדשה. הקבצים הישנים יישארו בלתי קריאים, אלא אם תיזכר בהמשך בסיסמה הישנה.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive ישלח קוד חד-פעמי להודעות השמורות שלך ב-Telegram. יש להזין אותו כאן יחד עם סיסמת הצפנה חדשה.",
+  "Resend code in {seconds}s": "שליחה חוזרת בעוד {seconds} שנ׳",
+  "Resend code": "שליחת הקוד שוב",
+  "Send code to Saved Messages": "שליחת הקוד להודעות השמורות",
+  "6-digit code": "קוד בן 6 ספרות",
+  "Type RESET to confirm": "יש להקליד RESET לאישור",
+  "Encryption password reset": "סיסמת ההצפנה אופסה",
+  "Code sent. It expires in 10 minutes.": "הקוד נשלח. תוקפו יפוג בעוד 10 דקות."
 }

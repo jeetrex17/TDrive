@@ -894,5 +894,17 @@
   "Save memory limit": "ذخیرهٔ محدودیت حافظه",
   "Memory limit saved and applied to this process.": "محدودیت حافظه ذخیره و روی این فرایند اعمال شد.",
   "This setting applies now. The background service uses it after restart.": "این تنظیم اکنون اعمال می‌شود. سرویس پس‌زمینه پس از راه‌اندازی دوباره از آن استفاده می‌کند.",
-  "Encrypt new uploads and imports by default": "رمزگذاری بارگذاری‌ها و درون‌ریزی‌های جدید به‌طور پیش‌فرض"
+  "Encrypt new uploads and imports by default": "رمزگذاری بارگذاری‌ها و درون‌ریزی‌های جدید به‌طور پیش‌فرض",
+  "Forgot password?": "رمز عبور را فراموش کرده‌اید؟",
+  "Reset password": "بازنشانی رمز عبور",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "روش بازیابی موقت. کد به پیام‌های ذخیره‌شدهٔ Telegram شما ارسال می‌شود.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "فایل‌های رمزگذاری‌شدهٔ فعلی شما بدون رمز عبور قدیمی باز نمی‌شوند. یک گاوصندوق جدید ساخته می‌شود. فایل‌های قدیمی خوانا نخواهند بود مگر اینکه بعداً رمز عبور قدیمی را به یاد بیاورید.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive یک کد یک‌بارمصرف به پیام‌های ذخیره‌شدهٔ Telegram شما می‌فرستد. آن را همراه با یک رمز عبور رمزگذاری جدید اینجا وارد کنید.",
+  "Resend code in {seconds}s": "ارسال دوبارهٔ کد تا {seconds} ثانیهٔ دیگر",
+  "Resend code": "ارسال دوبارهٔ کد",
+  "Send code to Saved Messages": "ارسال کد به پیام‌های ذخیره‌شده",
+  "6-digit code": "کد ۶ رقمی",
+  "Type RESET to confirm": "برای تأیید RESET را تایپ کنید",
+  "Encryption password reset": "رمز عبور رمزگذاری بازنشانی شد",
+  "Code sent. It expires in 10 minutes.": "کد ارسال شد. تا ۱۰ دقیقهٔ دیگر منقضی می‌شود."
 }

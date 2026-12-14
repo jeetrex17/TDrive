@@ -887,5 +887,17 @@
   "Save memory limit": "メモリ上限を保存",
   "Memory limit saved and applied to this process.": "メモリ上限を保存し、このプロセスに適用しました。",
   "This setting applies now. The background service uses it after restart.": "この設定はすぐに適用されます。バックグラウンドサービスでは再起動後に使用されます。",
-  "Encrypt new uploads and imports by default": "新しいアップロードとインポートをデフォルトで暗号化"
+  "Encrypt new uploads and imports by default": "新しいアップロードとインポートをデフォルトで暗号化",
+  "Forgot password?": "パスワードをお忘れですか？",
+  "Reset password": "パスワードをリセット",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "一時的な復旧方法です。コードは Telegram の保存済みメッセージに送信されます。",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "既存の暗号化ファイルは古いパスワードがないと開けません。新しい保管庫が作成されます。後で古いパスワードを思い出さない限り、古いファイルは読めないままです。",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive が Telegram の保存済みメッセージにワンタイムコードを送信します。新しい暗号化パスワードと一緒にここに入力してください。",
+  "Resend code in {seconds}s": "{seconds} 秒後に再送信",
+  "Resend code": "コードを再送信",
+  "Send code to Saved Messages": "保存済みメッセージにコードを送信",
+  "6-digit code": "6桁のコード",
+  "Type RESET to confirm": "確認するには RESET と入力",
+  "Encryption password reset": "暗号化パスワードをリセットしました",
+  "Code sent. It expires in 10 minutes.": "コードを送信しました。有効期限は10分です。"
 }

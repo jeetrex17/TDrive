@@ -887,5 +887,17 @@
   "Save memory limit": "Zapisz limit pamięci",
   "Memory limit saved and applied to this process.": "Limit pamięci został zapisany i zastosowany do tego procesu.",
   "This setting applies now. The background service uses it after restart.": "To ustawienie jest stosowane od razu. Usługa działająca w tle użyje go po ponownym uruchomieniu.",
-  "Encrypt new uploads and imports by default": "Domyślnie szyfruj nowe przesyłane pliki i importy"
+  "Encrypt new uploads and imports by default": "Domyślnie szyfruj nowe przesyłane pliki i importy",
+  "Forgot password?": "Nie pamiętasz hasła?",
+  "Reset password": "Zresetuj hasło",
+  "Temporary recovery method. The code is sent to your Telegram Saved Messages.": "Tymczasowa metoda odzyskiwania. Kod jest wysyłany do Zapisanych wiadomości w Telegramie.",
+  "Your existing encrypted files cannot be opened without the old password. A new vault will be created. Old files stay unreadable unless you later remember the old password.": "Istniejących zaszyfrowanych plików nie da się otworzyć bez starego hasła. Zostanie utworzony nowy sejf. Stare pliki pozostaną nieczytelne, chyba że później przypomnisz sobie stare hasło.",
+  "TDrive will send a one-time code to your Telegram Saved Messages. Enter it here with a new encryption password.": "TDrive wyśle jednorazowy kod do Zapisanych wiadomości w Telegramie. Wpisz go tutaj razem z nowym hasłem szyfrowania.",
+  "Resend code in {seconds}s": "Wyślij kod ponownie za {seconds} s",
+  "Resend code": "Wyślij kod ponownie",
+  "Send code to Saved Messages": "Wyślij kod do Zapisanych wiadomości",
+  "6-digit code": "Kod 6-cyfrowy",
+  "Type RESET to confirm": "Wpisz RESET, aby potwierdzić",
+  "Encryption password reset": "Hasło szyfrowania zresetowane",
+  "Code sent. It expires in 10 minutes.": "Kod wysłany. Wygaśnie za 10 minut."
 }

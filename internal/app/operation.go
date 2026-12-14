@@ -169,6 +169,8 @@ func operationErrorCode(err error) OperationErrorCode {
 		return OperationCodeEncryptionPolicyUnavailable
 	case errors.Is(err, fileservice.ErrSharedDriveEncryptionUnavailable):
 		return OperationCodeSharedDriveEncryptionUnavailable
+	case passwordResetErrorCode(err) != "":
+		return passwordResetErrorCode(err)
 	case errors.Is(err, context.Canceled):
 		return OperationCodeCanceled
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, fileservice.ErrURLDownloadTimeout):
