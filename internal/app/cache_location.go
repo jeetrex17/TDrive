@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -425,6 +426,13 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File, mountedLoc
 		if !cacheInfo.IsDir() {
 			return "", "", fmt.Errorf("TDrive cache directory must be a real directory")
 		}
+		foreign, foreignErr := foreignCacheDirectory(absolute, directory)
+		if foreignErr != nil {
+			return "", "", fmt.Errorf("inspect existing TDrive folder: %w", foreignErr)
+		}
+		if foreign {
+			return "", "", errForeignCacheDirectory
+		}
 		probeHandle, openErr := os.Open(directory)
 		if openErr != nil {
 			return "", "", fmt.Errorf("open TDrive cache directory for write check: %w", openErr)
@@ -491,6 +499,33 @@ func validateCacheBaseOnOpenDirectory(selected string, root *os.File, mountedLoc
 	}
 
 	return absolute, directory, nil
+}
+
+var errForeignCacheDirectory = errors.New("this location already has a TDrive folder with other files in it; choose another location, or rename or empty that folder first")
+
+// foreignCacheDirectory reports whether an existing <base>/TDrive folder holds
+// files TDrive did not put there: it is not empty and the base has never been
+// a TDrive cache location, so it has no volume marker. Adopting such a folder
+// would let a later cache move, reset or logout delete the user's own files.
+func foreignCacheDirectory(base, directory string) (bool, error) {
+	if _, err := os.Lstat(filepath.Join(base, datadir.CacheVolumeMarkerName)); err == nil {
+		return false, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	handle, err := os.Open(directory)
+	if err != nil {
+		return false, err
+	}
+	defer handle.Close()
+	names, err := handle.Readdirnames(1)
+	if errors.Is(err, io.EOF) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return len(names) > 0, nil
 }
 
 // cachePathIsWithin reports whether candidate is equal to or below parent.

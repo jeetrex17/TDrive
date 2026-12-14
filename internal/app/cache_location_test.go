@@ -114,6 +114,39 @@ func TestValidateCacheBaseDoesNotCreateTDriveCacheDirectory(t *testing.T) {
 	}
 }
 
+func TestValidateCacheBaseRefusesAForeignTDriveFolder(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	base := t.TempDir()
+	userFolder := filepath.Join(base, "TDrive")
+	if err := os.MkdirAll(userFolder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// An empty folder is harmless to adopt.
+	if _, _, err := validateCacheBase(base); err != nil {
+		t.Fatalf("empty TDrive folder: %v", err)
+	}
+
+	userFile := filepath.Join(userFolder, "thesis.docx")
+	if err := os.WriteFile(userFile, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := validateCacheBase(base); !errors.Is(err, errForeignCacheDirectory) {
+		t.Fatalf("TDrive folder with the user's files: error = %v, want errForeignCacheDirectory", err)
+	}
+	if _, err := os.Stat(userFile); err != nil {
+		t.Fatalf("user file touched: %v", err)
+	}
+
+	// A base TDrive used before carries the volume marker and is adopted again.
+	if _, err := ensureCacheVolumeMarker(base); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := validateCacheBase(base); err != nil {
+		t.Fatalf("previously used cache location: %v", err)
+	}
+}
+
 func TestValidateCacheBasePreservesWhitespaceInPath(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := filepath.Join(t.TempDir(), " cache-volume")
