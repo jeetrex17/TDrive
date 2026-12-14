@@ -451,7 +451,7 @@ func (f *sourceCopyTelegram) ResendMedia(ctx context.Context, peer tgclient.Inpu
 	f.nextBodyID += 10
 	msgID := f.nextBodyID
 	f.SeedHistory(tgclient.HistoryMessage{
-		ChannelID: peer.ChannelID, MsgID: msgID, FromID: 7, Outgoing: true, Text: caption, HasMedia: true,
+		PeerKind: peer.PeerKind(), ChannelID: peer.ChannelID, MsgID: msgID, FromID: 7, Outgoing: true, Text: caption, HasMedia: true,
 		DocumentID: ref.DocumentID, DocumentName: ref.Name, MediaSize: ref.Size,
 	})
 	f.SeedDocumentBody(msgID, []byte("test payload"))

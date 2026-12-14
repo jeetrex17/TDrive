@@ -70,7 +70,9 @@ func (g *Gotd) resendMedia(
 	prepare func(context.Context) (ExistingMedia, error),
 	send func(context.Context, *tg.MessagesSendMediaRequest) (tg.UpdatesClass, error),
 ) (SendFileResult, error) {
-	if destination.PeerKind() != PeerChannel || destination.ChannelID <= 0 || randomID <= 0 || prepare == nil {
+	// Shared drives may be supergroups; both are addressed as InputPeerChannel.
+	kind := destination.PeerKind()
+	if (kind != PeerChannel && kind != PeerSupergroup) || destination.ChannelID <= 0 || randomID <= 0 || prepare == nil {
 		return SendFileResult{}, fmt.Errorf("tgclient: invalid existing media send")
 	}
 	var result SendFileResult

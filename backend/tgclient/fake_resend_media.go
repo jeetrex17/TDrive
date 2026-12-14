@@ -10,7 +10,7 @@ import (
 // ResendMedia mimics Telegram copying its stored bytes to another message
 // without requiring either the upload or download method on the fake.
 func (f *Fake) ResendMedia(ctx context.Context, peer InputPeer, randomID int64, prepare func(context.Context) (ExistingMedia, error)) (SendFileResult, error) {
-	if peer.PeerKind() != PeerChannel || peer.ChannelID <= 0 || randomID <= 0 || prepare == nil {
+	if (peer.PeerKind() != PeerChannel && peer.PeerKind() != PeerSupergroup) || peer.ChannelID <= 0 || randomID <= 0 || prepare == nil {
 		return SendFileResult{}, fmt.Errorf("tgclient.Fake: invalid existing media send")
 	}
 	media, err := prepare(ctx)
