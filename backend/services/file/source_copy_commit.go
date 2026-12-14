@@ -69,6 +69,12 @@ func (w sourceCopyWorker) publish(ctx context.Context, job sourceCopyJob) (Sourc
 			}
 			return w.finish(ctx, job, sourceCopyPending, "Could not verify the attachment in the destination drive. Check again from Activity.")
 		}
+		// A canceled copy sends no new commit; its body is cleaned up unless
+		// an earlier commit turns out to have been applied.
+		if w.copyCancelRequested(ctx, job) {
+			job.CancelRequested = true
+			return w.abandonBody(ctx, job)
+		}
 		if attempt != job.Attempt || job.Attempt == 0 {
 			next, found, err := w.newCopyCommit(ctx, job, max(attempt, 1))
 			if err != nil {

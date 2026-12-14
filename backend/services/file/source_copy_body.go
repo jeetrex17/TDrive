@@ -14,7 +14,17 @@ import (
 var errSourceCopyDestinationUnavailable = errors.New("The destination folder is no longer available")
 
 func (job sourceCopyJob) bodyUUID() string {
-	return hiddenUploadUUID(job.Result.ID)
+	return hiddenUploadUUID(job.bodyOperationID())
+}
+
+// bodyOperationID names the body upload. A transformed body that had to be
+// uploaded again gets a new generation, so its parts never mix with the
+// interrupted upload's.
+func (job sourceCopyJob) bodyOperationID() string {
+	if job.BodyGeneration == 0 {
+		return job.Result.ID
+	}
+	return fmt.Sprintf("%s:body:%d", job.Result.ID, job.BodyGeneration)
 }
 
 func (job sourceCopyJob) size() int64 {
@@ -128,6 +138,9 @@ func (w *sourceCopyWorker) sendMissingBodies(ctx context.Context, job sourceCopy
 	for index := range job.Parts {
 		if job.Parts[index].BodyID > 0 {
 			continue
+		}
+		if w.copyCancelRequested(ctx, job) {
+			return w.stopCanceledBodies(ctx, job)
 		}
 		prepared, stopped, err := w.sendBody(ctx, job, index, shared)
 		if stopped || err != nil {

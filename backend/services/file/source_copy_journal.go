@@ -308,15 +308,8 @@ func (s *Service) createSourceCopyJobs(ctx context.Context, channelID, accountID
 		if job.Result.Name != "" {
 			job.Result.Name = NormalizeSourceCopyName(job.Result.Name)
 		}
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO source_copy_jobs(id, channel_id, account_id, peer_kind, peer_id, generation,
-				message_id, identity, parent_id, started_at, name, status, batch_id, stage, transform)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, job.Result.ID, channelID, accountID, job.Source.PeerKind, job.Source.PeerID, job.Source.Generation,
-			job.Source.MsgID, job.Source.Identity, parent, job.StartedAt, job.Result.Name, job.Result.Status, batchID, job.Stage,
-			job.Transform)
-		if err != nil {
-			return nil, fmt.Errorf("record selected Telegram file: %w", err)
+		if err := insertSourceCopyJob(ctx, tx, accountID, job); err != nil {
+			return nil, err
 		}
 		jobs = append(jobs, job)
 	}
@@ -324,6 +317,20 @@ func (s *Service) createSourceCopyJobs(ctx context.Context, channelID, accountID
 		return nil, fmt.Errorf("record Telegram selection: %w", err)
 	}
 	return jobs, nil
+}
+
+func insertSourceCopyJob(ctx context.Context, tx *sql.Tx, accountID int64, job sourceCopyJob) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO source_copy_jobs(id, channel_id, account_id, peer_kind, peer_id, generation,
+			message_id, identity, parent_id, started_at, name, status, batch_id, stage, transform, retry_of)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, job.Result.ID, job.ChannelID, accountID, job.Source.PeerKind, job.Source.PeerID, job.Source.Generation,
+		job.Source.MsgID, job.Source.Identity, job.Result.ParentID, job.StartedAt, job.Result.Name, job.Result.Status, job.BatchID, job.Stage,
+		job.Transform, job.RetryOf)
+	if err != nil {
+		return fmt.Errorf("record selected Telegram file: %w", err)
+	}
+	return nil
 }
 
 const sourceCopyJobColumns = `
@@ -459,6 +466,6 @@ func (s *Service) persistSourceCopyJob(ctx context.Context, job sourceCopyJob) e
 	if count != 1 {
 		return errors.New("Save operation is unavailable")
 	}
-	s.emitEvent(copyJobChangedEvent, job.result())
+	s.emitCopyJobChanged(ctx, job)
 	return nil
 }

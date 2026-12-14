@@ -135,7 +135,7 @@ func (w *sourceCopyWorker) transformBodies(ctx context.Context, job sourceCopyJo
 
 	stored := plain.file
 	request := HiddenUploadRequest{
-		OperationID: job.Result.ID, Name: job.Result.Name, StoredSize: plain.size, PlaintextSize: plain.size,
+		OperationID: job.bodyOperationID(), Name: job.Result.Name, StoredSize: plain.size, PlaintextSize: plain.size,
 	}
 	if encrypt {
 		job.Stage = copyStageEncrypting
@@ -151,11 +151,24 @@ func (w *sourceCopyWorker) transformBodies(ctx context.Context, job sourceCopyJo
 	if err != nil {
 		return w.stopTransform(ctx, job, err)
 	}
+	previousSHA256, previousSize := job.StageSHA256, job.StageSize
 	job.DestEncrypted = request.Encrypted
 	job.PlaintextSize = request.PlaintextSize
 	job.ContentHash = plain.sha256
 	job.StageSize, job.StageSHA256 = request.StoredSize, storedSHA256
 	job.Stage = copyStageUploading
+	if previousSHA256 != "" {
+		sameBytes := previousSHA256 == storedSHA256 && previousSize == request.StoredSize
+		settled, done, stopped, err := w.settleInterruptedUpload(ctx, job, request, stored, sameBytes)
+		if done {
+			return settled, stopped, err
+		}
+		job = settled
+		request.OperationID = job.bodyOperationID()
+	}
+	if w.copyCancelRequested(ctx, job) {
+		return w.stop(ctx, job, sourceCopyCanceled, "Copy canceled")
+	}
 	if err := w.persistSourceCopyJob(ctx, job); err != nil {
 		return job, true, err
 	}
@@ -188,6 +201,44 @@ func (w *sourceCopyWorker) stopTransform(ctx context.Context, job sourceCopyJob,
 		return w.stop(ctx, job, sourceCopyPending, keyErr.Error())
 	}
 	return w.stopBodyPreparation(ctx, job, err)
+}
+
+// settleInterruptedUpload resolves a hidden upload an earlier attempt left
+// uncertain before anything is uploaded again. The one part that may have
+// been accepted without a receipt is confirmed with its original random ID.
+// A complete body of the same bytes is kept. Anything else is discarded and
+// the body is uploaded again under a new generation, so a body sealed with
+// another nonce never mixes with the earlier parts. done reports that this
+// attempt needs no new upload.
+func (w *sourceCopyWorker) settleInterruptedUpload(ctx context.Context, job sourceCopyJob, request HiddenUploadRequest, stored *os.File, sameBytes bool) (sourceCopyJob, bool, bool, error) {
+	body, err := w.RecoverHiddenUpload(ctx, job.ChannelID, request, stored)
+	if err != nil {
+		stopped, _, err := w.stop(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+		return stopped, true, true, err
+	}
+	if sameBytes && body.PartCount > 0 && len(body.MessageIDs) == body.PartCount {
+		recorded, err := w.recordHiddenBody(ctx, job, body.PartCount)
+		if err != nil {
+			stopped, _, err := w.stop(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
+			return stopped, true, true, err
+		}
+		pinned, stopped, err := w.pinTransformedBodies(ctx, recorded)
+		return pinned, true, stopped, err
+	}
+	// The new generation is recorded before the old parts are deleted, so an
+	// interruption leaves at most unreferenced hidden parts behind.
+	next := job
+	next.Parts = nil
+	next.BodyGeneration++
+	if err := w.persistSourceCopyJob(ctx, next); err != nil {
+		return job, true, true, err
+	}
+	if len(body.MessageIDs) > 0 {
+		if err := w.DiscardHiddenReceipt(ctx, job.ChannelID, request.OperationID, body); err != nil {
+			w.warnf("discard interrupted copy upload %s: %v", job.Result.ID, err)
+		}
+	}
+	return next, false, false, nil
 }
 
 // recordHiddenBody turns the projected parts of the hidden upload into copy

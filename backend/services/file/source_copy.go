@@ -72,6 +72,7 @@ func (s *Service) StartSourceCopies(ctx context.Context, channelID, accountID in
 		return nil, SourceCopyPreflightError{err}
 	}
 	defer release()
+	defer s.flushCopyEvents(context.WithoutCancel(ctx))
 	worker, err := s.newSourceCopyWorker(ctx, channelID, accountID, deps)
 	if err != nil {
 		return nil, SourceCopyPreflightError{err}
@@ -133,6 +134,7 @@ func (s *Service) RetrySourceCopy(ctx context.Context, channelID, accountID int6
 		return SourceCopyResult{}, err
 	}
 	defer release()
+	defer s.flushCopyEvents(context.WithoutCancel(ctx))
 	worker, err := s.newSourceCopyWorker(ctx, channelID, accountID, deps)
 	if err != nil {
 		return SourceCopyResult{}, err

@@ -147,6 +147,10 @@ type Service struct {
 	photoSnapshotBudget *memorylimit.Budget
 	uploadOnce          sync.Once
 	uploadSem           chan struct{}
+
+	// copyEvents coalesces copy job and operation events.
+	copyEvents copyEventThrottle
+
 	// uploadCancels holds a cancel handle per running upload, keyed by the
 	// upload ID its progress events carry, so one transfer row can be stopped
 	// without taking the rest of the batch with it. Only goroutines that hold

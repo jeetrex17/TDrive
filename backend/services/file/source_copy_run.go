@@ -98,6 +98,9 @@ func (w *sourceCopyWorker) run(ctx context.Context, job sourceCopyJob) (SourceCo
 	if ctx.Err() != nil && !job.startedBody() {
 		return w.finish(ctx, job, sourceCopyCanceled, "Copy canceled")
 	}
+	if !job.mayHaveRemoteState() && w.copyCancelRequested(ctx, job) {
+		return w.finish(ctx, job, sourceCopyCanceled, "Copy canceled")
+	}
 	if job.BatchID == "" && job.Attempt > 0 {
 		if err := w.repairLegacyCopyReplay(ctx, job.ChannelID); err != nil {
 			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
@@ -169,6 +172,9 @@ func (w sourceCopyWorker) cleanup(ctx context.Context, job sourceCopyJob) (Sourc
 	}
 	if err := projection.DeleteFileParts(w.DB, job.ChannelID, job.bodyUUID()); err != nil {
 		return SourceCopyResult{}, err
+	}
+	if job.CancelRequested {
+		return w.finish(ctx, job, sourceCopyCanceled, "Copy canceled")
 	}
 	if !job.hasBodies() {
 		return w.finish(ctx, job, sourceCopyFailed, "The copy could not finish. Check that the source file and destination folder still exist.")
