@@ -8,6 +8,7 @@ import {
     resolves,
     test,
 } from './wails-mock';
+import { copyStarted, MY_DRIVE_DESTINATION, sharedDestination } from './copy-fixtures';
 import {
     BLUE_BASE64,
     FIRST_PHOTO,
@@ -434,40 +435,49 @@ test('a Shared Drive file can be copied to a subfolder in My Drive', async ({ pa
         Search: resolves([{ ...file, id: String(file.msg_id), parent_id: '', path: 'Shared files' }]),
         SetActiveChannel: rejects('My Drive is unavailable.'),
         ResolveUsernames: resolves({ '8': 'Uploader' }),
-        ListSourceCopyFolders: resolves({ drive_id: 1, folders: [parent] }),
+        ListCopyDestinations: resolves([MY_DRIVE_DESTINATION, sharedDestination(2, 'Shared files')]),
+        ListCopyFolders: resolves({ drive_id: 1, folders: [parent] }),
         PreviewSourceCopyNames: resolves([file.name]),
-        SaveSourceCopies: resolves({ results: [{ id: 'copy-1', name: file.name, parent_id: child.id, status: 'saved', file_id: 400, message: '' }], not_started: '' }),
+        StartCopy: resolves(copyStarted({ parent_id: child.id, root_name: file.name, stage: 'downloading', bytes_total: file.size })),
     });
     const search = page.locator('#search-input');
     await search.fill('shared');
     const row = page.getByRole('row', { name: 'File: shared.pdf' });
     await row.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Copy to My Drive…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Copy to My Drive' });
+    await page.getByRole('menuitem', { name: 'Copy to…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Copy to' });
+    // A shared-drive file copies to My Drive by default.
+    await expect(dialog.getByRole('radio', { name: 'My Drive' })).toHaveAttribute('aria-checked', 'true');
     await expect(dialog.getByRole('button', { name: 'Work' })).toBeVisible();
-    await mock.setPlan('ListSourceCopyFolders', resolves({ drive_id: 1, folders: [child] }));
+    await mock.setPlan('ListCopyFolders', resolves({ drive_id: 1, folders: [child] }));
     await dialog.getByRole('button', { name: 'Work' }).click();
     await expect(dialog.getByRole('button', { name: 'Reports' })).toBeVisible();
-    await mock.setPlan('ListSourceCopyFolders', resolves({ drive_id: 1, folders: [] }));
+    await mock.setPlan('ListCopyFolders', resolves({ drive_id: 1, folders: [] }));
     await dialog.getByRole('button', { name: 'Reports' }).click();
     await expect(dialog.getByText('No folders here.')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Parent folder' })).toBeEnabled();
-    await dialog.getByRole('button', { name: 'Copy here' }).click();
-    await expect(dialog.getByText('Copied', { exact: true })).toBeVisible();
-    expect((await mock.calls('ListSourceCopyFolders')).map((call) => call.args)).toEqual([
-        [7, ''], [7, parent.id], [7, child.id],
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(dialog.getByText('Copy started, follow it in Activity')).toBeVisible();
+    expect((await mock.calls('ListCopyFolders')).map((call) => call.args)).toEqual([
+        [7, 1, ''], [7, 1, parent.id], [7, 1, child.id],
     ]);
-    expect((await mock.calls('SaveSourceCopies')).map((call) => call.args)).toEqual([
-        [7, 1, child.id, [{ name: file.name, source: {
+    expect((await mock.calls('StartCopy')).map((call) => call.args)).toEqual([[{
+        account_id: 7,
+        drive_id: 1,
+        parent_id: child.id,
+        operation_id: expect.any(String),
+        items: [{ name: file.name, encryption: '', source: {
             account_id: 7, peer_kind: 'shared-drive', peer_id: 2, msg_id: file.msg_id, generation: '3', identity: 'managed',
-        } }], true, expect.any(String)],
-    ]);
+        } }],
+        encryption: 'plain',
+        allow_decrypt: false,
+    }]]);
     expect(await mock.calls('SetActiveChannel')).toEqual([]);
 
     const open = dialog.getByRole('button', { name: 'Open folder' });
     await open.click();
-    await expect(dialog.getByRole('alert')).toContainText('Could not open the folder in My Drive.');
-    await expect(dialog.getByText('Copied', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('alert')).toContainText('Could not open the folder. Try again.');
+    await expect(dialog.getByText('Copy started, follow it in Activity')).toBeVisible();
     await expect(search).toHaveValue('shared');
 
     await mock.setPlan('SetActiveChannel', resolves(null));
@@ -491,27 +501,34 @@ test('the phone can copy a forwarded Shared Drive file from its overflow menu', 
         GetFileList: resolves([file]),
         Haptic: resolves(null),
         ResolveUsernames: resolves({ '8': 'Uploader' }),
-        ListSourceCopyFolders: resolves({ drive_id: 1, folders: [folder] }),
+        ListCopyDestinations: resolves([MY_DRIVE_DESTINATION, sharedDestination(2, 'Shared files')]),
+        ListCopyFolders: resolves({ drive_id: 1, folders: [folder] }),
         PreviewSourceCopyNames: resolves([file.name]),
-        SaveSourceCopies: resolves({ results: [{ id: 'copy-1', name: file.name, parent_id: '', status: 'saved', file_id: 400, message: '' }], not_started: '' }),
+        StartCopy: resolves(copyStarted({ root_name: file.name })),
     }, { url: '/?mobile=ios' });
     await page.getByRole('button', { name: `More actions for ${file.name}` }).click();
-    await page.getByRole('button', { name: 'Copy to My Drive', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Copy to My Drive' });
+    await page.getByRole('button', { name: 'Copy to', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Copy to' });
     await expect(dialog.getByRole('button', { name: 'Archive' })).toBeVisible();
-    await mock.setPlan('ListSourceCopyFolders', resolves({ drive_id: 1, folders: [] }));
+    await mock.setPlan('ListCopyFolders', resolves({ drive_id: 1, folders: [] }));
     await dialog.getByRole('button', { name: 'Archive' }).click();
     await expect(dialog.getByText('No folders here.')).toBeVisible();
-    await mock.setPlan('ListSourceCopyFolders', resolves({ drive_id: 1, folders: [folder] }));
+    await mock.setPlan('ListCopyFolders', resolves({ drive_id: 1, folders: [folder] }));
     await dialog.getByRole('button', { name: 'Parent folder' }).click();
     await expect(dialog.getByRole('button', { name: 'Archive' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Copy here' }).click();
-    await expect(dialog.getByText('Copied', { exact: true })).toBeVisible();
-    expect((await mock.calls('SaveSourceCopies')).map((call) => call.args)).toEqual([
-        [7, 1, '', [{ name: file.name, source: {
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(dialog.getByText('Copy started, follow it in Activity')).toBeVisible();
+    expect((await mock.calls('StartCopy')).map((call) => call.args)).toEqual([[{
+        account_id: 7,
+        drive_id: 1,
+        parent_id: '',
+        operation_id: expect.any(String),
+        items: [{ name: file.name, encryption: '', source: {
             account_id: 7, peer_kind: 'shared-drive', peer_id: 2, msg_id: file.id, generation: '0', identity: file.copy_identity,
-        } }], true, expect.any(String)],
-    ]);
+        } }],
+        encryption: 'plain',
+        allow_decrypt: false,
+    }]]);
 });
 
 test('gallery loads binary thumbnails and one explicitly opened original stream', async ({ page }) => {

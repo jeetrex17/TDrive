@@ -1,3 +1,4 @@
+import { copyStarted, MY_DRIVE_DESTINATION } from './copy-fixtures';
 import { bootTDrive, deferred, expect, resolves, test } from './wails-mock';
 
 const source = {
@@ -41,7 +42,8 @@ function copyPlans(names: readonly string[], plannedNames: readonly string[] = n
             next_offset_id: 0,
             has_more: false,
         }),
-        ListSourceCopyFolders: resolves(copyFolders),
+        ListCopyDestinations: resolves([MY_DRIVE_DESTINATION]),
+        ListCopyFolders: resolves(copyFolders),
         PreviewSourceCopyNames: resolves(plannedNames),
     };
 }
@@ -57,8 +59,8 @@ test('expanded copy selection keeps long names compact and explains renames', as
     await page.getByText(companion, { exact: true }).click({ modifiers: ['Shift'] });
     await page.getByRole('button', { name: 'Save 2 files to My Drive', exact: true }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Save to My Drive', exact: true });
-    const save = dialog.getByRole('button', { name: 'Save here', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Copy to', exact: true });
+    const save = dialog.getByRole('button', { name: 'Start', exact: true });
     const toggle = dialog.getByText('2 files selected', { exact: true });
     const selectedFiles = dialog.getByRole('list', { name: 'Selected files', exact: true });
     await expect(save).toBeEnabled();
@@ -79,7 +81,7 @@ test('expanded copy selection keeps long names compact and explains renames', as
         return new Set(Array.from(range.getClientRects(), ({ top }) => top)).size;
     });
     expect(nameLines).toBe(1);
-    await expect(dialog.getByText('Copies are saved without vault encryption.', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('Files are copied exactly as they are stored.')).toBeVisible();
     await expect(save).toBeInViewport();
 
     await toggle.press('Enter');
@@ -97,12 +99,12 @@ test('the mobile copy sheet keeps its footer in view with a long selection', asy
     for (const name of names.slice(1)) await page.getByText(name, { exact: true }).click();
     await page.getByRole('button', { name: 'Save 12 files to My Drive', exact: true }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Save to My Drive', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Copy to', exact: true });
     await dialog.getByText('12 files selected', { exact: true }).click();
     const selectedFiles = dialog.getByRole('list', { name: 'Selected files', exact: true });
     await expect(selectedFiles.getByRole('listitem')).toHaveCount(12);
-    await expect(dialog.getByText('Copies are saved without vault encryption.', { exact: false })).toBeInViewport({ ratio: 1 });
-    await expect(dialog.getByRole('button', { name: 'Save here', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('radio', { name: /^Keep as is/ })).toBeChecked();
+    await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport({ ratio: 1 });
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 
@@ -111,22 +113,22 @@ test('the mobile copy sheet keeps its footer in view with a long selection', asy
     await selectedFiles.hover();
     await page.mouse.wheel(0, 1000);
     await expect(lastName).toBeInViewport();
-    await expect(dialog.getByRole('button', { name: 'Save here', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test('keyboard focus follows the copy folder editor', async ({ page }) => {
     const mock = await bootTDrive(page, {
         ...copyPlans(['recording.mkv']),
-        ListSourceCopyFolders: deferred('copy-folders', copyFolders),
+        ListCopyFolders: deferred('copy-folders', copyFolders),
     });
     await page.getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
     await page.getByRole('button', { name: /^Play recording/ }).press('Shift+F10');
     await page.getByRole('menuitem', { name: 'Save to My Drive…', exact: true }).press('Enter');
 
-    const dialog = page.getByRole('dialog', { name: 'Save to My Drive', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Copy to', exact: true });
     const newFolder = dialog.getByRole('button', { name: 'New folder', exact: true });
     await expect(newFolder).toBeDisabled();
-    await expect.poll(async () => (await mock.calls('ListSourceCopyFolders'))[0]?.state).toBe('pending');
+    await expect.poll(async () => (await mock.calls('ListCopyFolders'))[0]?.state).toBe('pending');
     await mock.release('copy-folders');
     await expect(newFolder).toBeEnabled();
     await newFolder.press('Enter');
@@ -138,21 +140,22 @@ test('keyboard focus follows the copy folder editor', async ({ page }) => {
 test('reduced motion keeps the busy copy sheet reachable after a swipe', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const saved = { id: 'copy-1', name: 'recording.mkv', parent_id: '', status: 'saved', file_id: 400, message: '' };
     const mock = await bootTDrive(page, {
         ...copyPlans(['recording.mkv']),
         Haptic: resolves(null),
-        SaveSourceCopies: deferred('save', { results: [saved], not_started: '' }),
+        StartCopy: deferred('save', copyStarted({ root_name: 'recording.mkv' })),
     }, { url: '/?mobile=ios' });
     await page.getByRole('button', { name: /Switch drive/ }).click();
     await page.locator('.drive-switcher-sheet').getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
     await page.getByRole('button', { name: 'Actions for recording.mkv', exact: true }).click();
     await page.getByRole('button', { name: 'Save to My Drive', exact: true }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Save to My Drive', exact: true });
-    await dialog.getByRole('button', { name: 'Save here', exact: true }).click();
-    await expect.poll(async () => (await mock.calls('SaveSourceCopies')).length).toBe(1);
-    await expect(dialog.getByRole('button', { name: 'Stop saving', exact: true })).toBeInViewport({ ratio: 1 });
+    const dialog = page.getByRole('dialog', { name: 'Copy to', exact: true });
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect.poll(async () => (await mock.calls('StartCopy')).length).toBe(1);
+    const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(cancel).toBeDisabled();
+    await expect(cancel).toBeInViewport({ ratio: 1 });
 
     const header = await dialog.locator('.sheet-grab').boundingBox();
     if (!header) throw new Error('The copy sheet is missing its header.');

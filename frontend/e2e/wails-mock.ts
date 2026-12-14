@@ -144,6 +144,8 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     ListConnectedChannelSources: resolves([]),
     ListSourceGroups: resolves({ groups: [], assignments: [] }),
     ListSourceCopies: resolves([]),
+    // Activity loads copy operations at startup.
+    ListCopies: resolves([]),
     ListChannelSourceCandidates: resolves([]),
     ResolvePublicChannelSource: rejects('Public channel link is required'),
     ChannelSourcePhoto: resolves(''),

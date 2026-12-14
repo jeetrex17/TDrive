@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { copyOperationView, copyStarted, MY_DRIVE_DESTINATION, sharedDestination } from './copy-fixtures';
 import { RED_BASE64 } from './gallery-fixtures';
 import { bootTDrive, deferred, rejects, resolves, test as mockTest } from './wails-mock';
 
@@ -26,8 +27,7 @@ test('save selected source files to My Drive while a shared drive is active', as
     const second = { ...media, msg_id: 72, name: 'notes.zip', kind: 'document', streamable: false, block_reason: 'unsupported_format', telegram_url: '', copy_identity: 'second' };
     const blocked = { ...paid, protected: true, copy_identity: 'must-not-save' };
     const folder = { id: 'd:weekend', name: 'Weekend archive', parent_id: '' };
-    const saved = { id: 'copy-a', name: first.name, parent_id: folder.id, status: 'saved', file_id: 401, message: '' };
-    const canceled = { id: 'copy-b', name: second.name, parent_id: folder.id, status: 'canceled', file_id: 0, message: '' };
+    const started = copyStarted({ id: 'op-weekend', drive_id: 1, parent_id: folder.id, files_total: 2, files_pending: 2 });
     const mock = await bootTDrive(page, {
         ListChannels: resolves([
             { id: 1, title: 'Personal', kind: 'personal', is_active: false },
@@ -37,10 +37,10 @@ test('save selected source files to My Drive while a shared drive is active', as
         // supplies the separately checked copy identity for each attachment.
         ListConnectedChannelSources: resolves([{ ...source, available: false }]),
         ListChannelMedia: resolves({ ...mediaPage, items: [first, blocked, second] }),
-        ListSourceCopyFolders: resolves({ drive_id: 1, folders: [folder] }),
+        ListCopyDestinations: resolves([MY_DRIVE_DESTINATION, sharedDestination(2, 'Shared team')]),
+        ListCopyFolders: resolves({ drive_id: 1, folders: [folder] }),
         PreviewSourceCopyNames: resolves([first.name, second.name]),
-        SaveSourceCopies: deferred('copy-results', { results: [saved, canceled], not_started: '' }),
-        CancelSourceCopies: resolves(true),
+        StartCopy: deferred('copy-start', started),
         SetActiveChannel: resolves(null),
     });
     await page.locator('.sidebar').getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
@@ -63,27 +63,35 @@ test('save selected source files to My Drive while a shared drive is active', as
     await expect(page.getByRole('button', { name: 'Save 2 files to My Drive' })).toBeVisible();
     await page.keyboard.press('Shift+F10');
     await page.getByRole('menuitem', { name: 'Save 2 files to My Drive…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Save to My Drive' });
-    await expect(dialog.getByText('Copies are saved without vault encryption.', { exact: false })).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Copy to' });
+    // A Telegram source copies to My Drive by default, even with a shared drive active.
+    await expect(dialog.getByRole('radio', { name: 'My Drive' })).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.getByRole('radio', { name: 'Shared team' })).toHaveAttribute('aria-checked', 'false');
+    await expect(dialog.getByRole('radio', { name: /^Keep as is/ })).toBeChecked();
     await expect(dialog.getByRole('button', { name: folder.name })).toBeVisible();
-    await mock.setPlan('ListSourceCopyFolders', resolves({ drive_id: 1, folders: [] }));
+    await mock.setPlan('ListCopyFolders', resolves({ drive_id: 1, folders: [] }));
     await dialog.getByRole('button', { name: folder.name }).click();
-    await dialog.getByRole('button', { name: 'Save here' }).click();
-    await expect.poll(async () => (await mock.calls('SaveSourceCopies')).length).toBe(1);
-    const [call] = await mock.calls('SaveSourceCopies');
-    expect(call.args).toEqual([
-        7, 1, folder.id,
-        [first, second].map((item) => ({
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect.poll(async () => (await mock.calls('StartCopy')).length).toBe(1);
+    const [call] = await mock.calls('StartCopy');
+    expect(call.args).toEqual([{
+        account_id: 7,
+        drive_id: 1,
+        parent_id: folder.id,
+        operation_id: expect.any(String),
+        items: [first, second].map((item) => ({
             name: item.name,
             source: { account_id: 7, peer_kind: 'channel', peer_id: 50, generation: 'source-a', msg_id: item.msg_id, identity: item.copy_identity },
+            encryption: '',
         })),
-        true, expect.any(String),
-    ]);
-    await dialog.getByRole('button', { name: 'Stop saving' }).click();
-    expect((await mock.calls('CancelSourceCopies')).map((entry) => entry.args)).toEqual([[7]]);
-    await mock.release('copy-results');
-    await expect(dialog.getByText('Saved', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('Canceled', { exact: true })).toBeVisible();
+        encryption: 'plain',
+        allow_decrypt: false,
+    }]);
+    expect((await mock.calls('ListCopyFolders')).map(({ args }) => args)).toEqual([[7, 1, ''], [7, 1, folder.id]]);
+    await expect(dialog.getByText('Starting copy…')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
+    await mock.release('copy-start');
+    await expect(dialog.getByText('Copy started, follow it in Activity')).toBeVisible();
     await dialog.getByRole('button', { name: 'Open folder' }).click();
     await expect(dialog).toBeHidden();
     await expect.poll(async () => (await mock.calls('GetFolderContents')).some(({ args }) => args[0] === folder.id)).toBe(true);
@@ -94,35 +102,36 @@ test('mobile can save a basic group attachment with no viewer or Telegram link',
     const group = { ...source, peer_kind: 'group', title: 'Private group', username: '' };
     const document = { ...media, name: 'archive.zip', kind: 'document', streamable: false, block_reason: 'unsupported_format', telegram_url: '', copy_identity: 'archive' };
     const folder = { id: 'd:private', name: 'Private group', parent_id: '' };
-    const saved = { id: 'copy-a', name: document.name, parent_id: folder.id, status: 'saved', file_id: 401, message: '' };
     const mock = await bootTDrive(page, {
         ListConnectedChannelSources: resolves([group]),
         ListChannelMedia: resolves({ ...mediaPage, peer_kind: 'group', items: [document] }),
-        ListSourceCopyFolders: resolves({ drive_id: 1, folders: [] }),
+        ListCopyDestinations: resolves([MY_DRIVE_DESTINATION]),
+        ListCopyFolders: resolves({ drive_id: 1, folders: [] }),
         PreviewSourceCopyNames: resolves([document.name]),
-        CreateSourceCopyFolder: resolves(folder),
-        SaveSourceCopies: resolves({ results: [], not_started: 'target folder not found' }),
+        CreateCopyFolder: resolves(folder),
+        StartCopy: resolves({ operation: copyOperationView(), not_started: 'target folder not found' }),
     }, { url: '/?mobile=ios' });
     await page.getByRole('button', { name: /Switch drive/ }).click();
     await page.locator('.drive-switcher-sheet').getByRole('button', { name: 'Group Private group', exact: true }).click();
     await page.getByRole('button', { name: 'Actions for archive.zip' }).click();
     await page.getByRole('button', { name: 'Save to My Drive', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Save to My Drive' });
+    const dialog = page.getByRole('dialog', { name: 'Copy to' });
     await dialog.getByRole('button', { name: 'New folder' }).click();
     await expect(dialog.getByRole('textbox', { name: 'Folder name' })).toHaveValue('Private group');
     await mock.setPlan('PreviewSourceCopyNames', resolves(['Private group']));
     await dialog.getByRole('button', { name: 'Create folder' }).click();
     await expect(dialog.getByRole('button', { name: folder.name })).toBeVisible();
     await mock.setPlan('PreviewSourceCopyNames', resolves([document.name]));
-    const save = dialog.getByRole('button', { name: 'Save here' });
-    await save.click();
+    const start = dialog.getByRole('button', { name: 'Start', exact: true });
+    await start.click();
     await expect(dialog.getByText('Choose a valid destination folder.')).toBeVisible();
-    expect(await mock.calls('ListSourceCopyBatch')).toHaveLength(0);
+    expect(await mock.calls('StartCopy')).toHaveLength(1);
 
-    await mock.setPlan('SaveSourceCopies', resolves({ results: [saved], not_started: '' }));
-    await save.click();
-    await expect(dialog.getByText('Saved', { exact: true })).toBeVisible();
-    expect((await mock.calls('CreateSourceCopyFolder')).map(({ args }) => args)).toEqual([[7, 1, '', 'Private group']]);
+    await mock.setPlan('StartCopy', resolves(copyStarted({ id: 'op-private', parent_id: folder.id, root_name: document.name })));
+    await start.click();
+    await expect(dialog.getByText('Copy started, follow it in Activity')).toBeVisible();
+    expect((await mock.calls('CreateCopyFolder')).map(({ args }) => args)).toEqual([[7, 1, '', 'Private group']]);
+    expect((await mock.calls('StartCopy')).map(({ args }) => (args[0] as { parent_id: string }).parent_id)).toEqual([folder.id, folder.id]);
     await dialog.getByRole('button', { name: 'Open folder' }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -138,7 +147,8 @@ test('mobile selects source files from row actions and adds more files by tappin
     const mock = await bootTDrive(page, {
         ListConnectedChannelSources: resolves([source]),
         ListChannelMedia: resolves({ ...mediaPage, items: [first, second] }),
-        ListSourceCopyFolders: resolves({ drive_id: 1, folders: [] }),
+        ListCopyDestinations: resolves([MY_DRIVE_DESTINATION]),
+        ListCopyFolders: resolves({ drive_id: 1, folders: [] }),
         PreviewSourceCopyNames: resolves([first.name, second.name]),
     }, { url: '/?mobile=ios' });
     await page.getByRole('button', { name: /Switch drive/ }).click();
@@ -149,29 +159,37 @@ test('mobile selects source files from row actions and adds more files by tappin
     await secondRow.click();
     await expect(secondRow).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Save 2 files to My Drive' }).click();
-    await expect(page.getByRole('dialog', { name: 'Save to My Drive' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Copy to' })).toBeVisible();
     expect(await mock.calls('OpenChannelMedia')).toEqual([]);
 });
 
 test('Activity restores and checks a pending copy with the source disconnected', async ({ page }) => {
-    const pending = { id: 'copy-pending', name: 'interrupted.zip', parent_id: '', status: 'pending', file_id: 0, message: 'Waiting for Telegram receipt' };
+    // The source channel is not connected; the copy operation is restored
+    // from the backend and retried there.
+    const interrupted = copyOperationView({ id: 'op-pending', root_name: 'interrupted.zip', stage: 'failed', finished_at: 1_735_689_700_000 });
+    const job = {
+        id: 'copy-pending', operation_id: interrupted.id, drive_id: 1, name: 'interrupted.zip', parent_id: '', status: 'pending',
+        stage: 'failed', file_id: 0, message: 'Waiting for Telegram receipt', bytes_done: 0, bytes_total: 0, encrypted: false,
+    };
     const mock = await bootTDrive(page, {
-        ListSourceCopies: resolves([pending]),
-        RetrySourceCopy: deferred('copy-check', { ...pending, status: 'saved', file_id: 401, message: '' }),
+        ListCopies: resolves([interrupted]),
+        GetCopyOperation: resolves({ ...interrupted, jobs: [job] }),
+        RetryCopy: deferred('copy-check', { ...interrupted, stage: 'done', files_done: 1, files_pending: 0 }),
     });
     await page.locator('#notif-bell').click();
     const activity = page.getByRole('dialog', { name: 'Activity' });
     await activity.getByRole('button', { name: 'Needs attention', exact: true }).click();
     const row = activity.getByRole('button', { name: 'View interrupted.zip' });
+    await expect(row).toContainText('Failed');
     await row.click();
     await expect(activity.getByText('Waiting for Telegram receipt')).toBeVisible();
-    await activity.getByRole('button', { name: 'Check copy' }).click();
-    const checking = activity.getByRole('button', { name: 'Checking…' });
+    expect((await mock.calls('GetCopyOperation')).map(({ args }) => args)).toEqual([[7, interrupted.id]]);
+    await activity.getByRole('button', { name: 'Retry copy' }).click();
+    const checking = activity.getByRole('button', { name: 'Retrying…' });
     await expect(checking).toBeDisabled();
     // The panel shows one item's details in the list's place; back to the
-    // list, the row says the check is running and is still the chosen one.
+    // list, the row is still the chosen one.
     await activity.getByRole('button', { name: 'Activity', exact: true }).click();
-    await expect(row).toContainText('Checking copy…');
     await expect(row).toHaveAttribute('aria-pressed', 'true');
     await row.click();
 
@@ -180,40 +198,46 @@ test('Activity restores and checks a pending copy with the source disconnected',
     await mock.release('copy-check');
     await expect(row).toHaveCount(0);
     await expect(activity.getByRole('heading', { name: 'No matching activity' })).toBeVisible();
-    expect((await mock.calls('RetrySourceCopy')).map(({ args }) => args)).toEqual([[7, 'copy-pending']]);
-    expect(await mock.calls('SaveSourceCopies')).toHaveLength(0);
+    expect((await mock.calls('RetryCopy')).map(({ args }) => args)).toEqual([[7, interrupted.id]]);
+    expect(await mock.calls('StartCopy')).toHaveLength(0);
 });
 
 test('Activity shows a committed copy after the save response is lost', async ({ page }) => {
     const file = { ...media, copy_identity: 'source-file' };
-    const committed = { id: 'copy-committed', name: file.name, parent_id: '', status: 'saved', file_id: 450, message: '' };
-    const older = { ...committed, id: 'older-copy', name: 'older.mp4', file_id: 400 };
+    const committed = copyOperationView({ root_name: file.name, stage: 'done', files_done: 1, files_pending: 0, finished_at: 1_735_689_700_000 });
     const mock = await bootTDrive(page, {
         ListConnectedChannelSources: resolves([source]),
         ListChannelMedia: resolves({ ...mediaPage, items: [file] }),
-        ListSourceCopyFolders: resolves({ drive_id: 1, folders: [] }),
-        ListSourceCopies: resolves([older]),
-        ListSourceCopyBatch: resolves([committed]),
+        ListCopyDestinations: resolves([MY_DRIVE_DESTINATION]),
+        ListCopyFolders: resolves({ drive_id: 1, folders: [] }),
         PreviewSourceCopyNames: resolves([file.name]),
-        SaveSourceCopies: rejects('The save response could not be received.'),
+        StartCopy: rejects('The copy response could not be received.'),
     });
     await page.locator('.sidebar').getByRole('button', { name: 'Channel Field Recordings', exact: true }).click();
     const row = page.getByRole('button', { name: /^Play forest-dawn/ });
     await row.focus();
     await row.press('Shift+F10');
     await page.getByRole('menuitem', { name: 'Save to My Drive…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Save to My Drive' });
-    await expect.poll(async () => (await mock.calls('ListSourceCopies')).length).toBe(1);
-    await dialog.getByRole('button', { name: 'Save here' }).click();
-    await dialog.getByRole('button', { name: 'View Activity' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Copy to' });
+    await expect.poll(async () => (await mock.calls('ListCopies')).length).toBe(1);
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    const starts = await mock.calls('StartCopy');
+    expect(starts).toHaveLength(1);
+    // The backend committed the copy anyway; its operation event still reaches Activity.
+    const operationId = (starts[0].args[0] as { operation_id: string }).operation_id;
+    await mock.emit('copy_operation_changed', { ...committed, id: operationId });
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.locator('#notif-bell').click();
     const activity = page.getByRole('dialog', { name: 'Activity' });
-    await expect(activity.getByRole('button', { name: 'View forest-dawn.mp4', exact: true })).toContainText('Saved to My Drive');
-    await expect(activity.getByRole('button', { name: 'View older.mp4', exact: true })).toHaveCount(0);
-    await expect(activity.getByRole('button', { name: 'Check copy' })).toHaveCount(0);
-    const saves = await mock.calls('SaveSourceCopies');
-    expect(saves).toHaveLength(1);
-    expect((await mock.calls('ListSourceCopyBatch')).map(({ args }) => args)).toEqual([[7, 1, saves[0].args[5]]]);
-    expect(await mock.calls('ListSourceCopies')).toHaveLength(1);
+    const row = activity.getByRole('button', { name: 'View forest-dawn.mp4', exact: true });
+    await expect(row).toContainText('1 of 1 files');
+    await row.click();
+    await expect(activity.getByRole('button', { name: 'Retry copy' })).toHaveCount(0);
+    await expect(activity.getByRole('button', { name: 'Cancel copy' })).toHaveCount(0);
+    expect(await mock.calls('StartCopy')).toHaveLength(1);
+    expect(await mock.calls('ListCopies')).toHaveLength(1);
 });
 
 async function expectToastActionOnRight(toast: Locator): Promise<void> {
