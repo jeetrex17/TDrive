@@ -109,9 +109,14 @@ func PrepareStagingBase(base string) (string, error) {
 		return "", fmt.Errorf("the folder cannot overlap TDrive's own data folder")
 	}
 	// Files inside the cache folder would be counted as cache content and
-	// removed with the old cache after a cache location change.
+	// removed with the old cache after a cache location change. A saved cache
+	// folder that waits for a restart counts too.
+	staging := filepath.Join(base, stagingDirName)
 	if cache, err := CurrentCacheCleanupTarget(); err == nil &&
-		cacheLocationPathsOverlap(filepath.Join(base, stagingDirName), filepath.Join(cache.Base, cache.Directory)) {
+		cacheLocationPathsOverlap(staging, filepath.Join(cache.Base, cache.Directory)) {
+		return "", fmt.Errorf("the folder cannot overlap TDrive's cache folder")
+	}
+	if saved := savedCacheDirectory(); saved != "" && cacheLocationPathsOverlap(staging, saved) {
 		return "", fmt.Errorf("the folder cannot overlap TDrive's cache folder")
 	}
 	root, err := os.OpenRoot(base)
@@ -154,6 +159,25 @@ func SaveStagingLocation(base string) error {
 		return err
 	}
 	return writeSmallFileAtomic(dir, StagingLocationConfigName, payload)
+}
+
+// savedCacheDirectory returns the cache directory of the saved custom cache
+// location, which may not be active until the next start, or "" when none is
+// saved or it cannot be read.
+func savedCacheDirectory() string {
+	dir, err := Dir()
+	if err != nil {
+		return ""
+	}
+	payload, err := readSmallRegularFile(filepath.Join(dir, CacheLocationConfigName), maxCacheLocationPreferenceBytes)
+	if err != nil {
+		return ""
+	}
+	var saved cacheLocationPreference
+	if json.Unmarshal(payload, &saved) != nil || saved.Base == "" {
+		return ""
+	}
+	return filepath.Join(saved.Base, appDir)
 }
 
 // StagingOverlapsCacheDirectory reports whether the active or saved

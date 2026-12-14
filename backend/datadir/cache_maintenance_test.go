@@ -1,6 +1,7 @@
 package datadir
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -225,6 +226,33 @@ func TestStagingRejectsDataDirectoryOverlap(t *testing.T) {
 		t.Fatal("relative staging path must be refused")
 	}
 	_ = data
+}
+
+func TestStagingRejectsSavedCacheDirectoryOverlap(t *testing.T) {
+	useTempDataAndCache(t)
+	dataDir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedBase := t.TempDir()
+	payload, err := json.Marshal(cacheLocationPreference{Base: savedBase, Marker: "synthetic-marker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, CacheLocationConfigName), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The saved cache becomes <base>/TDrive at the next start.
+	if err := os.MkdirAll(filepath.Join(savedBase, appDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PrepareStagingBase(filepath.Join(savedBase, appDir)); err == nil {
+		t.Fatal("a temporary-files folder inside the saved cache folder was accepted")
+	}
+	if _, err := PrepareStagingBase(savedBase); err != nil {
+		t.Fatalf("a temporary-files folder next to the saved cache folder was refused: %v", err)
+	}
 }
 
 func TestStagingRejectsCacheDirectoryOverlap(t *testing.T) {
