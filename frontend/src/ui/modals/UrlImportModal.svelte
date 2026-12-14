@@ -174,18 +174,25 @@
         }
     }
 
-    function startRename(id: string, current: string): void {
+    // Row ids come from a row's position, so removing a row renumbers the rows
+    // after it. Renames are saved under the link (and media id) instead, so a
+    // name never moves to a different file.
+    let renamingKey: string | null = null;
+
+    function startRename(id: string, key: string, current: string): void {
         renamingID = id;
-        renameDraft = renames[id] ?? current;
+        renamingKey = key;
+        renameDraft = renames[key] ?? current;
     }
 
     function finishRename(save: boolean): void {
-        const id = renamingID;
+        const key = renamingKey;
         renamingID = null;
-        if (!id || !save) return;
+        renamingKey = null;
+        if (!key || !save) return;
         const name = renameDraft.trim().slice(0, 200);
         const next = { ...renames };
-        if (name) next[id] = name; else delete next[id];
+        if (name) next[key] = name; else delete next[key];
         renames = next;
     }
 
@@ -363,12 +370,16 @@
         }
         if (preflight?.state === 'platform' && preflight.media) {
             return expandPlatformItem(item, preflight.media, mediaChoices[item.url], presetFor(item.url))
-                .map((entry) => (renames[entry.id] ? { ...entry, name: renames[entry.id], displayName: renames[entry.id] } : entry));
+                .map((entry) => {
+                    const renamed = renames[`${item.url}:${entry.mediaID}`];
+                    return renamed ? { ...entry, name: renamed, displayName: renamed } : entry;
+                });
         }
         if (preflight?.state === 'playlist') return [];
         const safeName = preflight?.name;
         const named = safeName ? { ...item, displayName: safeName } : item;
-        return [renames[item.id] ? { ...named, name: renames[item.id], displayName: renames[item.id] } : named];
+        const renamed = renames[item.url];
+        return [renamed ? { ...named, name: renamed, displayName: renamed } : named];
     }
 
     function expandedItems(): URLImportReviewItem[] {
@@ -832,9 +843,9 @@
                                 />
                             {:else}
                                 <span class="url-import-name-line">
-                                    <span class="url-import-name" title={renames[item.id] ?? displayName}>{renames[item.id] ?? displayName}</span>
+                                    <span class="url-import-name" title={('url' in item ? renames[item.url] : undefined) ?? displayName}>{('url' in item ? renames[item.url] : undefined) ?? displayName}</span>
                                     {#if renamable}
-                                        <button type="button" class="url-import-rename-btn" aria-label={$desktopCopy('Rename {name}', { name: displayName })} onclick={() => startRename(item.id, displayName)}>{$desktopCopy('Rename')}</button>
+                                        <button type="button" class="url-import-rename-btn" aria-label={$desktopCopy('Rename {name}', { name: displayName })} onclick={() => 'url' in item && startRename(item.id, item.url, displayName)}>{$desktopCopy('Rename')}</button>
                                     {/if}
                                 </span>
                             {/if}
@@ -929,6 +940,7 @@
                                             {@const choice = choiceFor(item.url, media)}
                                             {@const selectable = media.variants.some((variant) => variant.available)}
                                             {@const mediaKey = `${item.id}:${media.id}`}
+                                            {@const mediaRenameKey = `${item.url}:${media.id}`}
                                             {@const mediaName = media.name || media.title || media.id}
                                             <li class="url-import-media-row" data-media-id={media.id}>
                                                 {#if renamingID === mediaKey}
@@ -951,12 +963,12 @@
                                                         onchange={(event) => setChoice(item.url, media, { selected: event.currentTarget.checked })}
                                                     />
                                                     <span class="url-import-media-name" title={media.title || media.name}>
-                                                        {renames[mediaKey] ?? mediaName}
+                                                        {renames[mediaRenameKey] ?? mediaName}
                                                     </span>
                                                     <span class="url-import-media-kind">{$desktopCopy(media.kind === 'image' ? 'Image' : media.kind === 'audio' ? 'Audio' : 'Video')}</span>
                                                 </label>
                                                 {#if choice.selected && selectable}
-                                                    <button type="button" class="url-import-rename-btn" aria-label={$desktopCopy('Rename {name}', { name: mediaName })} onclick={() => startRename(mediaKey, mediaName)}>{$desktopCopy('Rename')}</button>
+                                                    <button type="button" class="url-import-rename-btn" aria-label={$desktopCopy('Rename {name}', { name: mediaName })} onclick={() => startRename(mediaKey, mediaRenameKey, mediaName)}>{$desktopCopy('Rename')}</button>
                                                 {/if}
                                                 {/if}
                                                 {#if media.variants.length > 1}
