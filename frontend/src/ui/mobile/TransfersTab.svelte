@@ -23,12 +23,27 @@
     import { downloadRetryFor } from '../../modules/transfers';
     import { shareFile } from '../../api';
     import { downloadSharePaths, forgetDownloadSharePath } from './mobile-shell-store';
+    import MobileCopyRow from './MobileCopyRow.svelte';
+    import { clearSourceCopyHistory, copyOperations, isCopyFinished } from '../../modules/source-copies';
+    import type { CopyOperation } from '../../api';
 
     /** How many transfers are in flight; more than one earns a way to stop the lot. */
     const visibleActive = visibleActiveTransfers;
     const visibleRecent = $derived($visibleRecentEvents.filter((entry) => entry.kind === 'transfer' || entry.level === 'error' || entry.level === 'warning'));
+    // "Copy to" sends people here to follow a copy, so copies list with the rest.
+    const activeCopies = $derived($copyOperations.filter((op) => !isCopyFinished(op)));
+    const finishedCopies = $derived($copyOperations.filter(isCopyFinished));
     const queued = $derived($uploadActivities.filter((entry) => entry.status === 'queued').sort((a, b) => a.addedAt - b.addedAt));
-    const hasActive = $derived($resumableUploads.length + $resumableDownloads.length + queued.length > 0 || $visibleActive.length > 0);
+    const hasActive = $derived($resumableUploads.length + $resumableDownloads.length + queued.length + activeCopies.length > 0 || $visibleActive.length > 0);
+    const hasRecent = $derived(visibleRecent.length + finishedCopies.length > 0);
+
+    function copyDriveTitle(driveId: number): string {
+        return [...$sidebarState.personal, ...$sidebarState.shared].find((drive) => drive.id === driveId)?.title ?? '';
+    }
+
+    function openCopy(op: CopyOperation): void {
+        openActivity({ selectedId: `copy:${op.id}`, restoreFocus: '#mobile-view-activity' });
+    }
     const inFlight = $derived($visibleActive.length + queued.length + $resumableUploads.filter((job) => job.status === 'uploading').length + $resumableDownloads.filter((job) => job.status === 'downloading').length);
 
     /**
@@ -107,7 +122,7 @@
 </script>
 
 <div class="mobile-scroll transfers-tab">
-    {#if !hasActive && visibleRecent.length === 0 && $failedUploadReports.length === 0}
+    {#if !hasActive && !hasRecent && $failedUploadReports.length === 0}
         <div class="mobile-empty">
             <span class="mobile-empty-glyph">
                 <ArrowDownUpIcon size={40} strokeWidth={1.6} aria-hidden="true" />
@@ -134,17 +149,23 @@
                 {#each $visibleActive as transfer (transfer.id)}
                     <MobileTransferRow {transfer} onCancel={cancelFor(transfer)} onCancelFile={cancelUploadFile} />
                 {/each}
+                {#each activeCopies as op (op.id)}
+                    <MobileCopyRow {op} driveTitle={copyDriveTitle(op.driveId)} onOpen={() => openCopy(op)} />
+                {/each}
                 {#each queued as batch (batch.id)}
                     <QueuedUploadRow {batch} mobile activeDriveId={$sidebarState.activeChannelId} onOpen={() => openActivity({ selectedId: batch.id, restoreFocus: '#mobile-view-activity' })} />
                 {/each}
             </div>
         {/if}
-        {#if visibleRecent.length > 0}
+        {#if hasRecent}
             <div class="transfers-section-head">
                 <h2 class="mobile-section-label">Recent</h2>
-                <button type="button" class="transfers-clear" onclick={() => { clearHistory(); clearUploadActivityHistory(); }}>Clear</button>
+                <button type="button" class="transfers-clear" onclick={() => { clearHistory(); clearUploadActivityHistory(); clearSourceCopyHistory(); }}>Clear</button>
             </div>
             <div class="transfers-group" role="list">
+                {#each finishedCopies as op (op.id)}
+                    <MobileCopyRow {op} driveTitle={copyDriveTitle(op.driveId)} onOpen={() => openCopy(op)} />
+                {/each}
                 {#each visibleRecent.slice(0, 50) as entry (entry.id)}
                     {#if entry.kind === 'transfer'}
                         <MobileTransferRow

@@ -44,6 +44,7 @@ import { openMoveModal } from './modals/move';
 import { showRowContextMenu } from './context-menu';
 import type { FileCommandItem, FileListAction, FileListFileRow, FileListRow, FileListUploaderChip, FileThumbnailIdentity, FolderCommandItem, FolderListRow, PendingFolderListRow } from '../ui/file-list/types';
 import { desktopText } from '../ui/i18n/desktop-copy';
+import { selectionBarState } from '../ui/selection/selection-bar-store';
 import { inlineArrowStep } from '../ui/i18n/inline-arrow';
 
 type FileRowInput = {
@@ -1018,7 +1019,9 @@ function handleMobileRowAction(e: MouseEvent, row: HTMLElement): boolean {
 function handleMobileTap(e: MouseEvent, element: HTMLElement, row: InteractiveFileListRow) {
     if (handleMobileRowAction(e, element)) return;
     setFocusedRow(element, { preventScroll: true });
-    if (state.selectedItems.size > 0) {
+    // "Select" from the overflow menu enters selection mode before anything is
+    // picked; a tap then selects the row instead of opening it.
+    if (state.selectedItems.size > 0 || get(selectionBarState).active) {
         toggleRowSelection(element);
         return;
     }

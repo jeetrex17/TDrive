@@ -135,7 +135,9 @@ async function showCopyEntry(page: Page, platform: Platform, rowName: string): P
     }
     await page.getByRole('button', { name: /Sort and more/ }).click();
     await page.getByRole('menuitem', { name: 'Select' }).click();
+    await expect(page.locator('.topbar-selection')).toBeVisible();
     await page.getByRole('listitem', { name: rowName }).click();
+    await expect(page.locator('.topbar-selection-count')).toHaveText('1 selected');
     const copy = page.locator('#selection-bar').getByRole('button', { name: 'Copy to…', exact: true });
     await expect(copy).toBeVisible();
     return copy;
@@ -537,10 +539,16 @@ const SCENES: Scene[] = [
         slug: 'url-import',
         title: 'URL import modal',
         check: 'Import from URL dialog with the URL field.',
-        platforms: BOTH,
+        // The phone's upload sheet offers files, folder and new folder only;
+        // URL import is reached from the desktop upload menu.
+        platforms: ['desktop'],
         run: async (page, platform) => {
-            await boot(page, platform);
-            await page.locator(platform === 'phone' ? '.mobile-fab #upload-btn' : '#upload-btn').click();
+            await boot(page, platform, {
+                BeginURLImportPreflight: resolves('review-capture'),
+                EndURLImportPreflight: resolves(null),
+                ResolveURLImports: resolves([]),
+            });
+            await page.locator('#upload-btn').click();
             await page.locator('#upload-menu-url').click();
             const dialog = page.getByRole('dialog', { name: 'Import from URL' });
             await expect(dialog.getByLabel('File URLs')).toBeVisible();
@@ -586,7 +594,8 @@ const SCENES: Scene[] = [
                 await page.locator('#open-join-drive').click();
             } else {
                 await openAccount(page);
-                await page.getByRole('button', { name: 'Join with a link' }).click();
+                // The drive switcher sheet carries the same row, hidden.
+                await page.locator('.mobile-panel[data-tab="account"]').getByRole('button', { name: 'Join with a link' }).click();
             }
             await expect(page.locator('#join-drive-link')).toBeVisible();
         },
@@ -602,7 +611,7 @@ const SCENES: Scene[] = [
                 await page.locator('#open-new-drive').click();
             } else {
                 await openAccount(page);
-                await page.getByRole('button', { name: 'Create a shared drive' }).click();
+                await page.locator('.mobile-panel[data-tab="account"]').getByRole('button', { name: 'Create a shared drive' }).click();
             }
             await expect(page.getByLabel('Drive name')).toBeVisible();
         },
