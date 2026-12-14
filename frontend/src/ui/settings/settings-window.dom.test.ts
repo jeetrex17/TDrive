@@ -6,7 +6,7 @@ vi.mock('../../modules/updates', () => ({ checkForUpdates: vi.fn(async () => und
 
 const cacheLocationApi = vi.hoisted(() => ({
     isMobilePlatform: vi.fn(() => false),
-    getCacheLocation: vi.fn(async () => ({ directory: '/home/test/.cache/TDrive', base: '' })),
+    getCacheLocation: vi.fn(async () => ({ directory: '/home/test/.cache/TDrive', base: '', pending_restart: false })),
     getCacheLocationStartupIssue: vi.fn(async () => ''),
     selectCacheLocation: vi.fn(async () => ({ directory: '/mnt/new-cache/TDrive', base: '/mnt/new-cache' })),
     useDefaultCacheLocation: vi.fn(async () => undefined),
