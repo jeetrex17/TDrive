@@ -224,7 +224,7 @@ Important limits:
 - Encrypted streams detect modification and truncation, but the current format does not authenticate namespace/control metadata or bind an entire ciphertext object to one filename.
 - One vault password protects the encrypted personal files. It stays in memory only until the app or CLI daemon exits or the vault is locked.
 - Changing the password re-wraps the existing master key; it does not re-encrypt every stored file.
-- There is no password reset. The optional hint cannot decrypt content.
+- A temporary password reset sends a one-time code to your Telegram Saved Messages. It only proves control of the signed-in Telegram session and adds no cryptographic protection. If the vault is locked when you reset, a new vault is created and files encrypted before the reset stay unreadable unless you remember the old password. The optional hint cannot decrypt content.
 
 ## Shared drives
 

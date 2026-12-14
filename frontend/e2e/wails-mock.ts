@@ -143,7 +143,6 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
     // The sidebar lists added Telegram channels from local metadata at startup.
     ListConnectedChannelSources: resolves([]),
     ListSourceGroups: resolves({ groups: [], assignments: [] }),
-    ListSourceCopies: resolves([]),
     // Activity loads copy operations at startup.
     ListCopies: resolves([]),
     ListChannelSourceCandidates: resolves([]),

@@ -52,40 +52,48 @@ flowchart LR
     Rebuild --> View
 ```
 
-## Copying files into My Drive
+## Copying files between drives
 
-**Save to My Drive** copies eligible documents and image documents from a
-connected Telegram source. Telegram resends the existing media into the
-configured personal channel. The app transfers no attachment bytes during
-the save. Copy requests explicitly confirm plain storage. Telegram native
-photos and vault-encrypted saves are outside this path. Internal file parts and
-legacy encrypted or multipart attachments are ineligible as loose source files.
+**Copy to** copies files, or one folder with its subfolders, from a connected
+Telegram source, My Drive or a Shared Drive into a destination the user picks:
+My Drive or any Shared Drive the account has joined and can post in. The
+dialog lists destinations with a live post check, lets the user browse or
+create a folder in the chosen drive, and starts the copy in the background.
+Progress, failures, retry and cancel appear in Activity, which follows live
+operation and job events. The source drive stays open while the user picks a
+destination. The [app bindings](../../internal/app/copy_to.go) expose this flow
+as `ListCopyDestinations`, `ListCopyFolders`, `CreateCopyFolder`, `StartCopy`,
+`ListCopies`, `GetCopyOperation`, `CancelCopy` and `RetryCopy`.
 
-**Copy to My Drive** uses the same folder picker and receipt flow for files in
-a Shared Drive. Members can copy eligible files uploaded by others. Managed
+Every copy carries an explicit encryption choice. **Keep** resends the stored
+body on the Telegram side, so the app transfers no attachment bytes. **Encrypt**
+and **decrypt** download the body, transform it with the vault and upload the
+result. Decrypting into plain storage needs separate confirmation. See
+[encryption](encryption.md#copying-between-drives) for the vault rules and the
+Shared Drive limits. Telegram native photos are outside this path. Internal
+file parts and legacy multipart attachments are ineligible as loose source
+files. Members can copy eligible Shared Drive files uploaded by others. Managed
 files are scoped to the selected revision. Direct Telegram attachments are
 scoped to the document from the listing and pass the raw attachment checks.
-Multipart copies commit only after every part is
-available in the destination. The source drive stays open while the user
-browses or creates destination folders in My Drive.
+Multipart copies commit only after every part is available in the destination.
 
-Each confirmed item has a local receipt scoped to its Telegram account and
-My Drive. The source resolver checks account, connection, message identity and
-copy permission on each send attempt. Shared Drive copies recheck membership,
-protection and the selected file's content references. The destination
-messages first appear as hidden parts with the item's stable upload ID. A
-separate file commit publishes the file into the chosen folder. Receipt checks
-read the commit outcome and channel watermark from the same SQLite snapshot.
-Local replay entries above that watermark can change the outcome when replay
-runs in order. Copy cleanup waits for a confirmed outcome before deleting any
-body from an attempted commit.
+Each item has a local receipt scoped to its Telegram account, destination drive
+and operation. The source resolver checks account, connection, message identity
+and copy permission on each send attempt. Shared Drive copies recheck
+membership, protection and the selected file's content references. The
+destination messages first appear as hidden parts with the item's stable upload
+ID. A separate file commit publishes the file into the chosen folder. Receipt
+checks read the commit outcome and channel watermark from the same SQLite
+snapshot. Local replay entries above that watermark can change the outcome when
+replay runs in order. Copy cleanup waits for a confirmed outcome before deleting
+any body from an attempted commit.
 
-Activity merges pending receipts by copy ID. When a save response is lost, the
-app looks up the original batch in the captured account and My Drive. An
-accepted body can finish from its destination receipt, and a body resend
-requires current source access. Full logout drains copy work and clears the
-local journal. Committed files remain in My Drive and can be recovered by
-normal history sync.
+Reusing an operation ID resumes a folder copy. An accepted body can finish from
+its destination receipt, and a body resend requires current source access. Full
+logout drains copy work and clears the local journal. Committed files remain in
+the destination and can be recovered by normal history sync. Imports of public
+Telegram posts still save into My Drive through the older source-copy call
+described in [transfers](transfers-and-mounts.md).
 
 ## Ingestion, rejection and tamper evidence
 

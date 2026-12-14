@@ -53,6 +53,74 @@ The personal encryption drive is distinct from the currently browsed drive.
 `RequireMasterKeyForChannel` rejects encrypted shared-drive reads before cache
 access; a cached rendition must not bypass this check.
 
+## Copying between drives
+
+**Copy to** asks for an encryption choice for every copy:
+
+| Choice | What happens |
+| --- | --- |
+| Keep | Telegram resends the stored body to the destination. Nothing is downloaded, and an encrypted body stays encrypted under the same key. |
+| Encrypt | The app downloads the plain body, encrypts it with the unlocked vault and uploads the result. |
+| Decrypt | The app downloads the encrypted body, decrypts and authenticates it with the vault and uploads plaintext. The user must confirm storing vault files as plaintext. |
+
+The destination is My Drive or any Shared Drive the account has joined, in a
+folder the user picks. Folder copies apply one choice to every file. Progress
+for each stage (downloading, encrypting or decrypting, uploading, verifying)
+appears live in Activity. A missing or locked vault key leaves the job pending
+so it can be retried after unlocking.
+
+The vault only covers My Drive. Encrypting into a Shared Drive, or reading an
+encrypted Shared Drive source through the transform path, goes through the
+[`SharedDriveEncryption`](../../backend/services/file/shared_drive_encryption.go)
+hook (upstream issue #189). The hook is nil by default, and every call then
+fails with `ErrSharedDriveEncryptionUnavailable` before any Telegram write. Its
+registration point is a commented placeholder in the file service literal in
+the [engine](../../backend/core/engine.go). The frontend reads the same limit
+from `sharedDriveEncryptionAvailable` in
+[encryption capabilities](../../frontend/src/modules/encryption-capabilities.ts),
+which is `false`, so Shared Drive encryption options stay disabled with
+"Shared drive encryption is not available yet".
+
+## Uploads and imports
+
+**Settings > Imports** holds the default "Encrypt new uploads and imports by
+default". Each upload or import review also has an **Encrypt** checkbox that
+overrides the default for that batch. My Drive uploads use the vault. For a
+Shared Drive both controls are disabled while `sharedDriveEncryptionAvailable`
+is `false`. The backend guards the same case: an encrypted upload or import
+into a Shared Drive checks the `SharedDriveEncryption` hook before anything is
+sent and fails with `ErrSharedDriveEncryptionUnavailable` (operation error code
+`shared_drive_encryption_unavailable`) while no hook is registered.
+
+## Temporary password reset with a Saved Messages code
+
+A forgotten vault password can be reset with a one-time code sent to the
+signed-in account's Telegram Saved Messages. This flow is **TEMPORARY** and will
+be replaced by a native recovery design. The code only proves control of the
+signed-in Telegram session. It adds **no cryptographic protection**: anyone who
+controls that session can reset the password.
+
+The [encryption service](../../backend/services/encryption/password_reset.go)
+issues a six-digit code that expires after 10 minutes. Only a salted HMAC of
+the code stays in memory. A new code replaces the previous one, a new code
+cannot be requested within 60 seconds of the last one, and five wrong entries
+discard the code. The [app layer](../../internal/app/password_reset.go) maps
+these cases to stable operation error codes, holds the mount lifecycle gate
+during the reset and removes biometric enrollment before the new config is
+published.
+
+`PasswordResetMode` reports which outcome a reset would have:
+
+| Mode | When | Effect |
+| --- | --- | --- |
+| `rewrap` | The vault is unlocked and the in-memory master key matches the current config | The same master key is rewrapped under the new password, as a password change does. All encrypted files stay readable. |
+| `new_vault` | The master key is not in memory | The user must confirm data loss. The current config is copied into the local `encryption_archived_configs` table, a new random master key is created and a new vault config is published. Files encrypted under the old key stay unreadable. A mount is closed first. |
+
+An archived config still unwraps with the forgotten password, so files
+encrypted before a `new_vault` reset can be recovered if that password is
+remembered. The same configs also remain as earlier control messages in the
+personal channel history.
+
 ## Device-local biometric unlock
 
 The GUI can enroll a device-local alternative to typing the encryption password.

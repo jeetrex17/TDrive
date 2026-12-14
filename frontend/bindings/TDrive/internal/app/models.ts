@@ -580,15 +580,6 @@ export interface SelfUser {
 }
 
 /**
- * SourceCopyFolderPage belongs to the configured My Drive, regardless of
- * which drive or Telegram source is currently open in the dashboard.
- */
-export interface SourceCopyFolderPage {
-    "drive_id": number;
-    "folders": backend$0.Folder[] | null;
-}
-
-/**
  * SourceCopySaveResponse carries a definitive preflight failure on every native bridge.
  */
 export interface SourceCopySaveResponse {

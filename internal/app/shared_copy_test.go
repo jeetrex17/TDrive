@@ -41,7 +41,7 @@ func TestSharedDriveFileCopiesIntoMyDriveFolder(t *testing.T) {
 	if _, err := projection.ProjectFromOp(db, personalID, 17, folderOp, accountID, projection.Format(folderOp)); err != nil {
 		t.Fatal(err)
 	}
-	destinations, err := app.drives.ListSourceCopyFolders(accountID, "")
+	destinations, err := app.drives.ListCopyFolders(accountID, personalID, "")
 	if err != nil || destinations.DriveID != personalID || len(destinations.Folders) != 1 || destinations.Folders[0].ID != parent {
 		t.Fatalf("destination folders = %+v, error = %v", destinations, err)
 	}

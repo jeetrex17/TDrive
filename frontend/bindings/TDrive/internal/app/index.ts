@@ -68,7 +68,6 @@ export type {
     ResumableDownloadsResult,
     SafeAreaInsets,
     SelfUser,
-    SourceCopyFolderPage,
     SourceCopySaveResponse,
     StagingLocation,
     StorageDiagnostics,

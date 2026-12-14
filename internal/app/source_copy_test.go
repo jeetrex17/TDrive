@@ -21,28 +21,15 @@ import (
 	"github.com/gotd/td/telegram"
 )
 
-func TestSourceCopyPickerKeepsMyDriveIndependentOfActiveDrive(t *testing.T) {
+func TestSaveSourceCopiesKeepsMyDriveIndependentOfActiveDrive(t *testing.T) {
 	const accountID, personalID, sharedID = 8080, 4001, 4002
-	app, db := newSourceCopyTestApp(t, tgclient.NewFake(accountID), personalID)
+	app, _ := newSourceCopyTestApp(t, tgclient.NewFake(accountID), personalID)
 	app.engine.SetActiveChannelID(sharedID)
-	op := projection.Op{Type: projection.OpMkdir, Obj: "d:personal", Name: "Films"}
-	if _, err := projection.ProjectFromOp(db, personalID, 17, op, accountID, projection.Format(op)); err != nil {
-		t.Fatal(err)
+	response, err := app.drives.SaveSourceCopies(t.Context(), accountID, sharedID, "", nil, true, projection.NewUploadUUID())
+	if err != nil || response.NotStarted == "" || len(response.Results) != 0 {
+		t.Fatalf("save to the active shared drive returned %+v, %v", response, err)
 	}
-	page, err := app.drives.ListSourceCopyFolders(accountID, projection.RootParent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.DriveID != personalID || len(page.Folders) != 1 || page.Folders[0].ID != "d:personal" {
-		t.Fatalf("picker returned %+v", page)
-	}
-	if _, err := app.drives.ListSourceCopyFolders(accountID+1, ""); err == nil {
-		t.Fatal("picker accepted another account")
-	}
-	if _, err := app.drives.CreateSourceCopyFolder(accountID, sharedID, "", "New"); err == nil {
-		t.Fatal("picker accepted the active shared drive as a destination")
-	}
-	response, err := app.drives.SaveSourceCopies(t.Context(), accountID, personalID, "", nil, false, projection.NewUploadUUID())
+	response, err = app.drives.SaveSourceCopies(t.Context(), accountID, personalID, "", nil, false, projection.NewUploadUUID())
 	if err != nil || response.NotStarted != "confirm saving files without vault encryption" || len(response.Results) != 0 {
 		t.Fatalf("save without consent returned %+v, %v", response, err)
 	}
@@ -117,7 +104,7 @@ func TestSaveSourceCopyOpensAfterSourceDisconnect(t *testing.T) {
 	if err != nil || saved.NotStarted != "" || len(copies) != 1 || copies[0].Status != "saved" || copies[0].FileID <= 0 {
 		t.Fatalf("save returned %+v, %v", saved, err)
 	}
-	receipts, err := app.drives.ListSourceCopyBatch(accountID, personalID, batchID)
+	receipts, err := app.engine.FileService().ListSourceCopyBatch(t.Context(), personalID, accountID, batchID)
 	if err != nil || len(receipts) != 1 || receipts[0] != copies[0] {
 		t.Fatalf("batch receipts = %+v, err = %v", receipts, err)
 	}

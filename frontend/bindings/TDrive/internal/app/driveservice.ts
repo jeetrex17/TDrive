@@ -43,10 +43,6 @@ export function CancelCopy(expectedAccountID: number, operationID: string): $Can
     return $Call.ByID(4204457209, expectedAccountID, operationID);
 }
 
-export function CancelSourceCopies(expectedAccountID: number): $CancellablePromise<boolean> {
-    return $Call.ByID(6009356, expectedAccountID);
-}
-
 /**
  * ChannelSourcePhoto returns a Telegram source's small profile photo as base64,
  * or "" when the peer has none.
@@ -84,10 +80,6 @@ export function CreatePersonalDrive(): $CancellablePromise<void> {
  */
 export function CreateSharedDrive(title: string, requireApproval: boolean): $CancellablePromise<$models.ChannelInfo> {
     return $Call.ByID(1236363253, title, requireApproval);
-}
-
-export function CreateSourceCopyFolder(expectedAccountID: number, expectedDriveID: number, parentID: string, name: string): $CancellablePromise<backend$0.Folder> {
-    return $Call.ByID(775384166, expectedAccountID, expectedDriveID, parentID, name);
 }
 
 export function DeleteSourceGroup(expectedAccountID: number, groupID: string): $CancellablePromise<channelsource$0.SourceOrganization> {
@@ -213,18 +205,6 @@ export function ListPendingJoins(): $CancellablePromise<$models.PendingJoinInfo[
     return $Call.ByID(3046106774);
 }
 
-export function ListSourceCopies(expectedAccountID: number): $CancellablePromise<file$0.SourceCopyResult[] | null> {
-    return $Call.ByID(1815142798, expectedAccountID);
-}
-
-export function ListSourceCopyBatch(expectedAccountID: number, expectedDriveID: number, batchID: string): $CancellablePromise<file$0.SourceCopyResult[] | null> {
-    return $Call.ByID(2758274674, expectedAccountID, expectedDriveID, batchID);
-}
-
-export function ListSourceCopyFolders(expectedAccountID: number, parentID: string): $CancellablePromise<$models.SourceCopyFolderPage> {
-    return $Call.ByID(72426239, expectedAccountID, parentID);
-}
-
 export function ListSourceGroups(expectedAccountID: number): $CancellablePromise<channelsource$0.SourceOrganization> {
     return $Call.ByID(3833861655, expectedAccountID);
 }
@@ -267,10 +247,6 @@ export function ResolvePublicChannelSource(input: string): $CancellablePromise<c
  */
 export function RetryCopy(expectedAccountID: number, operationID: string): $CancellablePromise<file$0.CopyOperationView> {
     return $Call.ByID(2841450921, expectedAccountID, operationID);
-}
-
-export function RetrySourceCopy(expectedAccountID: number, id: string): $CancellablePromise<file$0.SourceCopyResult> {
-    return $Call.ByID(15761096, expectedAccountID, id);
 }
 
 export function SaveSourceCopies(expectedAccountID: number, expectedDriveID: number, parentID: string, items: file$0.SourceCopyInput[] | null, allowPlain: boolean, batchID: string): $CancellablePromise<$models.SourceCopySaveResponse> {
