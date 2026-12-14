@@ -62,6 +62,63 @@ func TestFolderCopyResumeDoesNotDuplicateFolders(t *testing.T) {
 	}
 }
 
+func TestFolderCopyFailedFolderCreateIsRetryable(t *testing.T) {
+	svc, telegram, deps := newFolderCopyFixture(t)
+	failed := false
+	svc.CreateFolder = telegramFolderCreator(telegram, func(name string) error {
+		if name == "Trips" && !failed {
+			failed = true
+			return tgclient.ErrSendOutcomeUnknown
+		}
+		return nil
+	})
+	seedMyDriveCopyTree(t, svc, telegram)
+	operationID := projection.NewUploadUUID()
+	if _, err := svc.StartFolderCopy(t.Context(), sharedChannelID, 7, "", myDriveCopyFolder(), "", deps, operationID); err == nil {
+		t.Fatal("first attempt succeeded, want the folder create failure")
+	}
+	op, err := svc.GetCopyOperation(t.Context(), 7, operationID)
+	if err != nil || op.Stage != copyStageFailed {
+		t.Fatalf("operation after folder failure = %+v, %v; want failed so it can be retried", op, err)
+	}
+
+	op, err = svc.RetryCopyOperation(t.Context(), 7, operationID, deps)
+	if err != nil || op.FilesDone != 2 || op.Stage != copyStageDone {
+		t.Fatalf("retried operation = %+v, %v; want both files saved", op, err)
+	}
+	want := []string{"Photos/", "Photos/Empty/", "Photos/Trips/", "Photos/Trips/beach.jpg", "Photos/cover.jpg"}
+	if got := folderCopyTree(t, svc, sharedChannelID); !slices.Equal(got, want) {
+		t.Fatalf("destination tree = %v, want %v", got, want)
+	}
+}
+
+func TestFolderCopyCancelDuringFolderCreationStopsFiles(t *testing.T) {
+	svc, telegram, deps := newFolderCopyFixture(t)
+	operationID := projection.NewUploadUUID()
+	svc.CreateFolder = telegramFolderCreator(telegram, func(name string) error {
+		if name == "Trips" {
+			if _, err := svc.CancelCopyOperation(context.Background(), 7, operationID); err != nil {
+				t.Errorf("cancel = %v", err)
+			}
+		}
+		return nil
+	})
+	seedMyDriveCopyTree(t, svc, telegram)
+
+	results, err := svc.StartFolderCopy(t.Context(), sharedChannelID, 7, "", myDriveCopyFolder(), "", deps, operationID)
+	if err != nil || len(results) != 2 {
+		t.Fatalf("start = %+v, %v", results, err)
+	}
+	for _, result := range results {
+		if result.Status != sourceCopyCanceled {
+			t.Fatalf("result = %+v, want canceled", result)
+		}
+	}
+	if telegram.bodyCalls != 0 {
+		t.Fatalf("canceled folder copy made %d body sends", telegram.bodyCalls)
+	}
+}
+
 func TestFolderCopyRootNameAvoidsExistingFolder(t *testing.T) {
 	svc, telegram, deps := newFolderCopyFixture(t)
 	create := telegramFolderCreator(telegram, nil)

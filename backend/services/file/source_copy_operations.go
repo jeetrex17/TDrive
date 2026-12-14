@@ -55,6 +55,9 @@ type copyOperationRow struct {
 	FilesTotal      int
 	FoldersTotal    int
 	BytesTotal      int64
+	// FolderFailed reports a destination folder that could not be created,
+	// which stops the operation before its files are recorded.
+	FolderFailed bool
 }
 
 // operationID groups jobs into operations. Jobs recorded without a batch form
@@ -181,7 +184,7 @@ func (s *Service) RetryCopyOperation(ctx context.Context, accountID int64, id st
 		return CopyOperationView{}, err
 	}
 	if len(jobs) == 0 {
-		return view, errors.New("This copy has no files to retry yet")
+		return s.resumeFolderCopy(ctx, accountID, id, view, deps)
 	}
 	release, err := s.acquireSourceCopySlot(ctx)
 	if err != nil {
@@ -210,6 +213,28 @@ func (s *Service) RetryCopyOperation(ctx context.Context, accountID int64, id st
 	}
 	s.finishCopyOperation(ctx, accountID, id)
 	s.emitCopyOperationChanged(ctx, accountID, id, true)
+	return s.GetCopyOperation(ctx, accountID, id)
+}
+
+// resumeFolderCopy retries a folder copy that stopped before its files were
+// recorded, for example when a destination folder could not be created.
+func (s *Service) resumeFolderCopy(ctx context.Context, accountID int64, id string, view CopyOperationView, deps SourceCopyDependencies) (CopyOperationView, error) {
+	folders, err := s.loadCopyFolders(ctx, id)
+	if err != nil {
+		return view, err
+	}
+	if len(folders) == 0 || folders[0].Depth != 0 {
+		return view, errors.New("This copy has no files to retry yet")
+	}
+	if _, err := s.prepareCopyRetry(ctx, accountID, id, nil); err != nil {
+		return view, err
+	}
+	root := CopyFolderSource{AccountID: accountID, DriveID: folders[0].SourceDriveID, FolderID: folders[0].SourceFolderID}
+	_, err = s.StartFolderCopy(ctx, view.DriveID, accountID, view.ParentID, root, view.Encryption, deps, id)
+	s.emitCopyOperationChanged(ctx, accountID, id, true)
+	if err != nil {
+		return view, err
+	}
 	return s.GetCopyOperation(ctx, accountID, id)
 }
 
@@ -315,7 +340,8 @@ func (s *Service) loadCopyOperationView(ctx context.Context, accountID int64, id
 func (s *Service) copyOperationRows(ctx context.Context, where string, args ...any) (map[string]copyOperationRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, channel_id, parent_id, root_name, encryption, created_at, finished_at,
-			cancel_requested, files_total, folders_total, bytes_total
+			cancel_requested, files_total, folders_total, bytes_total,
+			EXISTS (SELECT 1 FROM copy_folders f WHERE f.operation_id=copy_operations.id AND f.status='failed')
 		FROM copy_operations `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read copy operations: %w", err)
@@ -325,7 +351,7 @@ func (s *Service) copyOperationRows(ctx context.Context, where string, args ...a
 	for rows.Next() {
 		var op copyOperationRow
 		if err := rows.Scan(&op.ID, &op.ChannelID, &op.ParentID, &op.RootName, &op.Encryption, &op.CreatedAt,
-			&op.FinishedAt, &op.CancelRequested, &op.FilesTotal, &op.FoldersTotal, &op.BytesTotal); err != nil {
+			&op.FinishedAt, &op.CancelRequested, &op.FilesTotal, &op.FoldersTotal, &op.BytesTotal, &op.FolderFailed); err != nil {
 			return nil, fmt.Errorf("read copy operations: %w", err)
 		}
 		records[op.ID] = op
@@ -389,6 +415,13 @@ func summarizeCopyOperation(id string, record copyOperationRow, recorded bool, j
 	view.FilesTotal = max(view.FilesTotal, len(jobs))
 	view.FilesPending = view.FilesTotal - view.FilesDone - view.FilesFailed - view.FilesCanceled
 	view.Stage = copyOperationStage(view, stage)
+	if recorded && len(jobs) == 0 && record.FolderFailed {
+		// No file job exists yet and nothing runs until a retry.
+		view.Stage = copyStageFailed
+		if view.CancelRequested {
+			view.Stage = copyStageCanceled
+		}
+	}
 	return view
 }
 

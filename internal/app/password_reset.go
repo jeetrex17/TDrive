@@ -151,8 +151,10 @@ func (s *EncryptionService) ResetPasswordWithCode(code string, newPassword strin
 			return err
 		}
 		// A new vault replaces the master key; never leave a mount serving
-		// bytes under a key that is about to change.
-		if currentMode == encservice.PasswordResetModeNewVault && confirmDataLoss {
+		// bytes under a key that is about to change. confirmDataLoss alone is
+		// enough: the vault can lock between the mode read above and the
+		// service's own re-check, turning a rewrap into a new vault.
+		if currentMode == encservice.PasswordResetModeNewVault || confirmDataLoss {
 			if err := s.mount.closeMountForEncryptionTransitionLocked(ctx); err != nil {
 				return err
 			}

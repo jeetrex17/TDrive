@@ -332,6 +332,12 @@ func (w sourceCopyWorker) publishCopyFolder(ctx context.Context, channelID int64
 		}
 		id, err := w.CreateFolder(ctx, channelID, name, destParent)
 		if err != nil {
+			// Recorded as failed so the operation shows as retryable; the
+			// candidate stays, so a retry adopts a folder the create made.
+			f.Status, f.Message = sourceCopyFailed, copyFolderFailedMessage
+			if persistErr := w.persistCopyFolder(context.WithoutCancel(ctx), operationID, f); persistErr != nil {
+				w.warnf("record failed copy folder %s: %v", operationID, persistErr)
+			}
 			return f, fmt.Errorf("create folder %q: %w", name, err)
 		}
 		f.DestFolderID, f.Status, f.Message = id, sourceCopySaved, ""
@@ -413,6 +419,15 @@ func (s *Service) folderCopyJobs(ctx context.Context, channelID, accountID int64
 			return nil, err
 		}
 		jobs = append(jobs, job)
+	}
+	// A cancel requested while the folders were created has no job rows to
+	// mark yet; carry it onto the new jobs so they stop before any send.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE source_copy_jobs SET cancel_requested=1
+		WHERE channel_id=? AND account_id=? AND batch_id=?
+			AND EXISTS (SELECT 1 FROM copy_operations WHERE id=? AND account_id=? AND cancel_requested=1)
+	`, channelID, accountID, operationID, operationID, accountID); err != nil {
+		return nil, fmt.Errorf("record copied files: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("record copied files: %w", err)
