@@ -33,7 +33,7 @@ import {
 } from './android-folder';
 import { backendErrorNotice, humanizeBackendError } from './errors';
 import { appActions } from './app-actions';
-import { loadEncryptionStatus } from './encryption';
+import { loadEncryptionStatus, requireEncryptionPassword } from './encryption';
 import { openUploadOptionsModal, cancelUploadOptions } from './modals/upload-options';
 import { openURLImportReview, appendURLImportReviewItems, setURLImportDriveSwitcher, type URLImportDriveTarget } from './modals/url-import';
 import { getChooseImportDestination, getStartImportAtLastDestination } from './import-destination-preferences';
@@ -775,6 +775,8 @@ interface BrowserImportItem {
      * at once" in Settings). The later upload call reuses that download.
      */
     prefetch?: (driveId: number, batchID: string) => Promise<void>;
+    /** Called when the item is cancelled before its upload ever starts. */
+    discard?: () => void;
 }
 
 // Activity labels for backend URL acquisition stages. "uploading" is reported
@@ -869,6 +871,7 @@ function browserReviewItemToUpload(item: URLImportReviewItem): BrowserImportItem
                     finishPendingImport(pendingID);
                 }
             },
+            discard: () => finishPendingImport(pendingID),
             ...(isDataURI ? {} : {
                 prefetch: (driveId: number, batchID: string) => prefetchURLImport({
                     url: item.url, mediaID: item.mediaID, variantID, parentID: '', encrypt: false, expectedChannelID: driveId, batchID, mediaExtras,
@@ -1092,6 +1095,8 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
         return folderIDs.get(folder) ?? parentID;
     };
     const addCanceled = (index: number) => {
+        // A cancelled link is no longer "unfinished": do not offer it again on the next start.
+        items[index]?.discard?.();
         if (allFailures.some((failure) => failure.index === index)) return;
         allFailures.push({ index, name: items[index].name, message: desktopText('Cancelled'), code: 'canceled', retryable: false });
     };
@@ -1392,6 +1397,35 @@ setImportRetryHandler(retryFailedImports);
 function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, seedFolders?: ReadonlyMap<string, string>, encryptChoice?: boolean): void {
     if (!items.length || !isCurrentDestination(destination)) return;
     const encrypt = uploadEncryptFor(destination, encryptChoice);
+    // Like file and folder uploads, an encrypted drop or link import asks for
+    // the vault password first; otherwise every item would fail once the
+    // backend finds the key missing.
+    if (encrypt && !state.encryption.passwordRemembered) {
+        void unlockThenEnqueueBrowserImportItems(items, parentID, destination, encrypt, seedFolders);
+        return;
+    }
+    queueBrowserImportItems(items, parentID, destination, encrypt, seedFolders);
+}
+
+async function unlockThenEnqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, encrypt: boolean, seedFolders?: ReadonlyMap<string, string>): Promise<void> {
+    let unlocked: boolean;
+    try {
+        unlocked = await requireEncryptionPassword();
+    } catch (error) {
+        if (isCurrentDestination(destination)) {
+            notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
+        }
+        return;
+    }
+    if (!unlocked) {
+        for (const item of items) item.discard?.();
+        return;
+    }
+    if (!isCurrentDestination(destination)) return;
+    queueBrowserImportItems(items, parentID, destination, encrypt, seedFolders);
+}
+
+function queueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, encrypt: boolean, seedFolders?: ReadonlyMap<string, string>): void {
     const activity = uploadActivity(destination, items.map((item) => item.name), encrypt, items.length,
         items.map((item, index) => ({ index, name: item.name, size: item.size || undefined, status: 'queued' })));
     try {

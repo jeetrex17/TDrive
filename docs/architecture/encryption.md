@@ -90,7 +90,10 @@ Shared Drive both controls are disabled while `sharedDriveEncryptionAvailable`
 is `false`. The backend guards the same case: an encrypted upload or import
 into a Shared Drive checks the `SharedDriveEncryption` hook before anything is
 sent and fails with `ErrSharedDriveEncryptionUnavailable` (operation error code
-`shared_drive_encryption_unavailable`) while no hook is registered.
+`shared_drive_encryption_unavailable`) while no hook is registered. Every
+upload path that will encrypt asks for the vault password before queueing,
+including dropped files and link imports that skip the review window, so a
+locked vault never turns into a batch of failed items.
 
 Files saved through a mounted encrypted drive follow **Settings > Mount >
 Encrypt new files saved to the mounted drive** instead (on by default). When

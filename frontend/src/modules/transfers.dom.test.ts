@@ -88,7 +88,7 @@ vi.mock('./notif-bell', () => ({
     wasUploadCanceled: mocks.wasUploadCanceled,
     cancelSingleUpload: mocks.cancelSingleUpload,
 }));
-vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
+vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn(), requireEncryptionPassword: vi.fn() }));
 vi.mock('./modals/url-import', () => ({
     openURLImportModal: mocks.openURLImportModal,
     openURLImportReview: mocks.openURLImportReview,
@@ -1456,6 +1456,30 @@ describe('URL import item cancellation and upload event identity', () => {
         expect(get(uploadActivities)[0].files.map((file) => file.status)).toEqual(['done', 'canceled']);
     });
 
+    it('does not keep a queued link the user cancelled for the next start', async () => {
+        const extras = await import('./import-extras');
+        extras.setPersistImportQueue(true);
+        try {
+            let finishFirst = (_result: unknown) => {};
+            mocks.reviewChoice.mockResolvedValueOnce(items);
+            app.ImportURLToDriveFS.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+
+            importURLForCurrentFolder();
+            await vi.waitFor(() => expect(app.ImportURLToDriveFS).toHaveBeenCalledTimes(1));
+            expect(extras.pendingImportURLs()).toEqual([items[0].url, items[1].url]);
+            const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+            const [batch] = get(uploadActivities);
+            const { cancelActivityFile } = await import('./transfers');
+            cancelActivityFile(batch.id, batch.files[1]);
+
+            finishFirst({ result: { ok: true }, files: [], failures: [] });
+            await vi.waitFor(() => expect(get(uploadActivities)[0].status).toBe('done'));
+            expect(extras.pendingImportURLs()).toEqual([]);
+        } finally {
+            extras.setPersistImportQueue(false);
+        }
+    });
+
     it('cancels only the active URL download and proceeds with the next URL', async () => {
         let finishFirst = (_result: unknown) => {};
         mocks.reviewChoice.mockResolvedValueOnce(items);
@@ -2209,5 +2233,53 @@ describe('browser drop and paste imports', () => {
         expect(renderedNotices()).toContainEqual(expect.objectContaining({
             level: 'error', title: 'Some browser imports failed',
         }));
+    });
+});
+
+describe('encrypted browser drops with a locked vault', () => {
+    async function dropWithEncryptionDefault(unlocked: boolean) {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        state.activeChannel = { id: 1, title: 'Personal', kind: 'personal' };
+        const previousEncryption = state.encryption;
+        state.encryption = { available: true, passwordSet: true, passwordRemembered: false, hint: '', loaded: true };
+        const { encryptUploads } = await import('./upload-preferences');
+        const { requireEncryptionPassword } = await import('./encryption');
+        encryptUploads.set(true);
+        vi.mocked(requireEncryptionPassword).mockResolvedValueOnce(unlocked);
+        const file = new File(['secret'], 'locked-drop.png', { type: 'image/png' });
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(requireEncryptionPassword).toHaveBeenCalledOnce());
+        return {
+            file,
+            restore: () => {
+                encryptUploads.set(null);
+                state.encryption = previousEncryption;
+            },
+        };
+    }
+
+    it('asks for the vault password before importing and then encrypts', async () => {
+        const { file, restore } = await dropWithEncryptionDefault(true);
+        try {
+            await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledOnce());
+            expect(mocks.importBrowserFile).toHaveBeenCalledWith(
+                file, '', true, 1, 'test-url-batch-id', expect.any(Function),
+            );
+        } finally {
+            restore();
+        }
+    });
+
+    it('imports nothing when the password prompt is dismissed', async () => {
+        const { restore } = await dropWithEncryptionDefault(false);
+        try {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            expect(mocks.importBrowserFile).not.toHaveBeenCalled();
+            expect(app.BeginURLImportBatch).not.toHaveBeenCalled();
+        } finally {
+            restore();
+        }
     });
 });
