@@ -552,6 +552,9 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 		retained, checkErr := svc.StagedSourceReferenced(checkCtx, download.Path)
 		if checkErr != nil {
 			slog.Warn("could not check URL import staging ownership", "name", filepath.Base(download.Path), "error", checkErr)
+			// Keep it when unsure: a paused upload may still need the payload,
+			// and the startup sweep removes retained workspaces nothing uses.
+			retainImportWorkspace(filepath.Dir(download.Path))
 			return
 		}
 		if retained {
