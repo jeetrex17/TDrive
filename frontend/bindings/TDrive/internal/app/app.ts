@@ -360,6 +360,14 @@ export function GetMountDriveLetter(): $CancellablePromise<$models.MountDriveLet
     return $Call.ByID(2224456067);
 }
 
+/**
+ * GetMountEncryptNewFiles reports whether new files saved to a mounted
+ * encrypted drive are encrypted. It is true unless the user turned it off.
+ */
+export function GetMountEncryptNewFiles(): $CancellablePromise<boolean> {
+    return $Call.ByID(2287483723);
+}
+
 export function GetPhotoBackupState(): $CancellablePromise<$models.PhotoBackupState> {
     return $Call.ByID(3024515271);
 }
@@ -902,6 +910,14 @@ export function SetMemoryLimit(preference: memorylimit$0.Preference): $Cancellab
  */
 export function SetMountDriveLetter(letter: string): $CancellablePromise<$models.MountDriveLetterView> {
     return $Call.ByID(2237315687, letter);
+}
+
+/**
+ * SetMountEncryptNewFiles saves the choice for the next mount. Replacing an
+ * encrypted file through the mount always keeps it encrypted.
+ */
+export function SetMountEncryptNewFiles(encrypt: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4199625991, encrypt);
 }
 
 /**

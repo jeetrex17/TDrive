@@ -92,6 +92,16 @@ vi.mock('../mount/mount-letter-store', async (importOriginal) => {
     return { ...actual, mountLetter: actual.createMountLetterStore(letterApi) };
 });
 
+const mountEncryptionApi = vi.hoisted(() => ({
+    load: vi.fn(async () => true),
+    save: vi.fn(async (_encrypt: boolean) => {}),
+    supported: vi.fn(() => true),
+}));
+vi.mock('../mount/mount-encryption-store', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../mount/mount-encryption-store')>();
+    return { ...actual, mountEncryption: actual.createMountEncryptionStore(mountEncryptionApi) };
+});
+
 import { checkForUpdates } from '../../modules/updates';
 import SettingsWindow from './SettingsWindow.svelte';
 import { openSettings, settingsView } from './settings-store';
@@ -386,6 +396,22 @@ describe('SettingsWindow', () => {
 
         expect(host?.querySelector<HTMLSelectElement>('#mount-drive-letter')?.value).toBe('Q:');
 
+    });
+
+    it('turns off encryption for new files saved to the mounted drive', async () => {
+        setup();
+        openSettings('mount');
+        await settle();
+
+        const toggle = host?.querySelector<HTMLButtonElement>('#mount-encrypt-new-files [role="switch"]');
+        if (!toggle) throw new Error('mount encryption switch did not render');
+        expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+        toggle.click();
+        await settle();
+
+        expect(mountEncryptionApi.save).toHaveBeenCalledWith(false);
+        expect(host?.querySelector('#mount-encrypt-new-files [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
     });
     it('keeps cache recovery available when the selected volume is unavailable', async () => {
         cacheLocationApi.isMobilePlatform.mockReturnValue(false);

@@ -31,6 +31,11 @@ type Session struct {
 	recoveryReport mountwrite.RecoveryReport
 	encryptWrites  bool
 	masterKeys     MasterKeyProvider
+
+	// plaintextNewFiles is the user's choice to store new files unencrypted.
+	// encryptWrites still reports whether the session can handle encrypted
+	// content; this only narrows which Puts are encrypted.
+	plaintextNewFiles bool
 }
 
 func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.Reader) (mountdav.MutationResult, error) {
@@ -40,10 +45,10 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		}
 		return mountdav.MutationResult{}, mountdav.ErrWriteInvalid
 	}
-	if s.encryptWrites && request.ContentLength < 0 {
+	if s.encryptWrites && !s.plaintextNewFiles && request.ContentLength < 0 {
 		return mountdav.MutationResult{}, mountdav.ErrWriteLengthRequired
 	}
-	slog.Debug("mountadapter: Session.Put", "path", request.Path, "content_length", request.ContentLength, "encrypt_writes", s.encryptWrites)
+	slog.Debug("mountadapter: Session.Put", "path", request.Path, "content_length", request.ContentLength, "encrypt_writes", s.encryptWrites, "plaintext_new_files", s.plaintextNewFiles)
 	parent, name, target, found, err := s.resolveDestination(ctx, request.Path)
 	if err != nil {
 		return mountdav.MutationResult{}, err
@@ -55,6 +60,10 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 	if found && target.Encrypted && !s.encryptWrites {
 		slog.Debug("mountadapter: Put forbidden, target is encrypted but this session cannot write encrypted content", "path", request.Path)
 		return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
+	}
+	encrypt := s.encryptsPut(target, found)
+	if encrypt && request.ContentLength < 0 {
+		return mountdav.MutationResult{}, mountdav.ErrWriteLengthRequired
 	}
 	resource, err := resourceForNode(ctx, s.driveID, target, found)
 	if err != nil {
@@ -73,7 +82,7 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		ContentLength: request.ContentLength,
 		MaxBytes:      s.maxObjectBytes,
 	}
-	if s.encryptWrites {
+	if encrypt {
 		key, keyErr := s.masterKeys.Key()
 		if keyErr != nil {
 			return mountdav.MutationResult{}, mountdav.ErrWriteUnavailable
@@ -93,6 +102,22 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		return mountdav.MutationResult{}, mapped
 	}
 	return davResult(ctx, s.driveID, result)
+}
+
+// encryptsPut reports whether one Put stores its content encrypted. By default
+// an encrypted session encrypts every Put, including a replacement of a
+// plaintext file. When the user turns off encryption for new files, a Put keeps
+// the state of the file it replaces: an encrypted file stays encrypted so a save
+// never silently downgrades it, while new files and replaced plaintext files
+// stay plaintext. Copy, move, rename and delete never change a file's state.
+func (s *Session) encryptsPut(target Node, found bool) bool {
+	if !s.encryptWrites {
+		return false
+	}
+	if !s.plaintextNewFiles {
+		return true
+	}
+	return found && target.Encrypted
 }
 
 func (s *Session) Mkdir(ctx context.Context, request mountdav.MkdirRequest) (mountdav.MutationResult, error) {

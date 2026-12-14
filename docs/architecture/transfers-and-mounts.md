@@ -573,6 +573,19 @@ staging and Telegram remote implementation. The
 namespace/object operations and retains revision preconditions through commit.
 A WebDAV preflight check alone cannot replace these checks.
 
+On an encrypted personal drive every mounted write is encrypted by default. The
+**Encrypt new files saved to the mounted drive** setting (Settings > Mount,
+stored in `mount-preferences.json` through
+[`datadir.LoadMountPreferences`](../../backend/datadir/mount_preferences.go))
+lets users store new files as plaintext. The writer reads it once per mount
+start, for GUI and daemon mounts alike, so a change applies to the next mount;
+an unreadable file keeps the encrypting default. With the setting off,
+[`Session.encryptsPut`](../../backend/mountadapter/session.go) keeps the state
+of the file a PUT replaces: an encrypted file stays encrypted and still needs a
+known content length, while new files and replaced plaintext files stay
+plaintext. Copy, move, rename and delete never change a file's encryption.
+Unlocking is still required to mount an encrypted drive read-write.
+
 ```mermaid
 stateDiagram-v2
     [*] --> receiving

@@ -131,10 +131,16 @@ test('choosing a theme for the other mode keeps the current one on screen', asyn
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'chalk');
 });
 
-test('Mount is hidden where drives have no letters', async ({ page }) => {
-    await bootTDrive(page);
-    const settings = await openSettingsSection(page, 'Account');
-    await expect(settings.getByRole('button', { name: 'Mount', exact: true })).toHaveCount(0);
+test('Mount offers only the encryption choice where drives have no letters', async ({ page }) => {
+    const mock = await bootTDrive(page);
+    const settings = await openSettingsSection(page, 'Mount');
+    await expect(settings.getByLabel('Drive letter', { exact: true })).toHaveCount(0);
+    const encrypt = settings.getByRole('switch', { name: 'Encrypt new files saved to the mounted drive' });
+    await expect(encrypt).toHaveAttribute('aria-checked', 'true');
+
+    await encrypt.click();
+    await expect(encrypt).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(async () => (await mock.calls('SetMountEncryptNewFiles')).map((call) => call.args)).toEqual([[false]]);
 });
 
 test('Mount saves the Windows drive letter for the next mount', async ({ page }) => {

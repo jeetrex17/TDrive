@@ -220,7 +220,7 @@ const SETTINGS_SECTIONS: Array<{ id: string; title: string; check: string }> = [
     { id: 'language', title: 'Settings: Language', check: 'Language picker.' },
     { id: 'backup', title: 'Settings: Photo backup', check: 'Backup off state and sources.' },
     { id: 'encryption', title: 'Settings: Encryption (vault)', check: 'Vault status and the Manage… entry.' },
-    { id: 'mount', title: 'Settings: Mount', check: 'Drive letter (Windows only; skipped when unavailable).' },
+    { id: 'mount', title: 'Settings: Mount', check: 'Encrypt new files saved to the mounted drive switch; drive letter on Windows only.' },
     { id: 'updates', title: 'Settings: Updates', check: 'Up-to-date state.' },
     { id: 'storage', title: 'Settings: Storage / cache location', check: 'Cache location path, Change/Default/Open, memory limit, cache usage.' },
 ];

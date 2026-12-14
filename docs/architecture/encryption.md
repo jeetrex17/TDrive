@@ -92,6 +92,11 @@ into a Shared Drive checks the `SharedDriveEncryption` hook before anything is
 sent and fails with `ErrSharedDriveEncryptionUnavailable` (operation error code
 `shared_drive_encryption_unavailable`) while no hook is registered.
 
+Files saved through a mounted encrypted drive follow **Settings > Mount >
+Encrypt new files saved to the mounted drive** instead (on by default). When
+it is off, new files are stored as plaintext while a replaced encrypted file
+stays encrypted. See [mounted writes](transfers-and-mounts.md#the-mounted-write-transaction).
+
 ## Temporary password reset with a Saved Messages code
 
 A forgotten vault password can be reset with a one-time code sent to the

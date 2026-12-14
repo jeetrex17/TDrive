@@ -18,6 +18,8 @@
     import PhotoBackupPanel from '../gallery/PhotoBackupPanel.svelte';
     import MountLetterSetting from '../mount/MountLetterSetting.svelte';
     import { mountLetter } from '../mount/mount-letter-store';
+    import MountEncryptionSetting from '../mount/MountEncryptionSetting.svelte';
+    import { mountEncryption } from '../mount/mount-encryption-store';
     import AppearancePanel from '../theme/AppearancePanel.svelte';
     import { recoverThemeTransitionClick } from '../theme/theme-interaction';
     import UpdatesPanel from '../updates/UpdatesPanel.svelte';
@@ -81,10 +83,11 @@
         { id: 'storage', labelKey: 'storage', icon: FolderCogIcon },
     ];
 
-    // Mount only has a setting where drives have letters: Windows.
+    // Mount appears on desktops: the encryption choice everywhere, the drive
+    // letter only where drives have letters (Windows).
     const sections = $derived(SECTIONS.map((entry) => ({ ...entry, label: translate(entry.labelKey, $locale) })).filter((entry) => {
         if (entry.id === 'updates') return updaterAvailable;
-        if (entry.id === 'mount') return $mountLetter.available;
+        if (entry.id === 'mount') return $mountLetter.available || $mountEncryption.available;
         if (entry.id === 'storage') return true;
         return true;
     }));
@@ -143,7 +146,10 @@
     });
 
     $effect(() => {
-        if ($settingsView.open) void mountLetter.load();
+        if ($settingsView.open) {
+            void mountLetter.load();
+            void mountEncryption.load();
+        }
     });
 
     $effect(() => {
@@ -597,7 +603,12 @@
                     </div>
                 {:else if current.id === 'mount'}
                     <div class="settings-group">
-                        <MountLetterSetting />
+                        {#if $mountLetter.available}
+                            <MountLetterSetting />
+                        {/if}
+                        {#if $mountEncryption.available}
+                            <MountEncryptionSetting />
+                        {/if}
                     </div>
                 {:else if current.id === 'updates'}
                     <UpdatesPanel embedded />

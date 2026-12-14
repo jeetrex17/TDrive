@@ -48,6 +48,10 @@ type Config struct {
 	MaxActiveOperations  int
 	MaxQueuedOperations  int
 	MasterKeys           MasterKeyProvider
+
+	// PlaintextNewFiles stores new files on an encrypted drive without
+	// encryption. The zero value encrypts every write, as before.
+	PlaintextNewFiles bool
 }
 
 func New(ctx context.Context, config Config) (*Session, error) {
@@ -86,7 +90,9 @@ func New(ctx context.Context, config Config) (*Session, error) {
 		encryptWrites:  config.Policy.Encrypted,
 		masterKeys:     config.MasterKeys,
 	}
-	slog.Info("mountadapter: session constructed, recovering journal", "drive_id", config.DriveID, "encrypted", config.Policy.Encrypted)
+	// The choice only matters when writes can be encrypted at all.
+	session.plaintextNewFiles = config.Policy.Encrypted && config.PlaintextNewFiles
+	slog.Info("mountadapter: session constructed, recovering journal", "drive_id", config.DriveID, "encrypted", config.Policy.Encrypted, "plaintext_new_files", session.plaintextNewFiles)
 	report, err := engine.Recover(ctx)
 	session.recoveryReport = report
 	if err != nil {

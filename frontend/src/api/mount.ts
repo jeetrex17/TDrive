@@ -1,9 +1,11 @@
 import {
     GetMountDriveLetter as rawGetMountDriveLetter,
+    GetMountEncryptNewFiles as rawGetMountEncryptNewFiles,
     MountDrive as rawMountDrive,
     MountDrives as rawMountDrives,
     MountStatus as rawMountStatus,
     SetMountDriveLetter as rawSetMountDriveLetter,
+    SetMountEncryptNewFiles as rawSetMountEncryptNewFiles,
     UnmountDrive as rawUnmountDrive,
 } from "../../bindings/TDrive/internal/app/app";
 import { ListChannels as rawListChannels } from "../../bindings/TDrive/internal/app/driveservice";
@@ -183,4 +185,15 @@ export async function getMountDriveLetter(): Promise<MountDriveLetter> {
 
 export async function setMountDriveLetter(letter: string): Promise<MountDriveLetter> {
     return normalizeMountDriveLetter(await invokeBackend(rawSetMountDriveLetter, letter));
+}
+
+/** Whether new files saved to a mounted encrypted drive are encrypted. */
+export async function getMountEncryptNewFiles(): Promise<boolean> {
+    // Anything but an explicit false keeps the safe default.
+    return (await invokeBackend(rawGetMountEncryptNewFiles)) !== false;
+}
+
+/** Saves the choice for the next mount. */
+export async function setMountEncryptNewFiles(encrypt: boolean): Promise<void> {
+    await invokeBackend(rawSetMountEncryptNewFiles, encrypt);
 }

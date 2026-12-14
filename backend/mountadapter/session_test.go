@@ -324,6 +324,57 @@ func TestUnlockedEncryptedSessionEncryptsPutsAndAllowsEncryptedMetadataMutations
 	})
 }
 
+func TestEncryptedSessionPutEncryptionFollowsNewFilesChoice(t *testing.T) {
+	masterKey := bytes.Repeat([]byte{9}, 32)
+	plainTarget := Node{ObjectID: "f:1", Name: "note.txt", Kind: mountfs.KindFile, Revision: 4}
+	encryptedTarget := Node{ObjectID: "f:2", Name: "secret.txt", Kind: mountfs.KindFile, Revision: 4, Encrypted: true}
+
+	tests := []struct {
+		name              string
+		plaintextNewFiles bool
+		path              string
+		contentLength     int64
+		wantVersion       mountwrite.EncryptionVersion
+		wantErr           error
+	}{
+		{name: "new file stays plaintext with unknown length", plaintextNewFiles: true, path: "/new.txt", contentLength: -1, wantVersion: mountwrite.EncryptionNone},
+		{name: "replaced encrypted file stays encrypted", plaintextNewFiles: true, path: "/secret.txt", contentLength: 5, wantVersion: mountwrite.EncryptionTDE1},
+		{name: "replaced encrypted file still needs a length", plaintextNewFiles: true, path: "/secret.txt", contentLength: -1, wantErr: mountdav.ErrWriteLengthRequired},
+		{name: "replaced plaintext file stays plaintext", plaintextNewFiles: true, path: "/note.txt", contentLength: 5, wantVersion: mountwrite.EncryptionNone},
+		{name: "default encrypts new files", path: "/new.txt", contentLength: 5, wantVersion: mountwrite.EncryptionTDE1},
+		{name: "default encrypts a replaced plaintext file", path: "/note.txt", contentLength: 5, wantVersion: mountwrite.EncryptionTDE1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			engine := &fakeEngine{putResult: mountwrite.MutationResult{ObjectID: "f:9", Revision: 5}}
+			session := newTestSession(newFakeResolver(plainTarget, encryptedTarget), engine)
+			session.encryptWrites = true
+			session.masterKeys = staticMountKeyProvider(masterKey)
+			session.plaintextNewFiles = test.plaintextNewFiles
+
+			_, err := session.Put(context.Background(), mountdav.PutRequest{
+				Path: test.path, ContentLength: test.contentLength,
+			}, bytes.NewReader([]byte("plain")))
+			if test.wantErr != nil {
+				if !errors.Is(err, test.wantErr) || engine.callCount != 0 {
+					t.Fatalf("Put(%s) error = %v, engine calls = %d; want %v before the engine", test.path, err, engine.callCount, test.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Put(%s) error = %v", test.path, err)
+			}
+			got := engine.putRequest
+			if got.EncryptionVersion != test.wantVersion || got.ContentLength != test.contentLength {
+				t.Fatalf("PutRequest version/length = %v/%d, want %v/%d", got.EncryptionVersion, got.ContentLength, test.wantVersion, test.contentLength)
+			}
+			if wantKey := test.wantVersion == mountwrite.EncryptionTDE1; (len(got.MasterKey) != 0) != wantKey {
+				t.Fatalf("PutRequest carries a master key = %t, want %t", len(got.MasterKey) != 0, wantKey)
+			}
+		})
+	}
+}
+
 func TestSessionDeleteUsesHardDeleteForFilesAndRecursiveFolders(t *testing.T) {
 	tests := []struct {
 		name string

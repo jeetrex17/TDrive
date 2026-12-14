@@ -203,8 +203,9 @@ export interface DownloadResult {
 
 /**
  * EncryptionStatus is the snapshot the frontend uses for per-upload prompts
- * and for unlocking an encrypted personal-drive mount. Mounted writes always
- * follow the drive policy; they never expose a per-file encryption choice.
+ * and for unlocking an encrypted personal-drive mount. Mounted writes follow
+ * the drive policy and the mount-wide "encrypt new files" preference; they
+ * never expose a per-file encryption choice.
  */
 export interface EncryptionStatus {
     /**

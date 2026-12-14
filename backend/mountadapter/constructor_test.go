@@ -166,6 +166,44 @@ func TestEncryptedSessionStagesCiphertextAndCommitsPlaintextMetadata(t *testing.
 	}
 }
 
+func TestEncryptedSessionWithPlaintextNewFilesStagesAndCommitsPlaintext(t *testing.T) {
+	db := newProjectionDB(t)
+	remote := &constructorRemote{}
+	root := filepath.Join(t.TempDir(), "plaintext-stage")
+	session, err := New(context.Background(), Config{
+		DriveID: testDriveID,
+		Policy: DrivePolicy{
+			Kind: projection.KindPersonal, Online: true,
+			Encrypted: true, EncryptionUnlocked: true,
+		},
+		MasterKeys: staticMountKeyProvider(bytes.Repeat([]byte{3}, 32)),
+		DB:         db, StagingRoot: root, Resolver: newFakeResolver(), Remote: remote, Cache: &fakeSnapshotCache{},
+		MaxObjectBytes: 1024, MaxAggregateBytes: 4096,
+		MaxConcurrentStaging: 1, MaxActiveOperations: 1, MaxQueuedOperations: 1,
+		PlaintextNewFiles: true,
+	})
+	if err != nil {
+		t.Fatalf("New encrypted session: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close(context.Background()) })
+
+	plaintext := []byte("mounted note")
+	if _, err := session.Put(context.Background(), mountdav.PutRequest{
+		OperationID: "plaintext-put", Path: "/note.txt", ContentLength: -1,
+	}, bytes.NewReader(plaintext)); err != nil {
+		t.Fatalf("plaintext Put with unknown length: %v", err)
+	}
+	if remote.upload.EncryptionVersion != mountwrite.EncryptionNone || remote.upload.Encrypted || remote.upload.PlaintextSize != int64(len(plaintext)) {
+		t.Fatalf("hidden upload metadata = %+v", remote.upload)
+	}
+	if !bytes.Equal(remote.stored, plaintext) {
+		t.Fatalf("stored body = %q, want the plaintext %q", remote.stored, plaintext)
+	}
+	if remote.commit.Body == nil || remote.commit.Body.Encrypted || remote.commit.Body.EncryptionVersion != mountwrite.EncryptionNone {
+		t.Fatalf("committed metadata = %+v", remote.commit.Body)
+	}
+}
+
 func TestNewSupportsInjectedEngineAndRunsRecovery(t *testing.T) {
 	engine := &fakeEngine{}
 	session, err := New(context.Background(), Config{

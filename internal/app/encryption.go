@@ -58,8 +58,9 @@ type vaultMountGate interface {
 }
 
 // EncryptionStatus is the snapshot the frontend uses for per-upload prompts
-// and for unlocking an encrypted personal-drive mount. Mounted writes always
-// follow the drive policy; they never expose a per-file encryption choice.
+// and for unlocking an encrypted personal-drive mount. Mounted writes follow
+// the drive policy and the mount-wide "encrypt new files" preference; they
+// never expose a per-file encryption choice.
 type EncryptionStatus struct {
 	Available          bool   `json:"available"`           // a personal channel is known
 	PasswordSet        bool   `json:"password_set"`        // user has created an encryption password
