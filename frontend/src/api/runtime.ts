@@ -89,6 +89,10 @@ export interface RuntimeEventMap {
     "common:filepicker": [payload: unknown];
     "updates:open": [];
     update_state: [payload: unknown];
+    /** A copy job's status, stage or progress changed: a SourceCopyResult. */
+    copy_job_changed: [payload: unknown];
+    /** A copy operation's summary changed: a CopyOperationView without jobs. */
+    copy_operation_changed: [payload: unknown];
 }
 
 export type RuntimeEventName = keyof RuntimeEventMap;
