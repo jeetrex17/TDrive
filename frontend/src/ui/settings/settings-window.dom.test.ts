@@ -467,6 +467,22 @@ describe('SettingsWindow', () => {
         expect(host?.querySelector('#settings-cache-location-default')).toBeNull();
     });
 
+    it('offers a restart on open when a saved cache folder is not active yet', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getCacheLocation.mockResolvedValue({
+            directory: '/home/test/.cache/TDrive',
+            base: '',
+            pending_restart: true,
+        });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
+        expect(host?.querySelector('#settings-cache-location-restart')).not.toBeNull();
+    });
+
     it('calls Change, Use default and Open folder and shows inline restart status', async () => {
         cacheLocationApi.isMobilePlatform.mockReturnValue(false);
         cacheLocationApi.getCacheLocation.mockResolvedValue({

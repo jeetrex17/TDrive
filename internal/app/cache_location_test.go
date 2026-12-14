@@ -696,6 +696,30 @@ func TestUseDefaultCacheLocationRemovesPreference(t *testing.T) {
 	}
 }
 
+func TestCacheLocationPendingRestartTracksSavedPreference(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	if cacheLocationPendingRestart() {
+		t.Fatal("default cache without a preference reported a pending restart")
+	}
+	base := t.TempDir()
+	saveTestCacheLocation(t, base)
+	if !cacheLocationPendingRestart() {
+		t.Fatal("saved custom folder while the default cache is active did not report a pending restart")
+	}
+	if err := loadCacheLocation(); err != nil {
+		t.Fatal(err)
+	}
+	if cacheLocationPendingRestart() {
+		t.Fatal("active custom folder matching the preference reported a pending restart")
+	}
+	if err := (&App{}).UseDefaultCacheLocation(); err != nil {
+		t.Fatal(err)
+	}
+	if !cacheLocationPendingRestart() {
+		t.Fatal("reset to default while a custom folder is active did not report a pending restart")
+	}
+}
+
 func TestUseDefaultCacheLocationIsIdempotent(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	if err := (&App{}).UseDefaultCacheLocation(); err != nil {

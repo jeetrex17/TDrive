@@ -166,6 +166,10 @@
         ]);
         if (locationResult.status === 'fulfilled') {
             cacheLocation = locationResult.value;
+            // A folder chosen before Settings was closed still needs a restart.
+            if (locationResult.value.pending_restart && !cacheLocationStatus) {
+                cacheLocationStatus = 'Restart TDrive to use the new location.';
+            }
         } else {
             cacheLocation = null;
             cacheLocationError = locationResult.reason instanceof Error

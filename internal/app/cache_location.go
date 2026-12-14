@@ -32,6 +32,9 @@ type CacheLocation struct {
 	// Warning is a non-blocking note shown after a successful selection, for
 	// example when the disk is nearly full.
 	Warning string `json:"warning,omitempty"`
+	// PendingRestart is true when the saved preference differs from the
+	// cache folder this process uses, so Settings keeps offering a restart.
+	PendingRestart bool `json:"pending_restart"`
 }
 
 type savedCacheLocation struct {
@@ -45,11 +48,49 @@ func (a *App) GetCacheLocation() (CacheLocation, error) {
 	if err != nil {
 		return CacheLocation{}, fmt.Errorf("resolve cache directory: %w", err)
 	}
-	location := CacheLocation{Directory: directory, Base: datadir.CacheBase(), FreeBytes: -1}
+	location := CacheLocation{Directory: directory, Base: datadir.CacheBase(), FreeBytes: -1, PendingRestart: cacheLocationPendingRestart()}
 	if free, err := datadir.FreeSpace(directory); err == nil {
 		location.FreeBytes = free
 	}
 	return location, nil
+}
+
+// cacheLocationPendingRestart compares the saved custom base with the one
+// captured at startup. A platform override set through datadir.SetCache
+// (Android) has no saved preference and never needs a restart.
+func cacheLocationPendingRestart() bool {
+	active := ""
+	if datadir.CustomCacheConfigured() {
+		active = datadir.CacheBase()
+	} else if datadir.CacheOverrideConfigured() {
+		return false
+	}
+	configDir, err := datadir.Dir()
+	if err != nil {
+		return false
+	}
+	configPath := filepath.Join(configDir, cacheLocationConfigName)
+	saved := ""
+	info, err := os.Lstat(configPath)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil || !info.Mode().IsRegular() || info.Size() > 4<<10:
+		return false
+	default:
+		payload, readErr := os.ReadFile(configPath)
+		if readErr != nil {
+			return false
+		}
+		var preference savedCacheLocation
+		if json.Unmarshal(payload, &preference) != nil {
+			return false
+		}
+		saved = preference.Base
+	}
+	if saved == "" || active == "" {
+		return saved != active
+	}
+	return !datadir.SameCacheDirectoryPath(saved, active)
 }
 
 // OpenCacheLocation opens the active cache directory in the system file manager.

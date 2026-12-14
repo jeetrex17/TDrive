@@ -87,6 +87,12 @@ export interface CacheLocation {
      * example when the disk is nearly full.
      */
     "warning"?: string;
+
+    /**
+     * PendingRestart is true when the saved preference differs from the
+     * cache folder this process uses, so Settings keeps offering a restart.
+     */
+    "pending_restart": boolean;
 }
 
 /**
