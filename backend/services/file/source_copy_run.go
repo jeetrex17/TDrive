@@ -69,12 +69,14 @@ func (w *sourceCopyWorker) run(ctx context.Context, job sourceCopyJob) (SourceCo
 		return w.cleanup(ctx, job)
 	}
 	if !job.hasBodies() {
+		job.Stage = copyStageResolving
 		resolved, stopped, err := w.prepareBodies(ctx, job)
 		if err != nil || stopped {
 			return resolved.result(), err
 		}
 		job = resolved
 	}
+	job.Stage = copyStageVerifying
 	return w.publish(ctx, job)
 }
 
@@ -194,7 +196,7 @@ func (w sourceCopyWorker) finish(ctx context.Context, job sourceCopyJob, status,
 }
 
 func (w sourceCopyWorker) stop(ctx context.Context, job sourceCopyJob, status, message string) (sourceCopyJob, bool, error) {
-	job.Result.Status, job.Result.Message = status, message
+	job = job.withStatus(status, message)
 	return job, true, w.persistSourceCopyJobAfterAttempt(ctx, job)
 }
 

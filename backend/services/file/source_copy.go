@@ -20,12 +20,18 @@ type SourceCopyInput struct {
 }
 
 type SourceCopyResult struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	ParentID string `json:"parent_id"`
-	Status   string `json:"status"`
-	FileID   int64  `json:"file_id"`
-	Message  string `json:"message"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ParentID    string `json:"parent_id"`
+	Status      string `json:"status"`
+	FileID      int64  `json:"file_id"`
+	Message     string `json:"message"`
+	OperationID string `json:"operation_id"` // the batch ID
+	DriveID     int64  `json:"drive_id"`     // the destination channel ID
+	Stage       string `json:"stage"`
+	BytesDone   int64  `json:"bytes_done"`
+	BytesTotal  int64  `json:"bytes_total"`
+	Encrypted   bool   `json:"encrypted"` // the destination body is TDE1
 }
 
 // SourceCopyPreflightError guarantees no copy intent was recorded.

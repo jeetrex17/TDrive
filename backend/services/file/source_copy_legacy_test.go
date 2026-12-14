@@ -150,3 +150,59 @@ func (f *sourceCopyInvalidCommitReply) GetChannelMessage(ctx context.Context, pe
 	}
 	return msg, err
 }
+
+func TestSourceCopyLegacyRowRoundTripsThroughUpgradedJournal(t *testing.T) {
+	svc, db, _, _ := newTestService(t)
+	ctx := t.Context()
+	createFirstReleaseSourceCopyJournal(t, db)
+	insertFirstReleaseSourceCopyJob(t, db, "legacy", sourceCopyPending)
+
+	job, err := svc.loadSourceCopyJob(ctx, personalChannelID, 7, "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := sourceCopyPart{SourceID: 8, DocumentID: 9, Size: 12, BodyID: 300}
+	if job.Stage != "" || job.BatchID != "" || len(job.Parts) != 1 || job.Parts[0] != receipt {
+		t.Fatalf("legacy job = %+v", job)
+	}
+	if result := job.result(); result.Stage != copyStageQueued || result.DriveID != personalChannelID || result.BytesTotal != 12 {
+		t.Fatalf("legacy result = %+v", result)
+	}
+
+	events := &argumentEventRecorder{}
+	svc.Events = events
+	job.Candidate, job.Result.FileID = "video.mp4", 400
+	job = job.withStatus(sourceCopySaved, "")
+	if err := svc.persistSourceCopyJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	var documentID, size, bodyID int64
+	var stage, parts string
+	if err := db.QueryRowContext(ctx, `
+		SELECT document_id, size, body_id, stage, body_parts FROM source_copy_jobs WHERE id='legacy'
+	`).Scan(&documentID, &size, &bodyID, &stage, &parts); err != nil {
+		t.Fatal(err)
+	}
+	if documentID != 9 || size != 12 || bodyID != 300 || stage != copyStageDone || parts == "" {
+		t.Fatalf("persisted legacy receipt = %d/%d/%d, stage %q, parts %q", documentID, size, bodyID, stage, parts)
+	}
+
+	reloaded, err := svc.loadSourceCopyJob(ctx, personalChannelID, 7, "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reloaded.Parts) != 1 || reloaded.Parts[0] != receipt || reloaded.Stage != copyStageDone {
+		t.Fatalf("reloaded legacy job = %+v", reloaded)
+	}
+	want := SourceCopyResult{
+		ID: "legacy", Name: "video.mp4", Status: sourceCopySaved, FileID: 400,
+		DriveID: personalChannelID, Stage: copyStageDone, BytesTotal: 12,
+	}
+	if result := reloaded.result(); result != want {
+		t.Fatalf("reloaded result = %+v, want %+v", result, want)
+	}
+	changed := events.named(copyJobChangedEvent)
+	if len(changed) != 1 || len(changed[0].args) != 1 || changed[0].args[0] != any(want) {
+		t.Fatalf("copy_job_changed events = %+v, want one %+v", changed, want)
+	}
+}
