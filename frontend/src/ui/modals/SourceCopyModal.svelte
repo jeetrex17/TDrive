@@ -499,6 +499,15 @@
         border-radius: var(--radius-sm);
         cursor: pointer;
     }
+    /* The global input rule (styles/auth.css) sizes every input like a text field; keep the controls compact. */
+    .copy-encryption-option input,
+    .copy-decrypt-confirm input {
+        width: 16px;
+        height: 16px;
+        min-height: 0;
+        padding: 0;
+        accent-color: var(--accent);
+    }
     .copy-encryption-option input { flex: 0 0 auto; margin: 3px 0 0; }
     .copy-encryption-option > span { display: grid; gap: 2px; min-width: 0; }
     .copy-encryption-option strong { color: var(--color-text); font-size: var(--type-sm); font-weight: var(--weight-medium); }

@@ -1023,6 +1023,18 @@
     .url-import-destination-value { flex: 1 1 10rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .url-import-destination-change { flex: none; }
     .url-import-encrypt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--type-sm); }
+    /* The global input rule (styles/auth.css) sizes every input like a text field; keep checkboxes compact. */
+    .url-import-encrypt input[type="checkbox"],
+    .url-import-media-pick input[type="checkbox"] {
+        flex: 0 0 auto;
+        width: 16px;
+        height: 16px;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        accent-color: var(--accent);
+    }
+    .url-import-encrypt .url-import-metadata { flex-basis: 100%; }
     .url-import-review { display: grid; gap: var(--space-1); max-height: 220px; overflow: auto; }
     .url-import-review h4 { margin: 0; font-size: var(--type-sm); font-weight: var(--weight-semibold); }
     .url-import-row { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); }
