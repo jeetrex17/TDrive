@@ -527,7 +527,9 @@ const SCENES: Scene[] = [
         check: 'Vault setup / status.',
         platforms: ['phone'],
         run: async (page, platform) => {
-            await boot(page, platform);
+            await boot(page, platform, {
+                EncryptionStatus: resolves({ available: true, password_set: true, password_remembered: true, hint: '' }),
+            });
             await openAccount(page);
             const entry = page.getByRole('button', { name: 'Encryption settings' });
             test.skip(!(await entry.isVisible()), 'The phone hides the Encryption settings entry under the default mock');
