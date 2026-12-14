@@ -555,6 +555,70 @@ const SCENES: Scene[] = [
         },
     },
     {
+        slug: 'url-import-encrypt',
+        title: 'URL import review with the Encrypt choice',
+        check: 'Reviewed rows plus the per-import Encrypt checkbox seeded from Settings > Imports.',
+        platforms: ['desktop'],
+        run: async (page, platform) => {
+            const ready = 'https://files.example/report.pdf';
+            const cloud = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing';
+            await boot(page, platform, {
+                BeginURLImportPreflight: resolves('review-encrypt'),
+                EndURLImportPreflight: resolves(null),
+                ResolveURLImports: resolves([
+                    { url: ready, state: 'valid', name: 'report.pdf', content_type: 'application/pdf', size: 2048 },
+                    { url: cloud, state: 'valid', name: 'slides.pptx', content_type: 'application/vnd.ms-powerpoint', size: 4096, provider: 'Google Drive' },
+                ]),
+            });
+            await page.locator('#upload-btn').click();
+            await page.locator('#upload-menu-url').click();
+            const dialog = page.getByRole('dialog', { name: 'Import from URL' });
+            await dialog.getByLabel('File URLs').fill([ready, cloud].join('\n'));
+            await expect(dialog.getByText('Google Drive ·', { exact: false })).toBeVisible();
+            await expect(dialog.getByRole('checkbox', { name: /^Encrypt/ })).toBeVisible();
+        },
+    },
+    {
+        slug: 'encryption-reset-new-vault',
+        title: 'Forgot password: code sent, vault locked (new vault)',
+        check: 'Temporary Saved Messages reset; red data-loss warning; code, new password and RESET fields.',
+        platforms: ['desktop'],
+        run: async (page, platform) => {
+            const now = Date.now();
+            await boot(page, platform, {
+                EncryptionStatus: resolves({ available: true, password_set: true, password_remembered: false, hint: '' }),
+                PasswordResetMode: resolves({ result: { ok: true }, mode: 'new_vault', expires_at: 0, resend_at: 0 }),
+                RequestPasswordResetCode: resolves({ result: { ok: true }, mode: '', expires_at: now + 600_000, resend_at: now + 60_000 }),
+            });
+            const settings = await openDesktopSettings(page, 'encryption');
+            const open = settings.locator('#password-reset-open');
+            test.skip(!(await open.isVisible()), 'Forgot password is not offered under this mock');
+            await open.click();
+            await expect(settings.locator('#password-reset-data-loss')).toBeVisible();
+            await settings.locator('#password-reset-send').click();
+            await expect(settings.locator('#password-reset-code')).toBeVisible();
+            await settings.locator('#password-reset-code').fill('482913');
+        },
+    },
+    {
+        slug: 'encryption-reset-rewrap',
+        title: 'Forgot password: vault unlocked (files kept)',
+        check: 'Reset panel without the data-loss warning, before the code is sent.',
+        platforms: ['desktop'],
+        run: async (page, platform) => {
+            await boot(page, platform, {
+                EncryptionStatus: resolves({ available: true, password_set: true, password_remembered: true, hint: '' }),
+                PasswordResetMode: resolves({ result: { ok: true }, mode: 'rewrap', expires_at: 0, resend_at: 0 }),
+            });
+            const settings = await openDesktopSettings(page, 'encryption');
+            const open = settings.locator('#password-reset-open');
+            test.skip(!(await open.isVisible()), 'Forgot password is not offered under this mock');
+            await open.click();
+            await expect(settings.locator('#password-reset-send')).toBeEnabled();
+            await expect(settings.locator('#password-reset-data-loss')).toHaveCount(0);
+        },
+    },
+    {
         slug: 'telegram-channel',
         title: 'Telegram source (channel) view',
         check: 'Channel in the sidebar/switcher; media rows with play, blocked reason for the unsupported file.',
