@@ -6,6 +6,8 @@ export {
 } from "./models.js";
 
 export type {
+    CopyFolderSource,
+    CopyOperationView,
     ImportPlan,
     ImportRetryFile,
     ResumableDownload,

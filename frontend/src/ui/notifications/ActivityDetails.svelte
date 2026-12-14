@@ -152,6 +152,8 @@
         : copyOp && copyOp.filesTotal > 0 ? Math.min(100, Math.round((copyOp.filesDone / copyOp.filesTotal) * 100)) : null);
     const copyBusy = $derived(copyOp ? $activeCopyActions.has(copyOp.id) : false);
     const copyRetryable = $derived(copyOp ? isCopyRetryable(copyOp) : false);
+    // A plain guard, deliberately not reactive: it only stops repeat job loads.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const requestedCopyJobs = new Set<string>();
     $effect(() => {
         if (!copyOp || !copyRetryable || copyOp.jobs || requestedCopyJobs.has(copyOp.id)) return;

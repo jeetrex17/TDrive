@@ -20,6 +20,11 @@ export interface CopyFolderSource {
     "revision": number;
 }
 
+/**
+ * CopyOperationView summarizes one copy operation: a folder copy recorded in
+ * copy_operations, or a batch of single-file copies grouped by batch ID.
+ * Jobs is only filled by GetCopyOperation.
+ */
 export interface CopyOperationView {
     "id": string;
     "drive_id": number;
