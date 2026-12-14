@@ -37,7 +37,11 @@ func TestStaleCleanKeepsTrackedURLImportWorkspace(t *testing.T) {
 	if err != nil || removed != 1 {
 		t.Fatalf("after release the stale clean removed %d files (%v), want 1", removed, err)
 	}
-	requireNoLiveEntries(t)
+	// Other tests in this package may still hold their own entries, so only
+	// this workspace's record is checked.
+	if liveCacheEntry(filepath.Base(workspace)) {
+		t.Fatal("released workspace is still recorded as live")
+	}
 }
 
 func TestRetainedURLImportWorkspaceSurvivesCleanup(t *testing.T) {
@@ -91,8 +95,10 @@ func TestRetainedURLImportWorkspaceSurvivesCleanup(t *testing.T) {
 		if _, err := os.Stat(dir); !os.IsNotExist(err) {
 			t.Fatalf("retained workspace %s survived removal", dir)
 		}
+		if liveCacheEntry(filepath.Base(dir)) {
+			t.Fatalf("removed workspace %s is still recorded as live", dir)
+		}
 	}
-	requireNoLiveEntries(t)
 }
 
 func TestRetainCacheWorkspaceRefusesOtherDirectories(t *testing.T) {
