@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"TDrive/backend/datadir"
 )
 
 func TestAnnotateURLImportSpaceFlagsItemsThatCannotBeStaged(t *testing.T) {
@@ -35,6 +37,33 @@ func TestAnnotateURLImportSpaceFlagsItemsThatCannotBeStaged(t *testing.T) {
 	annotateURLImportSpace(failed, "/cache", func(string) (uint64, error) { return 0, errors.New("statfs") })
 	if failed[0].InsufficientSpace {
 		t.Fatal("probe failure flagged the item")
+	}
+}
+
+func TestAnnotateURLImportSpaceNamesTheTemporaryFilesFolder(t *testing.T) {
+	datadir.Set(t.TempDir())
+	t.Cleanup(func() { datadir.Set("") })
+	if err := datadir.SaveStagingLocation(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := datadir.LoadStagingLocation(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = datadir.SaveStagingLocation("")
+		_ = datadir.LoadStagingLocation()
+	})
+	free := func(string) (uint64, error) { return 2 << 30, nil }
+
+	staged := []URLImportPreflightResult{{State: URLImportPreflightValid, Size: 3 << 30}}
+	annotateURLImportSpace(staged, datadir.StagingDir(), free)
+	if !strings.Contains(staged[0].Message, "folder for large temporary files") || strings.Contains(staged[0].Message, "cache folder") {
+		t.Fatalf("message for the temporary-files folder = %q", staged[0].Message)
+	}
+	cached := []URLImportPreflightResult{{State: URLImportPreflightValid, Size: 3 << 30}}
+	annotateURLImportSpace(cached, "/cache", free)
+	if !strings.Contains(cached[0].Message, "in the cache folder") {
+		t.Fatalf("message for the cache folder = %q", cached[0].Message)
 	}
 }
 
