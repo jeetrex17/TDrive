@@ -64,6 +64,11 @@ operation and job events. The source drive stays open while the user picks a
 destination. The [app bindings](../../internal/app/copy_to.go) expose this flow
 as `ListCopyDestinations`, `ListCopyFolders`, `CreateCopyFolder`, `StartCopy`,
 `ListCopies`, `GetCopyOperation`, `CancelCopy` and `RetryCopy`.
+Copies are not resumed automatically. When an operation still has open jobs
+but no run in this process is working on it (a run that stopped early, a vault
+locked during an encrypting copy, or a restart), the app layer reports it as
+failed, or canceled after a cancel request, so Activity offers Retry instead
+of showing it in progress forever. Retry picks up those pending jobs.
 
 Every copy carries an explicit encryption choice. **Keep** resends the stored
 body on the Telegram side, so the app transfers no attachment bytes. **Encrypt**

@@ -343,7 +343,9 @@ func (s *DriveService) StartCopy(ctx context.Context, request CopyRequest) (Copy
 		}
 		return err
 	}
-	done, err := s.sourceCopies.startOperation(s.host.appContext(), request.AccountID, request.OperationID, run)
+	done, err := s.sourceCopies.startOperation(s.host.appContext(), request.AccountID, request.OperationID, run, func(ctx context.Context) {
+		s.emitIdleCopyOperation(ctx, engine, request.AccountID, request.OperationID)
+	})
 	if err != nil {
 		return copyNotStarted(err)
 	}
@@ -375,7 +377,7 @@ func (s *DriveService) awaitCopyStart(ctx context.Context, engine *core.Engine, 
 				}
 				return CopyStartResponse{}, err
 			}
-			return CopyStartResponse{Operation: view}, nil
+			return CopyStartResponse{Operation: settleIdleCopyOperation(view, s.sourceCopies.isRunning(request.OperationID))}, nil
 		case <-poll.C:
 			if view, err := engine.FileService().GetCopyOperation(ctx, request.AccountID, request.OperationID); err == nil {
 				return CopyStartResponse{Operation: view}, nil
@@ -402,7 +404,11 @@ func (s *DriveService) ListCopies(expectedAccountID int64) ([]fileservice.CopyOp
 	if err != nil {
 		return nil, err
 	}
-	return engine.FileService().ListCopyOperations(ctx, expectedAccountID)
+	views, err := engine.FileService().ListCopyOperations(ctx, expectedAccountID)
+	for i := range views {
+		views[i] = settleIdleCopyOperation(views[i], s.sourceCopies.isRunning(views[i].ID))
+	}
+	return views, err
 }
 
 func (s *DriveService) GetCopyOperation(expectedAccountID int64, operationID string) (fileservice.CopyOperationView, error) {
@@ -427,8 +433,20 @@ func (s *DriveService) copyOperationView(parent context.Context, expectedAccount
 		if message, ok := s.sourceCopies.notStartedMessage(expectedAccountID, operationID); ok {
 			return fileservice.CopyOperationView{}, errors.New(message)
 		}
+		return view, err
 	}
-	return view, err
+	return settleIdleCopyOperation(view, s.sourceCopies.isRunning(operationID)), nil
+}
+
+// emitIdleCopyOperation reports an operation that a finished run left with
+// open jobs, which the file service's last event still shows in progress.
+func (s *DriveService) emitIdleCopyOperation(ctx context.Context, engine *core.Engine, accountID int64, operationID string) {
+	view, err := engine.FileService().GetCopyOperation(ctx, accountID, operationID)
+	if err != nil || view.FilesPending == 0 || s.sourceCopies.isRunning(operationID) {
+		return
+	}
+	view.Jobs = nil
+	s.host.emit(copyOperationChangedEvent, settleIdleCopyOperation(view, false))
 }
 
 // CancelCopy asks a recorded operation to stop at its next safe point, or
@@ -476,6 +494,8 @@ func (s *DriveService) RetryCopy(ctx context.Context, expectedAccountID int64, o
 	done, err := s.sourceCopies.startOperation(s.host.appContext(), expectedAccountID, operationID, func(runCtx context.Context) error {
 		_, err := engine.FileService().RetryCopyOperation(runCtx, expectedAccountID, operationID, sourceCopyDependencies(engine))
 		return err
+	}, func(ctx context.Context) {
+		s.emitIdleCopyOperation(ctx, engine, expectedAccountID, operationID)
 	})
 	if err != nil {
 		return fileservice.CopyOperationView{}, err

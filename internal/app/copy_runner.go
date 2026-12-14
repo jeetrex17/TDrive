@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+
+	fileservice "TDrive/backend/services/file"
 )
 
 var errCopyAlreadyRunning = errors.New("this copy is already running")
@@ -19,8 +21,10 @@ type copyRefusal struct {
 
 // startOperation runs one copy operation in the background. Its context
 // derives from parent (the app lifecycle context), is cancelled by suspend,
-// and logout waits for it. The returned channel receives run's result.
-func (w *sourceCopyWork) startOperation(parent context.Context, accountID int64, id string, run func(context.Context) error) (<-chan error, error) {
+// and logout waits for it. The returned channel receives run's result once
+// the operation no longer counts as running; after, when set, then runs with
+// a context that is still covered by the drain.
+func (w *sourceCopyWork) startOperation(parent context.Context, accountID int64, id string, run func(context.Context) error, after func(context.Context)) (<-chan error, error) {
 	ctx, finish, err := w.begin(parent, 0)
 	if err != nil {
 		return nil, err
@@ -42,15 +46,47 @@ func (w *sourceCopyWork) startOperation(parent context.Context, accountID int64,
 	done := make(chan error, 1)
 	go func() {
 		defer finish()
-		defer func() {
-			cancel()
-			w.mu.Lock()
-			delete(w.running, id)
-			w.mu.Unlock()
+		var err error
+		func() {
+			defer func() {
+				cancel()
+				w.mu.Lock()
+				delete(w.running, id)
+				w.mu.Unlock()
+			}()
+			err = run(runCtx)
 		}()
-		done <- run(runCtx)
+		done <- err
+		if after != nil {
+			after(ctx)
+		}
 	}()
 	return done, nil
+}
+
+// isRunning reports whether this process runs, or waits to run, the operation.
+func (w *sourceCopyWork) isRunning(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, ok := w.running[id]
+	return ok
+}
+
+// settleIdleCopyOperation reports an operation with open jobs that no run
+// will pick up (a retry or run that stopped early, a vault locked during an
+// encrypting copy, a restart) as failed, or canceled once a cancel was
+// requested, so Activity offers Retry instead of showing it in progress
+// forever.
+func settleIdleCopyOperation(view fileservice.CopyOperationView, running bool) fileservice.CopyOperationView {
+	if running || view.FilesPending == 0 {
+		return view
+	}
+	if view.CancelRequested {
+		view.Stage = "canceled"
+	} else {
+		view.Stage = "failed"
+	}
+	return view
 }
 
 // cancelOperation cancels the context of a background operation of the
