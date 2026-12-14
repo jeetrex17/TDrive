@@ -97,7 +97,8 @@ export function copyStageLabel(stage: CopyStage, desktopCopy: DesktopTranslator 
 /** The list line: stage, files done of total, and bytes while the copy runs. */
 export function copySummary(op: CopyOperation, driveTitle = '', desktopCopy: DesktopTranslator = englishCopy): string {
     const finished = op.stage === 'done' || op.stage === 'failed' || op.stage === 'canceled';
-    const label = op.stage === 'done' && op.filesFailed === 0 && driveTitle
+    const clean = op.filesFailed === 0 && op.filesCanceled === 0 && op.filesPending === 0;
+    const label = op.stage === 'done' && clean && driveTitle
         ? desktopCopy('Copied to {drive}', { drive: driveTitle })
         : copyStageLabel(op.stage, desktopCopy);
     const files = desktopCopy('{done} of {total} files', { done: op.filesDone, total: op.filesTotal });

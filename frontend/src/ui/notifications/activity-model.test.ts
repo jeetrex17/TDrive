@@ -168,6 +168,12 @@ describe('activity view model', () => {
             expect(copySummary({ ...done, filesDone: 2, filesFailed: 1 }, 'Family')).toBe('Completed · 2 of 3 files · 1 failed');
         });
 
+        it('does not call a copy with canceled or unsent files copied', () => {
+            const done = copyOp({ stage: 'done', filesDone: 2, filesPending: 0, finishedAt: 20 });
+            expect(copySummary({ ...done, filesCanceled: 1 }, 'Family')).toBe('Completed · 2 of 3 files');
+            expect(copySummary({ ...done, filesPending: 1 }, 'Family')).toBe('Completed · 2 of 3 files');
+        });
+
         it('falls back to a file count when the operation has no root name', () => {
             const [entry] = activityEntries([], [], [], [], { copies: [copyOp({ rootName: '' })] });
             expect(entry.name).toBe(fileCountLabel(3));
