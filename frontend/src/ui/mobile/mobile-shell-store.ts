@@ -168,11 +168,13 @@ export const transferAttentionCount = derived(
 
 /**
  * A Copy to that failed outright, or finished with failed files, since the
- * Transfers tab was last seen. Copies report finishedAt in Unix seconds.
+ * Transfers tab was last seen. Copies report times in Unix seconds. A copy
+ * left stranded with pending files has no finish time, so its start counts.
  */
 function copyNeedsAttention(copy: CopyOperation, seenAt: number): boolean {
     const failed = copy.stage === 'failed' || (copy.stage === 'done' && copy.filesFailed > 0);
-    return failed && copy.finishedAt > 0 && copy.finishedAt * 1000 >= seenAt;
+    const at = copy.finishedAt || copy.createdAt;
+    return failed && at > 0 && at * 1000 >= seenAt;
 }
 
 /**

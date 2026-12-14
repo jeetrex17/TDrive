@@ -17,6 +17,7 @@ function copy(stage: CopyOperation['stage'], overrides: Partial<CopyOperation> =
         filesFailed: 0,
         filesCanceled: 0,
         filesPending: 0,
+        createdAt: 0,
         finishedAt: Math.floor(Date.now() / 1000) + 1,
         ...overrides,
     };
@@ -109,8 +110,12 @@ describe('Copy to attention', () => {
         expect(get(transferAttentionCount)).toBe(0);
     });
 
-    it('does not badge a stranded copy that never recorded a finish time', () => {
-        copyOperations.set([copy('failed', { finishedAt: 0 })]);
+    it('badges a stranded copy by its start until the tab is seen', () => {
+        const startedSeconds = Math.floor(Date.now() / 1000) + 1;
+        copyOperations.set([copy('failed', { finishedAt: 0, createdAt: startedSeconds })]);
+        expect(get(transferAttentionCount)).toBe(1);
+
+        transfersSeenAt.set((startedSeconds + 10) * 1000);
         expect(get(transferAttentionCount)).toBe(0);
     });
 });
