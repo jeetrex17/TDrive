@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "e2e/**/*.ts", "playwright.config.ts", "vite.config.ts", "bindings"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "e2e/**/*.ts", "playwright.config.ts", "playwright.screenshots.config.ts", "vite.config.ts", "bindings"]
 }
