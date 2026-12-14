@@ -568,6 +568,7 @@ func (f *Fake) SendFileWithRandomID(ctx context.Context, peer InputPeer, r io.Re
 	f.sentFiles = append(f.sentFiles, SentFile{Peer: peer, Name: name, Caption: caption, Size: totalSize, MsgID: id, RandomID: sendRandomID})
 	f.fileBodies[id] = append([]byte(nil), body.Bytes()...)
 	f.recordMessageEvent(HistoryMessage{
+		PeerKind:     peer.PeerKind(),
 		MsgID:        id,
 		Date:         0,
 		FromID:       f.self,

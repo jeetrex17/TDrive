@@ -119,6 +119,12 @@ export interface ResumableUpload {
 export interface SourceCopyInput {
     "source": channelsource$0.CopySource;
     "name": string;
+
+    /**
+     * Encryption is SourceCopyKeep (empty), SourceCopyEncrypt or
+     * SourceCopyDecrypt. Keep resends the source body unchanged.
+     */
+    "encryption"?: string;
 }
 
 export interface SourceCopyResult {
