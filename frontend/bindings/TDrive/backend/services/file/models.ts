@@ -6,6 +6,42 @@
 import * as channelsource$0 from "../../channelsource/models.js";
 
 /**
+ * CopyFolderSource selects a live folder in any drive the account can read,
+ * including My Drive.
+ */
+export interface CopyFolderSource {
+    "account_id": number;
+    "drive_id": number;
+    "folder_id": string;
+
+    /**
+     * Revision is the folder revision seen by the UI. Zero skips the check.
+     */
+    "revision": number;
+}
+
+export interface CopyOperationView {
+    "id": string;
+    "drive_id": number;
+    "parent_id": string;
+    "root_name": string;
+    "encryption": string;
+    "files_total": number;
+    "files_done": number;
+    "files_failed": number;
+    "files_canceled": number;
+    "files_pending": number;
+    "folders_total": number;
+    "bytes_total": number;
+    "bytes_done": number;
+    "stage": string;
+    "cancel_requested": boolean;
+    "created_at": number;
+    "finished_at": number;
+    "jobs"?: SourceCopyResult[] | null;
+}
+
+/**
  * ImportPlan is the summary shown in the import dialog before confirming.
  */
 export interface ImportPlan {

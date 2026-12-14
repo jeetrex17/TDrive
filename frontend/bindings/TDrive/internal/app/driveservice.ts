@@ -35,6 +35,14 @@ export function ApproveJoinRequest(channelID: number, userID: number): $Cancella
     return $Call.ByID(1493059448, channelID, userID);
 }
 
+/**
+ * CancelCopy asks a recorded operation to stop at its next safe point, or
+ * cancels a start that has not recorded anything yet.
+ */
+export function CancelCopy(expectedAccountID: number, operationID: string): $CancellablePromise<boolean> {
+    return $Call.ByID(4204457209, expectedAccountID, operationID);
+}
+
 export function CancelSourceCopies(expectedAccountID: number): $CancellablePromise<boolean> {
     return $Call.ByID(6009356, expectedAccountID);
 }
@@ -58,6 +66,10 @@ export function CheckPendingJoin(inviteHash: string): $CancellablePromise<$model
 
 export function ConnectChannelSource(peerKind: string, peerID: number, username: string, expectedAccountID: number): $CancellablePromise<channelsource$0.SourceInfo> {
     return $Call.ByID(1204296522, peerKind, peerID, username, expectedAccountID);
+}
+
+export function CreateCopyFolder(expectedAccountID: number, driveID: number, parentID: string, name: string): $CancellablePromise<backend$0.Folder> {
+    return $Call.ByID(1891537907, expectedAccountID, driveID, parentID, name);
 }
 
 export function CreatePersonalDrive(): $CancellablePromise<void> {
@@ -100,6 +112,10 @@ export function DiscoverPersonalDrives(): $CancellablePromise<$models.PersonalDr
  */
 export function GetApprovalInviteLink(channelID: number): $CancellablePromise<string> {
     return $Call.ByID(4251379636, channelID);
+}
+
+export function GetCopyOperation(expectedAccountID: number, operationID: string): $CancellablePromise<file$0.CopyOperationView> {
+    return $Call.ByID(1476972036, expectedAccountID, operationID);
 }
 
 /**
@@ -165,6 +181,25 @@ export function ListConnectedChannelSources(): $CancellablePromise<channelsource
 }
 
 /**
+ * ListCopies lists the account's copy operations in every destination.
+ */
+export function ListCopies(expectedAccountID: number): $CancellablePromise<file$0.CopyOperationView[] | null> {
+    return $Call.ByID(3611358831, expectedAccountID);
+}
+
+/**
+ * ListCopyDestinations lists My Drive and the joined shared drives. A shared
+ * drive whose live check fails or times out is listed as postable.
+ */
+export function ListCopyDestinations(expectedAccountID: number): $CancellablePromise<$models.CopyDestination[] | null> {
+    return $Call.ByID(4174598202, expectedAccountID);
+}
+
+export function ListCopyFolders(expectedAccountID: number, driveID: number, parentID: string): $CancellablePromise<$models.CopyFolderPage> {
+    return $Call.ByID(2101710608, expectedAccountID, driveID, parentID);
+}
+
+/**
  * ListJoinRequests lists Telegram users waiting for admin approval on a drive.
  */
 export function ListJoinRequests(channelID: number): $CancellablePromise<$models.JoinRequestInfo[] | null> {
@@ -226,6 +261,14 @@ export function ResolvePublicChannelSource(input: string): $CancellablePromise<c
     return $Call.ByID(1743397531, input);
 }
 
+/**
+ * RetryCopy re-runs the open jobs of an operation and replaces its failed or
+ * canceled ones, in the background.
+ */
+export function RetryCopy(expectedAccountID: number, operationID: string): $CancellablePromise<file$0.CopyOperationView> {
+    return $Call.ByID(2841450921, expectedAccountID, operationID);
+}
+
 export function RetrySourceCopy(expectedAccountID: number, id: string): $CancellablePromise<file$0.SourceCopyResult> {
     return $Call.ByID(15761096, expectedAccountID, id);
 }
@@ -240,4 +283,13 @@ export function SaveSourceGroup(expectedAccountID: number, groupID: string, name
 
 export function SelectPersonalDrive(channelID: string): $CancellablePromise<void> {
     return $Call.ByID(1157387306, channelID);
+}
+
+/**
+ * StartCopy records a copy of files or of one folder and runs it in the
+ * background. It returns once the operation is recorded, or with a queued
+ * placeholder when another copy holds the copy slot.
+ */
+export function StartCopy(request: $models.CopyRequest): $CancellablePromise<$models.CopyStartResponse> {
+    return $Call.ByID(778579875, request);
 }

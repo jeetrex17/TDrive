@@ -137,6 +137,62 @@ export interface ChannelInfo {
 }
 
 /**
+ * CopyDestination is a drive the signed-in account may copy into.
+ */
+export interface CopyDestination {
+    "drive_id": number;
+    "title": string;
+
+    /**
+     * "personal" | "shared"
+     */
+    "kind": string;
+    "can_post": boolean;
+    "post_reason": string;
+    "vault_configured": boolean;
+    "vault_unlocked": boolean;
+}
+
+/**
+ * CopyFolderPage lists the folders of one destination drive.
+ */
+export interface CopyFolderPage {
+    "drive_id": number;
+    "folders": backend$0.Folder[] | null;
+}
+
+/**
+ * CopyRequest starts a copy of files, or of one folder, into a destination
+ * drive. OperationID is the batch ID; reusing it resumes a folder copy.
+ */
+export interface CopyRequest {
+    "account_id": number;
+    "drive_id": number;
+    "parent_id": string;
+    "operation_id": string;
+    "items": file$0.SourceCopyInput[] | null;
+    "folder"?: file$0.CopyFolderSource | null;
+
+    /**
+     * Encryption is "plain" or "vault" and must be chosen explicitly.
+     */
+    "encryption": string;
+
+    /**
+     * AllowDecrypt consents to storing an encrypted source as plaintext.
+     */
+    "allow_decrypt": boolean;
+}
+
+/**
+ * CopyStartResponse carries a definitive preflight failure in NotStarted.
+ */
+export interface CopyStartResponse {
+    "operation": file$0.CopyOperationView;
+    "not_started": string;
+}
+
+/**
  * DownloadResult adds the chosen destination to the common operation envelope.
  */
 export interface DownloadResult {
