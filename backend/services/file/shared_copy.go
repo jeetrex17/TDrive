@@ -1,7 +1,6 @@
 package file
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -17,6 +16,16 @@ import (
 // SharedCopyPeerKind identifies Shared Drive selections in the copy journal.
 const SharedCopyPeerKind = "shared-drive"
 
+// DriveCopyPeerKind identifies a managed file in any projected drive the
+// account can read, including My Drive, in the copy journal.
+const DriveCopyPeerKind = "drive"
+
+// isDriveCopyPeerKind reports whether a copy source is read from a projected
+// drive rather than through a connected Telegram source.
+func isDriveCopyPeerKind(kind string) bool {
+	return kind == SharedCopyPeerKind || kind == DriveCopyPeerKind
+}
+
 // SharedCopyFile describes a selected file and its body messages in file order.
 type SharedCopyFile struct {
 	Name  string
@@ -24,8 +33,9 @@ type SharedCopyFile struct {
 }
 
 // sharedCopySelection is the decoded identity of either a projected file
-// revision or a loose document in a Shared Drive.
+// revision in any drive or a loose document in a Shared Drive.
 type sharedCopySelection struct {
+	kind        string
 	accountID   int64
 	driveID     int64
 	fileID      int64
@@ -33,15 +43,17 @@ type sharedCopySelection struct {
 	rawIdentity string
 }
 
-func parseSharedCopySelection(source channelsource.CopySource) (sharedCopySelection, error) {
-	if source.PeerKind != SharedCopyPeerKind || source.AccountID <= 0 || source.PeerID <= 0 ||
+// parseDriveCopySelection decodes a "shared-drive" or "drive" copy source.
+// Loose documents are only addressable through "shared-drive".
+func parseDriveCopySelection(source channelsource.CopySource) (sharedCopySelection, error) {
+	if !isDriveCopyPeerKind(source.PeerKind) || source.AccountID <= 0 || source.PeerID <= 0 ||
 		source.MsgID <= 0 || source.MsgID > math.MaxInt32 {
 		return sharedCopySelection{}, channelsource.ErrCopyNotAllowed
 	}
 
-	selection := sharedCopySelection{accountID: source.AccountID, driveID: source.PeerID, fileID: source.MsgID}
+	selection := sharedCopySelection{kind: source.PeerKind, accountID: source.AccountID, driveID: source.PeerID, fileID: source.MsgID}
 	if source.Identity != "managed" {
-		if source.Generation != "0" || !tgclient.IsSharedRawCopyIdentity(source.Identity) {
+		if source.PeerKind != SharedCopyPeerKind || source.Generation != "0" || !tgclient.IsSharedRawCopyIdentity(source.Identity) {
 			return sharedCopySelection{}, channelsource.ErrCopyNotAllowed
 		}
 		selection.rawIdentity = source.Identity
@@ -56,17 +68,18 @@ func parseSharedCopySelection(source channelsource.CopySource) (sharedCopySelect
 	return selection, nil
 }
 
-// ValidateSharedCopySource checks the persisted copy selection's shape without
-// contacting Telegram. Resolver calls still verify access and content.
+// ValidateSharedCopySource checks the persisted shape of a "shared-drive" or
+// "drive" copy selection without contacting Telegram. Resolver calls still
+// verify access and content.
 func ValidateSharedCopySource(source channelsource.CopySource) error {
-	_, err := parseSharedCopySelection(source)
+	_, err := parseDriveCopySelection(source)
 	return err
 }
 
 // ResolveSharedCopy captures the live file's ordered source message IDs. A
 // managed file pins the selected logical revision. A raw file pins its message.
 func (s *Service) ResolveSharedCopy(ctx context.Context, source channelsource.CopySource) (SharedCopyFile, error) {
-	selection, err := parseSharedCopySelection(source)
+	selection, err := parseDriveCopySelection(source)
 	if err != nil {
 		return SharedCopyFile{}, err
 	}
@@ -98,7 +111,7 @@ func (s *Service) resolveSharedCopy(ctx context.Context, source sharedCopySelect
 // ResolveSharedCopyPart rechecks membership, current revision, and the policy
 // on the exact attachment when a copy prepares or attempts a Telegram send.
 func (s *Service) ResolveSharedCopyPart(ctx context.Context, source channelsource.CopySource, msgID int64) (tgclient.DocumentRef, error) {
-	selection, err := parseSharedCopySelection(source)
+	selection, err := parseDriveCopySelection(source)
 	if err != nil {
 		return tgclient.DocumentRef{}, err
 	}
@@ -156,35 +169,41 @@ func (s *Service) checkSharedCopyScope(ctx context.Context, source sharedCopySel
 	}
 	var kind string
 	err = s.DB.QueryRowContext(ctx, "SELECT kind FROM channels WHERE channel_id=?", source.driveID).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind != projection.KindShared) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !s.driveCopySourceAllowed(source, kind)) {
 		return channelsource.ErrCopyNotAllowed
 	}
 	return err
+}
+
+// driveCopySourceAllowed reports whether a drive of the given projection kind
+// may be read through the selection's peer kind. "shared-drive" sources stay
+// limited to shared drives; "drive" sources also accept the current My Drive.
+func (s *Service) driveCopySourceAllowed(source sharedCopySelection, kind string) bool {
+	switch kind {
+	case projection.KindShared:
+		return true
+	case projection.KindPersonal:
+		return source.kind == DriveCopyPeerKind && (s.PersonalChannelID == nil || s.PersonalChannelID() == source.driveID)
+	default:
+		return false
+	}
 }
 
 func (s *Service) sharedCopyPeer(ctx context.Context, source sharedCopySelection) (tgclient.InputPeer, error) {
 	if err := s.checkSharedCopyScope(ctx, source); err != nil {
 		return tgclient.InputPeer{}, err
 	}
-	peer, err := s.Peers.ResolvePeer(ctx, source.driveID)
-	if err != nil {
-		return tgclient.InputPeer{}, err
-	}
-	if peer.ChannelID != source.driveID {
-		return tgclient.InputPeer{}, channelsource.ErrCopyNotAllowed
-	}
-	live, err := s.TG.GetJoinedDrivePeer(ctx, peer)
-	if errors.Is(err, tgclient.ErrChannelUnavailable) {
+	peer, live, err := s.drivePeer(ctx, source.accountID, source.driveID)
+	if errors.Is(err, errDriveNotJoined) {
 		return tgclient.InputPeer{}, channelsource.ErrCopyNotAllowed
 	}
 	if err != nil {
 		return tgclient.InputPeer{}, err
 	}
-	if live.ID != peer.ChannelID || (live.Kind != tgclient.PeerChannel && live.Kind != tgclient.PeerSupergroup) ||
-		live.Protected || live.Restricted {
+	if live.Protected || live.Restricted {
 		return tgclient.InputPeer{}, channelsource.ErrCopyNotAllowed
 	}
-	return tgclient.InputPeer{ChannelID: peer.ChannelID, Kind: live.Kind, AccessHash: cmp.Or(live.AccessHash, peer.AccessHash)}, nil
+	return peer, nil
 }
 
 func (s *Service) sharedCopyManagedFile(ctx context.Context, source sharedCopySelection) (projection.DownloadFile, error) {

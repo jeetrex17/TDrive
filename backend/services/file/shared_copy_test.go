@@ -187,6 +187,131 @@ func TestResolveSharedCopyRejectsEncryptedFilesAndPersonalDriveSources(t *testin
 	}
 }
 
+func TestResolveDriveCopyReadsManagedMyDriveFile(t *testing.T) {
+	svc, db, fake, _ := newTestService(t)
+	fake.SeedMediaSourcePeers(myDriveCopyPeer())
+	message := myDriveCopyMessage(31, 99, 5)
+	fake.SeedHistory(message)
+	project(t, db, personalChannelID, message.MsgID, 7, projection.Op{Type: projection.OpFileUpload, Name: "notes.pdf", FileSize: 5})
+	source := channelsource.CopySource{
+		PeerKind: DriveCopyPeerKind, PeerID: personalChannelID, MsgID: 31, AccountID: 7, Generation: "1", Identity: "managed",
+	}
+	got, err := svc.ResolveSharedCopy(t.Context(), source)
+	if err != nil || got.Name != "notes.pdf" || !slices.Equal(got.Parts, []int64{31}) {
+		t.Fatalf("resolve My Drive file = %+v, %v", got, err)
+	}
+	ref, err := svc.ResolveSharedCopyPart(t.Context(), source, 31)
+	if err != nil || ref.DocumentID != 99 || ref.Size != 5 || ref.Name != "notes.pdf" ||
+		ref.Peer.ChannelID != personalChannelID || ref.Peer.PeerKind() != tgclient.PeerChannel {
+		t.Fatalf("resolve My Drive part = %+v, %v", ref, err)
+	}
+
+	shared := source
+	shared.PeerKind = SharedCopyPeerKind
+	if _, err := svc.ResolveSharedCopy(t.Context(), shared); !errors.Is(err, channelsource.ErrCopyNotAllowed) {
+		t.Fatalf("resolve My Drive through the shared-drive kind: %v", err)
+	}
+	svc.PersonalChannelID = func() int64 { return personalChannelID + 1 }
+	if _, err := svc.ResolveSharedCopyPart(t.Context(), source, 31); !errors.Is(err, channelsource.ErrCopyNotAllowed) {
+		t.Fatalf("resolve a My Drive that is no longer current: %v", err)
+	}
+	svc.PersonalChannelID = func() int64 { return personalChannelID }
+	source.Generation = "2"
+	if _, err := svc.ResolveSharedCopyPart(t.Context(), source, 31); !errors.Is(err, channelsource.ErrCopyChanged) {
+		t.Fatalf("resolve a stale My Drive revision: %v", err)
+	}
+}
+
+func TestDriveCopySourceAcceptsSharedDrivesButOnlyManagedFiles(t *testing.T) {
+	svc, db, fake, _ := newTestService(t)
+	setSharedCopyPeer(svc, fake)
+	message := sharedCopyMessage(31, 99, 5)
+	fake.SeedHistory(message)
+	project(t, db, sharedChannelID, message.MsgID, 8, projection.Op{Type: projection.OpFileUpload, Name: "member.mov", FileSize: 5})
+	source := channelsource.CopySource{
+		PeerKind: DriveCopyPeerKind, PeerID: sharedChannelID, MsgID: 31, AccountID: 7, Generation: "1", Identity: "managed",
+	}
+	got, err := svc.ResolveSharedCopy(t.Context(), source)
+	if err != nil || got.Name != "member.mov" || !slices.Equal(got.Parts, []int64{31}) {
+		t.Fatalf("resolve shared file through the drive kind = %+v, %v", got, err)
+	}
+	source.Generation, source.Identity = "0", tgclient.SharedRawCopyIdentity(message)
+	if err := ValidateSharedCopySource(source); !errors.Is(err, channelsource.ErrCopyNotAllowed) {
+		t.Fatalf("validate a loose attachment through the drive kind: %v", err)
+	}
+}
+
+func TestResolveDriveCopyRejectsEncryptedMyDriveFile(t *testing.T) {
+	svc, db, fake, _ := newTestService(t)
+	fake.SeedMediaSourcePeers(myDriveCopyPeer())
+	project(t, db, personalChannelID, 31, 7, projection.Op{
+		Type: projection.OpFileUpload, Name: "locked.pdf", FileSize: 10, Encrypted: true,
+		EncryptionVersion: 1, PlaintextSize: 5,
+	})
+	source := channelsource.CopySource{
+		PeerKind: DriveCopyPeerKind, PeerID: personalChannelID, MsgID: 31, AccountID: 7, Generation: "1", Identity: "managed",
+	}
+	if _, err := svc.ResolveSharedCopy(t.Context(), source); !errors.Is(err, channelsource.ErrCopyNotAllowed) {
+		t.Fatalf("resolve encrypted My Drive file: %v", err)
+	}
+}
+
+func TestSourceCopyCopiesMyDriveFileIntoSharedDrive(t *testing.T) {
+	svc, telegram, deps := newSharedDestinationSourceCopyFixture(t)
+	telegram.SeedMediaSourcePeers(
+		tgclient.SourcePeer{Kind: tgclient.PeerSupergroup, ID: sharedChannelID, AccessHash: 88, Title: "Shared"},
+		myDriveCopyPeer(),
+	)
+	syncedSources := 0
+	deps.SyncShared = func(_ context.Context, channelID int64) error {
+		if channelID != personalChannelID {
+			t.Errorf("synced source drive %d, want My Drive", channelID)
+		}
+		syncedSources++
+		return nil
+	}
+	message := myDriveCopyMessage(31, 99, 5)
+	telegram.SeedHistory(message)
+	project(t, svc.DB, personalChannelID, message.MsgID, 7, projection.Op{Type: projection.OpFileUpload, Name: "notes.pdf", FileSize: 5})
+	input := SourceCopyInput{Source: channelsource.CopySource{
+		AccountID: 7, PeerKind: DriveCopyPeerKind, PeerID: personalChannelID, MsgID: 31, Generation: "1", Identity: "managed",
+	}}
+
+	results, err := svc.StartSourceCopies(t.Context(), sharedChannelID, 7, "", []SourceCopyInput{input}, deps, projection.NewUploadUUID())
+	if err != nil || len(results) != 1 {
+		t.Fatalf("start My Drive copy = %+v, %v", results, err)
+	}
+	saved := results[0]
+	if saved.Status != sourceCopySaved || saved.Name != "notes.pdf" || saved.FileID <= 0 || saved.DriveID != sharedChannelID {
+		t.Fatalf("result = %+v, want notes.pdf saved in the shared drive", saved)
+	}
+	if syncedSources != 1 || telegram.bodyCalls != 1 {
+		t.Fatalf("source syncs = %d, body sends = %d; want one each", syncedSources, telegram.bodyCalls)
+	}
+	parts, err := projection.MultipartParts(svc.DB, sharedChannelID, saved.FileID)
+	if err != nil || len(parts) != 1 || parts[0].Size != 5 {
+		t.Fatalf("destination parts = %+v, %v", parts, err)
+	}
+	body, err := telegram.GetChannelMessage(t.Context(), tgclient.InputPeer{ChannelID: sharedChannelID, AccessHash: 88}, parts[0].MsgID)
+	if err != nil || body.DocumentID != message.DocumentID {
+		t.Fatalf("destination body = %+v, %v; want document %d", body, err, message.DocumentID)
+	}
+	if !projection.FileExists(svc.DB, personalChannelID, message.MsgID) {
+		t.Fatal("copy mutated the My Drive original")
+	}
+}
+
+func myDriveCopyPeer() tgclient.SourcePeer {
+	return tgclient.SourcePeer{Kind: tgclient.PeerChannel, ID: personalChannelID, AccessHash: 99, Title: "Personal"}
+}
+
+func myDriveCopyMessage(messageID, documentID, size int64) tgclient.HistoryMessage {
+	return tgclient.HistoryMessage{
+		PeerKind: tgclient.PeerChannel, ChannelID: personalChannelID, MsgID: messageID, FromID: 7,
+		HasMedia: true, DocumentID: documentID, DocumentName: "upload.bin", MediaSize: size,
+	}
+}
+
 func setSharedCopyPeer(svc *Service, fake *tgclient.Fake) tgclient.SourcePeer {
 	peer := tgclient.SourcePeer{Kind: tgclient.PeerSupergroup, ID: sharedChannelID, AccessHash: 88}
 	svc.Peers = testPeerResolver{peer: tgclient.InputPeer{ChannelID: sharedChannelID, AccessHash: peer.AccessHash}}

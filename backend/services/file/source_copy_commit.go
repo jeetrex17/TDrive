@@ -57,7 +57,7 @@ func (w sourceCopyWorker) publish(ctx context.Context, job sourceCopyJob) (Sourc
 			if errors.Is(err, tgclient.ErrMessageNotFound) && (job.Attempt == 0 || attempt > job.Attempt) {
 				return w.abandonBody(ctx, job)
 			}
-			return w.finish(ctx, job, sourceCopyPending, "Could not verify the attachment in My Drive. Check again from Activity.")
+			return w.finish(ctx, job, sourceCopyPending, "Could not verify the attachment in the destination drive. Check again from Activity.")
 		}
 		if attempt != job.Attempt || job.Attempt == 0 {
 			next, found, err := w.newCopyCommit(ctx, job, max(attempt, 1))
@@ -71,6 +71,11 @@ func (w sourceCopyWorker) publish(ctx context.Context, job sourceCopyJob) (Sourc
 		}
 		sent, err := w.sendCopyCommit(ctx, job)
 		job = sent
+		// The attached body stays until the commit's outcome is ordered, so a
+		// lost posting right leaves the copy pending rather than failed.
+		if errors.Is(err, errCopyDestinationForbidden) || errors.Is(err, tgclient.ErrWriteForbidden) {
+			return w.finish(ctx, job, sourceCopyPending, errCopyDestinationForbidden.Error())
+		}
 		if err != nil || w.sync(ctx) != nil {
 			return w.finish(ctx, job, sourceCopyPending, sourceCopyReceiptPending)
 		}
@@ -85,18 +90,18 @@ func (w sourceCopyWorker) copyCommitOutcome(ctx context.Context, job sourceCopyJ
 	}
 	outcome := snapshot.Operation
 	if !snapshot.Ordered || snapshot.Watermark < max(outcome.MsgID, job.lastBodyID()) {
-		return outcome, false, errors.New("Could not confirm ordered replay in My Drive")
+		return outcome, false, errors.New("Could not confirm ordered replay in the destination drive")
 	}
 	if outcome.MsgID == 0 {
 		return outcome, false, nil
 	}
 	if outcome.OpType != op.Type || outcome.MsgID <= job.lastBodyID() ||
 		(job.CommitID > 0 && job.CommitID != outcome.MsgID) {
-		return outcome, false, errors.New("Could not match the ordered My Drive commit")
+		return outcome, false, errors.New("Could not match the ordered destination commit")
 	}
 	msg, err := w.TG.GetChannelMessage(ctx, w.peer, outcome.MsgID)
 	if err != nil || msg.HasMedia || !matchesCopyMessage(job, msg, outcome.MsgID, projection.Format(op)) {
-		return outcome, false, errors.New("Could not verify the My Drive commit")
+		return outcome, false, errors.New("Could not verify the destination commit")
 	}
 	return outcome, true, nil
 }
@@ -120,7 +125,7 @@ func (w sourceCopyWorker) newCopyCommit(ctx context.Context, job sourceCopyJob, 
 }
 
 func (w sourceCopyWorker) sendCopyCommit(ctx context.Context, job sourceCopyJob) (sourceCopyJob, error) {
-	if err := w.checkSourceCopyScope(ctx, job.ChannelID, w.accountID); err != nil {
+	if err := w.checkDestination(ctx, job.ChannelID); err != nil {
 		return job, err
 	}
 	op := job.commitOp()

@@ -433,7 +433,7 @@ func (s *Service) persistSourceCopyJob(ctx context.Context, job sourceCopyJob) e
 		return fmt.Errorf("encode copy parts: %w", err)
 	}
 	var legacy sourceCopyPart
-	if len(job.Parts) == 1 && job.Source.PeerKind != SharedCopyPeerKind {
+	if len(job.Parts) == 1 && !isDriveCopyPeerKind(job.Source.PeerKind) {
 		legacy = job.Parts[0]
 	}
 	result, err := s.DB.ExecContext(ctx, `

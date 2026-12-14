@@ -92,12 +92,12 @@ func (w *sourceCopyWorker) prepareBodies(ctx context.Context, job sourceCopyJob)
 
 func (w *sourceCopyWorker) sendMissingBodies(ctx context.Context, job sourceCopyJob) (sourceCopyJob, bool, error) {
 	var shared sharedCopySelection
-	if job.Source.PeerKind == SharedCopyPeerKind {
-		selection, err := parseSharedCopySelection(job.Source)
+	if isDriveCopyPeerKind(job.Source.PeerKind) {
+		selection, err := parseDriveCopySelection(job.Source)
 		if err != nil {
 			return w.stopBodyPreparation(ctx, job, err)
 		}
-		if err := w.ensureSharedProjection(ctx, selection.driveID); err != nil {
+		if err := w.ensureSharedProjection(ctx, selection); err != nil {
 			return w.stopBodyPreparation(ctx, job, err)
 		}
 		shared = selection
@@ -123,7 +123,7 @@ func (w *sourceCopyWorker) sendMissingBodies(ctx context.Context, job sourceCopy
 }
 
 func (w sourceCopyWorker) planBodies(ctx context.Context, job sourceCopyJob, shared sharedCopySelection) (sourceCopyJob, error) {
-	if job.Source.PeerKind != SharedCopyPeerKind {
+	if !isDriveCopyPeerKind(job.Source.PeerKind) {
 		job.Parts = []sourceCopyPart{{SourceID: job.Source.MsgID}}
 		return job, nil
 	}
@@ -149,22 +149,24 @@ func (w sourceCopyWorker) planBodies(ctx context.Context, job sourceCopyJob, sha
 	return job, nil
 }
 
-func (w *sourceCopyWorker) ensureSharedProjection(ctx context.Context, channelID int64) error {
+// ensureSharedProjection syncs the source drive once per worker before its
+// file revision is read.
+func (w *sourceCopyWorker) ensureSharedProjection(ctx context.Context, source sharedCopySelection) error {
 	if !w.sharedSyncDone {
 		w.sharedSyncDone = true
-		channel, err := projection.GetChannel(w.DB, channelID)
+		channel, err := projection.GetChannel(w.DB, source.driveID)
 		switch {
-		case err != nil || channel.Kind != projection.KindShared:
+		case err != nil || !w.driveCopySourceAllowed(source, channel.Kind):
 			w.sharedSyncErr = channelsource.ErrCopyNotAllowed
 		case w.deps.SyncShared != nil:
-			w.sharedSyncErr = w.deps.SyncShared(ctx, channelID)
+			w.sharedSyncErr = w.deps.SyncShared(ctx, source.driveID)
 		}
 	}
 	return w.sharedSyncErr
 }
 
 func (w sourceCopyWorker) resolveBody(ctx context.Context, job sourceCopyJob, index int, shared sharedCopySelection) (tgclient.DocumentRef, error) {
-	if err := w.checkSourceCopyScope(ctx, job.ChannelID, w.accountID); err != nil {
+	if err := w.checkDestination(ctx, job.ChannelID); err != nil {
 		return tgclient.DocumentRef{}, err
 	}
 	if _, err := w.validParent(job.ChannelID, job.Result.ParentID, "target"); err != nil {
@@ -173,7 +175,7 @@ func (w sourceCopyWorker) resolveBody(ctx context.Context, job sourceCopyJob, in
 	part := job.Parts[index]
 	var ref tgclient.DocumentRef
 	var err error
-	if job.Source.PeerKind == SharedCopyPeerKind {
+	if isDriveCopyPeerKind(job.Source.PeerKind) {
 		ref, err = w.resolveSharedCopyPart(ctx, shared, part.SourceID)
 	} else {
 		ref, err = w.deps.Resolve(ctx, job.Source)
@@ -224,6 +226,9 @@ func (w sourceCopyWorker) sendBody(ctx context.Context, job sourceCopyJob, index
 		// An explicit rejection does not change the part's receipt state.
 		// Preserve any older uncertainty while clearing this unaccepted attempt.
 		job.Result.Name = prepared.Result.Name
+		if errors.Is(err, tgclient.ErrWriteForbidden) {
+			err = errCopyDestinationForbidden
+		}
 		return w.stopBodyPreparation(ctx, job, err)
 	}
 	part := prepared.Parts[index]
@@ -254,16 +259,25 @@ func (w sourceCopyWorker) pinCopyBody(ctx context.Context, job sourceCopyJob, in
 }
 
 func (w sourceCopyWorker) stopBodyPreparation(ctx context.Context, job sourceCopyJob, err error) (sourceCopyJob, bool, error) {
-	destinationGone := errors.Is(err, errSourceCopyDestinationUnavailable)
+	if errors.Is(err, errCopyDestinationUnreachable) {
+		return w.stop(ctx, job, sourceCopyPending, errCopyDestinationUnreachable.Error())
+	}
+	var destinationErr error
+	switch {
+	case errors.Is(err, errSourceCopyDestinationUnavailable):
+		destinationErr = errSourceCopyDestinationUnavailable
+	case errors.Is(err, errCopyDestinationForbidden):
+		destinationErr = errCopyDestinationForbidden
+	}
 	sourceInvalid := errors.Is(err, channelsource.ErrCopyNotAllowed) || errors.Is(err, channelsource.ErrCopyChanged)
-	if (destinationGone || sourceInvalid) && job.Attempt == 0 && job.lastBodyID() > 0 && !job.hasUnknownBody() && ctx.Err() == nil {
+	if (destinationErr != nil || sourceInvalid) && job.Attempt == 0 && job.lastBodyID() > 0 && !job.hasUnknownBody() && ctx.Err() == nil {
 		return w.abandonConfirmedPrefix(ctx, job)
 	}
-	if destinationGone {
+	if destinationErr != nil {
 		if job.startedBody() {
-			return w.stop(ctx, job, sourceCopyPending, errSourceCopyDestinationUnavailable.Error())
+			return w.stop(ctx, job, sourceCopyPending, destinationErr.Error())
 		}
-		return w.stop(ctx, job, sourceCopyFailed, errSourceCopyDestinationUnavailable.Error())
+		return w.stop(ctx, job, sourceCopyFailed, destinationErr.Error())
 	}
 	return w.sourceUnavailable(ctx, job, job.startedBody(), err)
 }

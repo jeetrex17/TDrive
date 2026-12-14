@@ -24,10 +24,11 @@
 //     manifest Telegram accepted.
 //  4. Hidden (mount) uploads never commit here at all. UploadHidden returns a
 //     body and mountwrite publishes it with OpFileCommit.
-//  5. A My Drive copy reuses stored documents through Telegram. It records
-//     each hidden body before sending and becomes visible when ordered replay
-//     accepts its file commit, even for a single document. The copy journal
-//     retains uncertain writes for recovery.
+//  5. A copy into My Drive or a postable shared drive reuses stored
+//     documents through Telegram. It records each hidden body before sending
+//     and becomes visible when ordered replay accepts its file commit, even
+//     for a single document. The copy journal retains uncertain writes for
+//     recovery.
 //  6. Delete publishes a trash operation. Explicit purges and the retention
 //     sweep delete the messages listed in the projection's hard-delete plan.
 //

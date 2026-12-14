@@ -199,14 +199,14 @@ func TestSourceCopyDeletedFolderCleansOnlyOwnedDestinationBody(t *testing.T) {
 	}
 }
 
-func TestSourceCopyRejectsWrongAccountAndNonpersonalTarget(t *testing.T) {
+func TestSourceCopyRejectsWrongAccountAndUnjoinedSharedTarget(t *testing.T) {
 	svc, telegram, deps := newSourceCopyFixture(t)
 	items := []SourceCopyInput{sourceCopyTestInput()}
 	if _, err := svc.StartSourceCopies(t.Context(), personalChannelID, 8, "", items, deps, projection.NewUploadUUID()); err == nil {
 		t.Fatal("wrong account should fail")
 	}
-	if _, err := svc.StartSourceCopies(t.Context(), sharedChannelID, 7, "", items, deps, projection.NewUploadUUID()); err == nil {
-		t.Fatal("shared target should fail")
+	if _, err := svc.StartSourceCopies(t.Context(), sharedChannelID, 7, "", items, deps, projection.NewUploadUUID()); !errors.Is(err, errCopyDestinationForbidden) {
+		t.Fatalf("unjoined shared target = %v, want %v", err, errCopyDestinationForbidden)
 	}
 	if telegram.bodyCalls != 0 || len(telegram.SentControls()) != 0 {
 		t.Fatal("invalid request wrote a message")
@@ -425,6 +425,7 @@ type sourceCopyTelegram struct {
 	unknownBodyWithoutPublish bool
 	loseBodyReceipt           bool
 	loseCommitReceipt         bool
+	bodyErr                   error
 	beforeBody                func(tgclient.DocumentRef, string)
 	afterBody                 func()
 	beforeCommit              func(tgclient.InputPeer, int64)
@@ -440,6 +441,9 @@ func (f *sourceCopyTelegram) ResendMedia(ctx context.Context, peer tgclient.Inpu
 	ref, caption := media.Document, media.Caption
 	if f.beforeBody != nil {
 		f.beforeBody(ref, caption)
+	}
+	if f.bodyErr != nil {
+		return tgclient.SendFileResult{}, f.bodyErr
 	}
 	if f.unknownBodyWithoutPublish {
 		return tgclient.SendFileResult{}, tgclient.ErrSendOutcomeUnknown
@@ -471,6 +475,13 @@ func (f *sourceCopyTelegram) SendControlWithRandomID(ctx context.Context, peer t
 		return 0, tgclient.ErrSendOutcomeUnknown
 	}
 	return msgID, err
+}
+
+// GetChannelMessage ignores the peer kind because the Fake records this
+// test's sends without one, including sends into a shared drive.
+func (f *sourceCopyTelegram) GetChannelMessage(ctx context.Context, peer tgclient.InputPeer, msgID int64) (tgclient.HistoryMessage, error) {
+	peer.Kind = ""
+	return f.Fake.GetChannelMessage(ctx, peer, msgID)
 }
 
 func newSourceCopyFixture(t *testing.T) (*Service, *sourceCopyTelegram, SourceCopyDependencies) {
