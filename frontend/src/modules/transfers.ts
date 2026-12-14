@@ -2385,7 +2385,9 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
         updateTransferName({ id: IMPORT_TRANSFER_ID, direction: 'up', name: manifest.root || 'Folder' });
         report();
 
-        for (let start = 0; start < totalFiles && !state.cancelingUpload; start += ANDROID_UPLOAD_WINDOW) {
+        // Walk the whole list: totalFiles shrinks as rows are cancelled, so
+        // bounding the loop by it would skip the files at the end.
+        for (let start = 0; start < files.length && !state.cancelingUpload; start += ANDROID_UPLOAD_WINDOW) {
             if (!isCurrentDestination(destination)) return;
             if (state.activeChannel?.id !== destination.driveId) throw new Error(`Open ${destination.driveTitle} before continuing this folder import.`);
             const slice = files.slice(start, start + ANDROID_UPLOAD_WINDOW);
