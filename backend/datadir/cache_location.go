@@ -46,6 +46,9 @@ func LoadCustomCacheLocation() error {
 		if cleanupErr := CleanupPendingCacheLocations(); cleanupErr != nil {
 			slog.Warn("datadir: previous cache cleanup deferred", "error", cleanupErr)
 		}
+		if wipeErr := RunPendingLogoutCacheWipe(); wipeErr != nil {
+			slog.Warn("datadir: logout cache cleanup deferred", "error", wipeErr)
+		}
 		return nil
 	}
 	if err != nil {
@@ -184,6 +187,9 @@ func LoadCustomCacheLocation() error {
 	}
 	if cleanupErr := CleanupPendingCacheLocations(); cleanupErr != nil {
 		slog.Warn("datadir: previous cache cleanup deferred", "error", cleanupErr)
+	}
+	if wipeErr := RunPendingLogoutCacheWipe(); wipeErr != nil {
+		slog.Warn("datadir: logout cache cleanup deferred", "error", wipeErr)
 	}
 	return nil
 }

@@ -59,14 +59,26 @@ func ClearUserData(mode LogoutMode) error {
 				slog.Warn("auth: best-effort cache cleanup during full logout", "area", label, "error", err)
 			}
 		}
-		cleanup("thumbnail cache", datadir.RemoveCacheDir("thumbnails"))
+		// Folders that cannot be removed now, usually because the selected
+		// cache drive is unplugged, are removed on a later start instead.
+		var leftovers []string
+		removeLater := func(label, name string) {
+			if err := datadir.RemoveCacheDir(name); err != nil {
+				cleanup(label, err)
+				leftovers = append(leftovers, name)
+			}
+		}
+		removeLater("thumbnail cache", "thumbnails")
 		cleanup("temporary cache files", datadir.CleanupCacheTemps())
 		cleanup("mount write staging", datadir.RemoveCacheDir("mount-staging"))
 		// Native backup adapters stage originals in these dedicated directories.
 		// The app drains backup work before calling us. Never remove user-selected
 		// source folders here.
-		cleanup("photo backup staging", datadir.RemoveCacheDir("photo-backup-stage"))
-		cleanup("desktop photo staging", datadir.RemoveCacheDir("photo-backup-desktop"))
+		removeLater("photo backup staging", "photo-backup-stage")
+		removeLater("desktop photo staging", "photo-backup-desktop")
+		if len(leftovers) > 0 {
+			cleanup("deferred cache cleanup", datadir.ScheduleLogoutCacheWipe(leftovers))
+		}
 		if runtime.GOOS == "ios" {
 			nativeCache, err := os.UserCacheDir()
 			if err != nil {

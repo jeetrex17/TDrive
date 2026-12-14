@@ -210,6 +210,8 @@ func TestClearUserData(t *testing.T) {
 			t.Fatalf("full logout must complete despite unavailable cache volume: %v", err)
 		}
 		assertGone(t, dir, "session.json", "config.json", "tdrive.db", "imp_config.json")
+		// The old account's thumbnails are removed on a later start instead.
+		assertPresent(t, dir, "pending-logout-cache-wipe.json")
 		if !datadir.CustomCacheConfigured() {
 			t.Fatal("logout unexpectedly reset the missing custom cache preference")
 		}
