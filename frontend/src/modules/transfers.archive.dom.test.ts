@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
         }
     },
     appendURLImportReviewItems: vi.fn(),
+    requireEncryptionPassword: vi.fn(async () => true),
 }));
 
 const eventListeners = vi.hoisted(() => new Map<string, (...args: unknown[]) => void>());
@@ -68,7 +69,7 @@ vi.mock('./notif-bell', () => ({
     wasUploadCanceled: mocks.wasUploadCanceled,
     cancelSingleUpload: mocks.cancelSingleUpload,
 }));
-vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
+vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn(), requireEncryptionPassword: mocks.requireEncryptionPassword }));
 vi.mock('./modals/url-import', () => ({
     openURLImportModal: mocks.openURLImportModal,
     openURLImportReview: mocks.openURLImportReview,
@@ -244,6 +245,8 @@ describe('Encrypt choice in the review', () => {
         await importWith(true);
         expect(mocks.openURLImportReview.mock.calls[1][0]).toMatchObject({ encrypt: false });
         expect(app.ImportArchiveFileToDriveFS.mock.calls[1][6]).toBe(true);
+        // Only the encrypted batch asks for the vault password.
+        expect(mocks.requireEncryptionPassword).toHaveBeenCalledOnce();
     });
 
     it('falls back to the Settings default when the review leaves Encrypt unset', async () => {
@@ -251,6 +254,20 @@ describe('Encrypt choice in the review', () => {
         encryptUploads.set(true);
         await importWith(undefined);
         expect(app.ImportArchiveFileToDriveFS.mock.calls[0][6]).toBe(true);
+    });
+
+    it('does not start an encrypted batch when the vault password prompt is cancelled', async () => {
+        const { encryptUploads } = await import('./upload-preferences');
+        encryptUploads.set(true);
+        mocks.requireEncryptionPassword.mockResolvedValueOnce(false);
+        mocks.openURLImportReview.mockImplementationOnce(async (payload: Record<string, unknown>) => ({
+            items: [archiveItem('readme.txt', '')],
+            payload: { ...payload, encrypt: true },
+        }));
+        importURLForCurrentFolder();
+        await vi.waitFor(() => expect(mocks.requireEncryptionPassword).toHaveBeenCalledOnce());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(app.ImportArchiveFileToDriveFS).not.toHaveBeenCalled();
     });
 
     it('never encrypts into a shared drive, whatever the default or the pop-up says', async () => {
