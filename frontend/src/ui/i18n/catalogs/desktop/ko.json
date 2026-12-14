@@ -525,7 +525,7 @@
   "Retry failed files": "실패한 파일 재시도",
   "Retry failed files ({count})": "실패한 파일 재시도({count})",
   "Retry now": "지금 다시 시도하십시오",
-  "Retry started": "Retry started",
+  "Retry started": "재시도가 시작되었습니다",
   "Retry {name}": "재시도 {name}",
   "Retrying…": "다시 시도하는 중…",
   "Review": "리뷰",
