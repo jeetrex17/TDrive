@@ -12,7 +12,7 @@
 <div id="mount-encrypt-new-files">
     <SwitchRow
         title="Encrypt new files saved to the mounted drive"
-        description="Applies when your drive uses encryption. When off, new files you save to the mounted drive are uploaded without encryption. Replacing an encrypted file keeps it encrypted. A change applies the next time you mount."
+        description="Applies when your drive uses encryption. When off, new files you save to the mounted drive are uploaded without encryption. An encrypted file is never overwritten by an unencrypted copy, so an app that saves by replacing the file may report an error until this is on again. A change applies the next time you mount."
         checked={$store.encrypt}
         disabled={$store.saving}
         onchange={(checked) => void store.choose(checked)}

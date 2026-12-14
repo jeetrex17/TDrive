@@ -583,7 +583,14 @@ an unreadable file keeps the encrypting default. With the setting off,
 [`Session.encryptsPut`](../../backend/mountadapter/session.go) keeps the state
 of the file a PUT replaces: an encrypted file stays encrypted and still needs a
 known content length, while new files and replaced plaintext files stay
-plaintext. Copy, move, rename and delete never change a file's encryption.
+plaintext. Many apps save by writing a temporary file and renaming it over the
+original; that temporary file is plaintext, so `Session.Move` refuses to
+overwrite an encrypted file with a plaintext one and the app reports a failed
+save instead of silently downgrading the file. Two saves still produce a
+plaintext file because they create a new one: an app that first renames the
+original away, then renames its temporary file into the free name, and a
+duplicate, which the client sends as GET and PUT because COPY is not
+supported. Move, rename and delete never change a file's encryption.
 Unlocking is still required to mount an encrypted drive read-write.
 
 ```mermaid

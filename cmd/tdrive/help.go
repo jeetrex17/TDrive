@@ -424,9 +424,9 @@ Explorer, or the current GVfs/GIO desktop session on Linux.
 
 Shared drives mount read-only. On an encrypted drive, new files are encrypted
 unless Settings > Mount > "Encrypt new files saved to the mounted drive" is
-off; the choice applies to the next mount, and replacing an encrypted file
-keeps it encrypted. Mount status always reports the mode actually attached by
-the operating system.
+off; the choice applies to the next mount, and an encrypted file is never
+overwritten by an unencrypted copy. Mount status always reports the mode
+actually attached by the operating system.
 
 Close the TDrive GUI before starting this CLI-owned mount. Keep the daemon
 running until "tdrive mount stop" has completed.

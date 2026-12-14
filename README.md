@@ -346,7 +346,7 @@ If the selected encrypted drive is locked, the CLI prompts for its existing vaul
 - **Windows:** defaults to drive `T:`. Choose another letter in **Settings → Mount**, or pass `--windows-drive` to `tdrive mount`. Windows WebDAV has a default 50,000,000-byte file-size limit that must be changed in the OS for larger files.
 - **Linux:** uses the active GIO/GVfs desktop session and requires the GVfs WebDAV backend, such as `gvfs-backends` on Debian or Ubuntu.
 
-Personal-drive mounts support create, replace, rename, move, and delete. Encrypted writes are staged as ciphertext before Telegram commit. Encrypted uploads require a known content length. On an encrypted drive, new files are encrypted unless **Settings → Mount → Encrypt new files saved to the mounted drive** is off; the choice applies to the next mount, the CLI daemon follows it too, and replacing an encrypted file always keeps it encrypted. Shared-drive mounts remain read-only.
+Personal-drive mounts support create, replace, rename, move, and delete. Encrypted writes are staged as ciphertext before Telegram commit. Encrypted uploads require a known content length. On an encrypted drive, new files are encrypted unless **Settings → Mount → Encrypt new files saved to the mounted drive** is off; the choice applies to the next mount, the CLI daemon follows it too, and an encrypted file is never overwritten by an unencrypted copy. Shared-drive mounts remain read-only.
 
 Linux mount behavior depends on the desktop's GIO/GVfs integration and should still be treated as beta.
 

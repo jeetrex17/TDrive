@@ -97,8 +97,8 @@ locked vault never turns into a batch of failed items.
 
 Files saved through a mounted encrypted drive follow **Settings > Mount >
 Encrypt new files saved to the mounted drive** instead (on by default). When
-it is off, new files are stored as plaintext while a replaced encrypted file
-stays encrypted. See [mounted writes](transfers-and-mounts.md#the-mounted-write-transaction).
+it is off, new files are stored as plaintext while an encrypted file is never
+overwritten by an unencrypted copy. See [mounted writes](transfers-and-mounts.md#the-mounted-write-transaction).
 
 ## Temporary password reset with a Saved Messages code
 

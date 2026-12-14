@@ -16,7 +16,8 @@ const MountPreferencesConfigName = "mount-preferences.json"
 // is the default behavior.
 type MountPreferences struct {
 	// PlaintextNewFiles uploads new files saved to a mounted encrypted drive
-	// without encryption. Replacing an encrypted file keeps it encrypted.
+	// without encryption. An encrypted file is never overwritten by an
+	// unencrypted copy.
 	PlaintextNewFiles bool `json:"plaintext_new_files"`
 }
 

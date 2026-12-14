@@ -913,8 +913,8 @@ export function SetMountDriveLetter(letter: string): $CancellablePromise<$models
 }
 
 /**
- * SetMountEncryptNewFiles saves the choice for the next mount. Replacing an
- * encrypted file through the mount always keeps it encrypted.
+ * SetMountEncryptNewFiles saves the choice for the next mount. An encrypted
+ * file is never overwritten through the mount by an unencrypted copy.
  */
 export function SetMountEncryptNewFiles(encrypt: boolean): $CancellablePromise<void> {
     return $Call.ByID(4199625991, encrypt);

@@ -109,7 +109,8 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 // plaintext file. When the user turns off encryption for new files, a Put keeps
 // the state of the file it replaces: an encrypted file stays encrypted so a save
 // never silently downgrades it, while new files and replaced plaintext files
-// stay plaintext. Copy, move, rename and delete never change a file's state.
+// stay plaintext. Move refuses to overwrite an encrypted file with a plaintext
+// one for the same reason; see replacesEncryptedWithPlaintext.
 func (s *Session) encryptsPut(target Node, found bool) bool {
 	if !s.encryptWrites {
 		return false
@@ -197,6 +198,10 @@ func (s *Session) Move(ctx context.Context, request mountdav.MoveRequest) (mount
 		if source.Kind != mountfs.KindFile || destination.Kind != mountfs.KindFile {
 			return mountdav.MutationResult{}, mountdav.ErrWriteConflict
 		}
+		if s.replacesEncryptedWithPlaintext(source, destination) {
+			slog.Debug("mountadapter: Move forbidden, a plaintext file would replace an encrypted one", "source", request.SourcePath, "destination", request.DestinationPath)
+			return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
+		}
 	}
 
 	sourceResource, err := resourceForNode(ctx, s.driveID, source, true)
@@ -237,6 +242,16 @@ func (s *Session) Move(ctx context.Context, request mountdav.MoveRequest) (mount
 	}
 	result.Created = !destinationFound
 	return davResultWithContentHash(ctx, s.driveID, result, source.ContentHash)
+}
+
+// replacesEncryptedWithPlaintext reports whether an overwriting Move would put
+// a plaintext file in place of an encrypted one. Many apps save by writing a
+// temporary file and renaming it over the original. With new files stored as
+// plaintext that temporary file is plaintext, so allowing the rename would
+// silently downgrade the encrypted original. The app sees a failed save
+// instead and the encrypted file is kept.
+func (s *Session) replacesEncryptedWithPlaintext(source, destination Node) bool {
+	return s.plaintextNewFiles && destination.Encrypted && !source.Encrypted
 }
 
 func (s *Session) Delete(ctx context.Context, request mountdav.DeleteRequest) (mountdav.MutationResult, error) {

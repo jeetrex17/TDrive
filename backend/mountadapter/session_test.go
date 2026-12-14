@@ -375,6 +375,50 @@ func TestEncryptedSessionPutEncryptionFollowsNewFilesChoice(t *testing.T) {
 	}
 }
 
+func TestPlaintextNewFilesMoveNeverReplacesAnEncryptedFile(t *testing.T) {
+	masterKey := bytes.Repeat([]byte{9}, 32)
+	nodes := func() *fakeResolver {
+		return newFakeResolver(
+			Node{ObjectID: "f:1", Name: "tmp-save.txt", Kind: mountfs.KindFile, Revision: 1},
+			Node{ObjectID: "f:2", Name: "secret.txt", Kind: mountfs.KindFile, Revision: 1, Encrypted: true},
+			Node{ObjectID: "f:3", Name: "other-secret.txt", Kind: mountfs.KindFile, Revision: 1, Encrypted: true},
+			Node{ObjectID: "f:4", Name: "note.txt", Kind: mountfs.KindFile, Revision: 1},
+		)
+	}
+	tests := []struct {
+		name              string
+		plaintextNewFiles bool
+		source, dest      string
+		wantForbidden     bool
+	}{
+		{name: "plaintext over encrypted is refused", plaintextNewFiles: true, source: "/tmp-save.txt", dest: "/secret.txt", wantForbidden: true},
+		{name: "encrypted over encrypted is allowed", plaintextNewFiles: true, source: "/other-secret.txt", dest: "/secret.txt"},
+		{name: "plaintext over plaintext is allowed", plaintextNewFiles: true, source: "/tmp-save.txt", dest: "/note.txt"},
+		{name: "plaintext rename to a free name is allowed", plaintextNewFiles: true, source: "/tmp-save.txt", dest: "/renamed.txt"},
+		{name: "default mode keeps its existing behavior", source: "/tmp-save.txt", dest: "/secret.txt"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			engine := &fakeEngine{moveResult: mountwrite.MutationResult{ObjectID: "f:1", Revision: 2}}
+			session := newTestSession(nodes(), engine)
+			session.encryptWrites = true
+			session.masterKeys = staticMountKeyProvider(masterKey)
+			session.plaintextNewFiles = test.plaintextNewFiles
+
+			_, err := session.Move(context.Background(), mountdav.MoveRequest{SourcePath: test.source, DestinationPath: test.dest, Overwrite: true})
+			if test.wantForbidden {
+				if !errors.Is(err, mountdav.ErrWriteForbidden) || engine.callCount != 0 {
+					t.Fatalf("Move(%s -> %s) error = %v, engine calls = %d; want forbidden before the engine", test.source, test.dest, err, engine.callCount)
+				}
+				return
+			}
+			if err != nil || engine.callCount != 1 {
+				t.Fatalf("Move(%s -> %s) error = %v, engine calls = %d; want one engine move", test.source, test.dest, err, engine.callCount)
+			}
+		})
+	}
+}
+
 func TestSessionDeleteUsesHardDeleteForFilesAndRecursiveFolders(t *testing.T) {
 	tests := []struct {
 		name string
