@@ -1102,12 +1102,15 @@ func requiredSendMsgID(updates tg.UpdatesClass, randomID int64, operation string
 }
 
 func extractMsgIDFromUpdates(updates []tg.UpdateClass, randomID int64) int64 {
+	// The random_id mapping names this send exactly, wherever it sits in the
+	// list. A new-message update is only a fallback for answers without one.
+	for _, update := range updates {
+		if value, ok := update.(*tg.UpdateMessageID); ok && value.RandomID == randomID && value.ID > 0 {
+			return int64(value.ID)
+		}
+	}
 	for _, update := range updates {
 		switch value := update.(type) {
-		case *tg.UpdateMessageID:
-			if value.RandomID == randomID {
-				return int64(value.ID)
-			}
 		case *tg.UpdateNewMessage:
 			if message, ok := value.Message.(*tg.Message); ok {
 				return int64(message.ID)
