@@ -103,6 +103,11 @@ func (s *UpdateService) initUpdater() {
 		fmt.Printf("Warning: automatic updates disabled because the cache location is unavailable: %v\n", cacheErr)
 		return
 	}
+	if cacheDir == "" {
+		// An empty CacheDir would let updater.New pick its own fallback.
+		fmt.Println("Warning: automatic updates disabled because the cache location is empty")
+		return
+	}
 	var validateCache func() error
 	if datadir.CustomCacheConfigured() {
 		cacheDir = filepath.Join(cacheDir, "updates")
@@ -121,7 +126,7 @@ func (s *UpdateService) initUpdater() {
 			}
 			return nil
 		}
-	} else if cacheDir != "" {
+	} else {
 		cacheDir = filepath.Join(cacheDir, "updates")
 	}
 
