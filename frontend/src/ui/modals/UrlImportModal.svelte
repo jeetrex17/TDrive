@@ -608,7 +608,13 @@
         } finally {
             checkingDuplicates = false;
         }
-        if (!$view.open || $view.payload !== payload) return;
+        if (!$view.open) return;
+        // Rows, names or the Encrypt choice can change while the check runs.
+        // Check the current selection again instead of queueing a stale list.
+        if ($view.payload !== payload || JSON.stringify(confirmedItems()) !== JSON.stringify(items)) {
+            void queue();
+            return;
+        }
         if (!duplicates.length) {
             onConfirm(items);
             return;
