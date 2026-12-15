@@ -385,6 +385,9 @@ func lastToolErrorLine(stderr []byte) string {
 // truncateUTF8 shortens text to at most limit bytes without splitting a
 // multi-byte character, so JSON never carries replacement characters.
 func truncateUTF8(text string, limit int) string {
+	// Drop invalid bytes first: trimming them from the end alone would cut
+	// the text back to the first invalid byte, however early it appears.
+	text = strings.ToValidUTF8(text, "")
 	if len(text) <= limit {
 		return text
 	}
