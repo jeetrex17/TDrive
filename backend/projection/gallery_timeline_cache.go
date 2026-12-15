@@ -3,6 +3,7 @@ package projection
 import (
 	"container/list"
 	"context"
+	"errors"
 	"sync"
 )
 
@@ -73,42 +74,53 @@ func (c *galleryTimelineCache) put(timeline GalleryTimeline) {
 }
 
 // load coalesces simultaneous cold requests for the same generation. Waiters
-// retain their own read transaction and can cancel independently.
+// retain their own read transaction and can cancel independently. A load that
+// failed only because its starter was cancelled is not handed to the others:
+// a waiter whose own context is still live retries with its own build.
 func (c *galleryTimelineCache) load(ctx context.Context, generation string, build func() (GalleryTimeline, error)) (GalleryTimeline, error) {
-	if timeline, ok := c.get(generation); ok {
-		return timeline, nil
-	}
-	c.mu.Lock()
-	if elem, ok := c.entries[generation]; ok {
-		c.lru.MoveToFront(elem)
-		timeline := cloneGalleryTimeline(elem.Value.(galleryTimelineCacheEntry).timeline)
-		c.mu.Unlock()
-		return timeline, nil
-	}
-	if pending, ok := c.loads[generation]; ok {
-		c.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return GalleryTimeline{}, ctx.Err()
-		case <-pending.ready:
-			return cloneGalleryTimeline(pending.timeline), pending.err
+	for {
+		if timeline, ok := c.get(generation); ok {
+			return timeline, nil
 		}
-	}
-	pending := &galleryTimelineLoad{ready: make(chan struct{})}
-	c.loads[generation] = pending
-	c.mu.Unlock()
+		c.mu.Lock()
+		if elem, ok := c.entries[generation]; ok {
+			c.lru.MoveToFront(elem)
+			timeline := cloneGalleryTimeline(elem.Value.(galleryTimelineCacheEntry).timeline)
+			c.mu.Unlock()
+			return timeline, nil
+		}
+		if pending, ok := c.loads[generation]; ok {
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return GalleryTimeline{}, ctx.Err()
+			case <-pending.ready:
+				if pending.err != nil && isContextError(pending.err) && ctx.Err() == nil {
+					continue
+				}
+				return cloneGalleryTimeline(pending.timeline), pending.err
+			}
+		}
+		pending := &galleryTimelineLoad{ready: make(chan struct{})}
+		c.loads[generation] = pending
+		c.mu.Unlock()
 
-	timeline, err := build()
-	c.mu.Lock()
-	if err == nil {
-		c.putLocked(timeline)
+		timeline, err := build()
+		c.mu.Lock()
+		if err == nil {
+			c.putLocked(timeline)
+		}
+		pending.timeline = cloneGalleryTimeline(timeline)
+		pending.err = err
+		delete(c.loads, generation)
+		close(pending.ready)
+		c.mu.Unlock()
+		return timeline, err
 	}
-	pending.timeline = cloneGalleryTimeline(timeline)
-	pending.err = err
-	delete(c.loads, generation)
-	close(pending.ready)
-	c.mu.Unlock()
-	return timeline, err
+}
+
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func (c *galleryTimelineCache) putLocked(timeline GalleryTimeline) {
