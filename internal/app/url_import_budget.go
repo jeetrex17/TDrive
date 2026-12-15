@@ -7,17 +7,21 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	fileservice "TDrive/backend/services/file"
 )
 
 const (
-	urlImportBatchMaxBytes int64 = 8 << 30
-	urlImportBatchMaxItems       = 20
+	urlImportBatchMaxItems = 20
+	// A batch's byte budget has room for every item at the per-file cap,
+	// twice over for a download that restarts from zero, so it never fails
+	// a file that the per-file cap and cache headroom allow. Files are
+	// staged, uploaded and removed one at a time.
+	urlImportBatchMaxBytes = 2 * urlImportBatchMaxItems * fileservice.URLDownloadMaxBytes
 	// Internet Archive imports queue one item per selected file, so their
-	// batches allow more items and bytes. Files are still staged, uploaded
-	// and removed one at a time, and the per-file cap and cache headroom
-	// still apply to every file.
-	archiveImportBatchMaxBytes int64 = 64 << 30
-	archiveImportBatchMaxItems       = 1000
+	// batches allow more items.
+	archiveImportBatchMaxItems = 1000
+	archiveImportBatchMaxBytes = 2 * archiveImportBatchMaxItems * fileservice.URLDownloadMaxBytes
 )
 
 var (

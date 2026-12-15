@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	fileservice "TDrive/backend/services/file"
 )
 
 func startTestURLImportBatch(t *testing.T, budget *urlImportBatchBudget) string {
@@ -47,10 +49,11 @@ func TestURLImportBatchBudgetAccountsCumulativeBytes(t *testing.T) {
 	if batchCtx == nil || batchCtx.Err() != nil {
 		t.Fatal("second acquired batch context must remain live")
 	}
-	if remaining != 1<<30 {
-		t.Fatalf("remaining after 7 GiB = %d, want 1 GiB", remaining)
+	used := int64(7 << 30)
+	if remaining != urlImportBatchMaxBytes-used {
+		t.Fatalf("remaining after 7 GiB = %d, want %d", remaining, urlImportBatchMaxBytes-used)
 	}
-	if err := consume((1 << 30) + 1); !errors.Is(err, errURLImportBatchLimit) {
+	if err := consume(remaining + 1); !errors.Is(err, errURLImportBatchLimit) {
 		t.Fatalf("over-budget consume error = %v, want batch-limit error", err)
 	}
 
@@ -60,6 +63,23 @@ func TestURLImportBatchBudgetAccountsCumulativeBytes(t *testing.T) {
 	}
 	if err := batchCtx.Err(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ended batch context error = %v, want context.Canceled", err)
+	}
+}
+
+func TestURLImportBatchBudgetFitsEveryItemAtTheFileCap(t *testing.T) {
+	var budget urlImportBatchBudget
+	id := startTestURLImportBatch(t, &budget)
+	for item := 0; item < urlImportBatchMaxItems; item++ {
+		remaining, consume, _, err := budget.acquire(id)
+		if err != nil {
+			t.Fatalf("acquire item %d: %v", item, err)
+		}
+		if remaining < fileservice.URLDownloadMaxBytes {
+			t.Fatalf("item %d budget = %d, below the per-file cap", item, remaining)
+		}
+		if err := consume(fileservice.URLDownloadMaxBytes); err != nil {
+			t.Fatalf("item %d at the per-file cap: %v", item, err)
+		}
 	}
 }
 

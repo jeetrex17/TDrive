@@ -10,8 +10,8 @@ import (
 )
 
 // BeginURLImportBatchFor starts an acquisition batch sized for itemCount
-// queued items. Up to 20 items it is the ordinary 8 GiB URL batch; larger
-// Internet Archive selections get up to 1000 items and 64 GiB. Files are
+// queued items. Up to 20 items it is the ordinary URL batch; larger
+// Internet Archive selections get up to 1000 items. Files are
 // still acquired one at a time and every per-file cap still applies.
 func (a *App) BeginURLImportBatchFor(itemCount int) (string, error) {
 	maxItems, maxBytes := urlImportBatchMaxItems, urlImportBatchMaxBytes

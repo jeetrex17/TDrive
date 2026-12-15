@@ -56,7 +56,7 @@ export function BeginBrowserFileImport(name: string, size: number, expectedChann
 }
 
 /**
- * BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
+ * BeginURLImportBatch creates a backend-owned cumulative acquisition budget.
  */
 export function BeginURLImportBatch(): $CancellablePromise<string> {
     return $Call.ByID(3982248209);
@@ -64,8 +64,8 @@ export function BeginURLImportBatch(): $CancellablePromise<string> {
 
 /**
  * BeginURLImportBatchFor starts an acquisition batch sized for itemCount
- * queued items. Up to 20 items it is the ordinary 8 GiB URL batch; larger
- * Internet Archive selections get up to 1000 items and 64 GiB. Files are
+ * queued items. Up to 20 items it is the ordinary URL batch; larger
+ * Internet Archive selections get up to 1000 items. Files are
  * still acquired one at a time and every per-file cap still applies.
  */
 export function BeginURLImportBatchFor(itemCount: number): $CancellablePromise<string> {

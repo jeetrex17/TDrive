@@ -355,7 +355,7 @@ func urlFailureName(raw string) string {
 	return name
 }
 
-// BeginURLImportBatch creates a backend-owned 8 GiB cumulative acquisition budget.
+// BeginURLImportBatch creates a backend-owned cumulative acquisition budget.
 func (a *App) BeginURLImportBatch() (string, error) {
 	batchID, previousID, err := a.urlImportBatchBudget.replace(a.appContext())
 	if err != nil {
@@ -572,6 +572,12 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 		return urlImportFailure(rawURL, err)
 	}
 	a.sweepOrphanParts(ctx, expectedChannelID)
+	if download.Size > fileservice.MinResumableUploadBytes {
+		// A file this large uploads as a resumable job that reads the payload
+		// again after a restart, so the workspace must outlive a crash. The
+		// deferred check removes it once no unfinished upload needs it.
+		retainImportWorkspace(filepath.Dir(download.Path))
+	}
 	if extract && fileservice.IsArchive(download.Name) {
 		// The importer names the folder after the archive, so the private
 		// staged payload takes its display name first (same directory).
@@ -682,6 +688,10 @@ func (a *App) ImportBrowserFileToDriveFS(token, parentID string, encrypt bool, e
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures([]string{stage.name}, err)}
 	}
 	a.sweepOrphanParts(stage.ctx, expectedChannelID)
+	if stage.size > fileservice.MinResumableUploadBytes {
+		// Kept across a crash for the resumable upload; see importURLSourceWithUpload.
+		retainImportWorkspace(stage.dir)
+	}
 	files, failures, uploadErr := svc.UploadWithFailuresNamed(stage.ctx, expectedChannelID, []string{stage.path}, []string{parentID}, []string{stage.name}, encrypt)
 	return uploadOperationResult(files, failures, uploadErr)
 }

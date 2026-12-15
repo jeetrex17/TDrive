@@ -194,7 +194,12 @@ inaccessible and too-large rows remain visible but cannot be confirmed. Closing
 or replacing a review ends its preflight session, invalidating any late results.
 Preflight does not reserve acquisition quota or stage content; after confirmation,
 the existing upload batch begins the streamed download and accounts actual bytes
-against its cumulative budget.
+against its cumulative budget. That budget has room for every item at the
+per-file cap, which is the same 40 GiB cap as a picked file, so it never fails a
+file on its own. A download has no overall deadline: the connect, header and
+idle timeouts, and a ten-minute stall check for yt-dlp and aria2c, end one that
+stops making progress. A staged payload above 2 GB is marked retained before it
+uploads, so its resumable upload can continue after a crash.
 
 ### Platform URLs, helper tools and acquisition owners
 
@@ -295,8 +300,8 @@ characters or encoded separators (`%2F`, `%5C`, `%2E`) is rejected as invalid.
   while it is active, and **Select matches** / **Clear matches** act on the
   matching files only.
 - **Queue.** Each selected file is one queued URL item (up to 1000 per review;
-  `BeginURLImportBatchFor` gives such batches 1000 items and 64 GiB, while the
-  per-file cap and cache headroom still apply). Destination folders are created
+  `BeginURLImportBatchFor` gives such batches 1000 items, while the per-file
+  cap and cache headroom still apply). Destination folders are created
   on first use, parents first, through `CreateImportFolderForDrive`, which turns
   a taken name into `name (k)` like folder import does, so an import never
   merges into an existing folder and a re-run never writes into the previous
