@@ -17,7 +17,8 @@ func searchNames(t *testing.T, hits []SearchHit) []string {
 
 func TestSearchMatchesWildcardCharactersLiterally(t *testing.T) {
 	db := newTestDB(t)
-	files := []string{"report 100%.txt", "report 100.txt", "a_b.txt", "axb.txt", `back\slash.txt`}
+	// Portable names forbid backslashes; TestEscapeLikePattern covers them.
+	files := []string{"report 100%.txt", "report 100.txt", "a_b.txt", "axb.txt"}
 	for i, name := range files {
 		msgID := int64(101 + i)
 		projectTrashOp(t, db, msgID, Op{
@@ -37,7 +38,7 @@ func TestSearchMatchesWildcardCharactersLiterally(t *testing.T) {
 		{query: "100%", want: []string{"report 100%.txt"}},
 		{query: "%", want: []string{"50% off", "report 100%.txt"}},
 		{query: "a_b", want: []string{"a_b.txt"}},
-		{query: `\`, want: []string{`back\slash.txt`}},
+		{query: `\`, want: []string{}},
 		{query: "REPORT", want: []string{"report 100%.txt", "report 100.txt"}},
 	} {
 		hits, err := Search(db, testChan, tc.query, 50)
