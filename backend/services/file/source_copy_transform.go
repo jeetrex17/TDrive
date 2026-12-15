@@ -126,7 +126,12 @@ func (w *sourceCopyWorker) transformBodies(ctx context.Context, job sourceCopyJo
 			return w.stopTransform(ctx, job, err)
 		}
 	}
+	// Record each stage as it starts so Activity shows downloading and
+	// encrypting instead of queued for the minutes they can take.
 	job.Stage = copyStageDownloading
+	if err := w.persistSourceCopyJob(ctx, job); err != nil {
+		return job, true, err
+	}
 	// Downloading and encrypting a large body can take minutes; end them as
 	// soon as a cancel is recorded instead of at the next stage boundary.
 	transformCtx, stopWatch := w.watchCopyCancel(ctx, job)
@@ -146,6 +151,9 @@ func (w *sourceCopyWorker) transformBodies(ctx context.Context, job sourceCopyJo
 	}
 	if encrypt {
 		job.Stage = copyStageEncrypting
+		if err := w.persistSourceCopyJob(ctx, job); err != nil {
+			return job, true, err
+		}
 		sealed, envelope, err := w.sealCopyBody(transformCtx, job.ChannelID, plain)
 		if err != nil {
 			if stopWatch() && ctx.Err() == nil {
