@@ -475,7 +475,7 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 	if limit > 500 {
 		limit = 500
 	}
-	pattern := "%" + query + "%"
+	pattern := "%" + escapeLikePattern(query) + "%"
 
 	results := make([]SearchHit, 0, limit*2)
 
@@ -485,7 +485,7 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 		LEFT JOIN dirents d
 		  ON d.channel_id=f.channel_id AND d.object_id=f.id
 		WHERE f.channel_id = ? AND f.tombstoned = 0
-		  AND COALESCE(d.display_name, f.name) LIKE ? COLLATE NOCASE
+		  AND COALESCE(d.display_name, f.name) LIKE ? ESCAPE '\' COLLATE NOCASE
 		ORDER BY COALESCE(d.display_name, f.name) LIMIT ?
 	`, channelID, pattern, limit)
 	if err != nil {
@@ -513,7 +513,7 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 		LEFT JOIN dirents d
 		  ON d.channel_id=f.channel_id AND d.object_id='f:' || f.msg_id
 		WHERE f.channel_id = ? AND f.tombstoned = 0
-		  AND COALESCE(d.display_name, f.name) LIKE ? COLLATE NOCASE
+		  AND COALESCE(d.display_name, f.name) LIKE ? ESCAPE '\' COLLATE NOCASE
 		ORDER BY f.upload_time DESC LIMIT ?
 	`, channelID, pattern, limit)
 	if err != nil {
@@ -537,6 +537,13 @@ func Search(db *sql.DB, channelID int64, query string, limit int) ([]SearchHit, 
 	_ = fileRows.Close()
 
 	return results, nil
+}
+
+// escapeLikePattern makes user search text match literally inside a LIKE
+// pattern that declares ESCAPE '\'. Without it a search for "100%" matched
+// every name and "a_b" matched "axb".
+func escapeLikePattern(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // ManagedMsgIDs returns every Telegram message in this channel that TDrive
