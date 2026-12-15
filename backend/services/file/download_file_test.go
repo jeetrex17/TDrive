@@ -202,6 +202,44 @@ func pausedDownloadFixture(t *testing.T) (*Service, *tgclient.Fake, string, stri
 	return svc, fake, result.JobID, destination, body
 }
 
+func TestDiscardRereadsJobAfterStoppingItsRun(t *testing.T) {
+	svc, _, jobID, destination, _ := pausedDownloadFixture(t)
+	previous := []byte("the user's previous file")
+	backup := filepath.Join(filepath.Dir(destination), ".tdrive-download-"+jobID+".backup")
+	if err := os.WriteFile(backup, previous, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := &downloadRun{done: make(chan struct{})}
+	// The run reached publication before it saw the cancel: the journal says
+	// saving and the previous destination sits at the backup path.
+	run.cancel = func() {
+		if _, err := svc.DB.Exec(`UPDATE resumable_downloads SET status = ?, output_sha256 = ? WHERE job_id = ?`,
+			downloadSaving, fmt.Sprintf("%064x", 0), jobID); err != nil {
+			t.Error(err)
+		}
+		svc.downloadResumeMu.Lock()
+		delete(svc.downloadRuns, jobID)
+		svc.downloadResumeMu.Unlock()
+		close(run.done)
+	}
+	svc.downloadResumeMu.Lock()
+	if svc.downloadRuns == nil {
+		svc.downloadRuns = make(map[string]*downloadRun)
+	}
+	svc.downloadRuns[jobID] = run
+	svc.downloadResumeMu.Unlock()
+
+	if err := svc.DiscardResumableDownload(t.Context(), jobID); err != nil {
+		t.Fatalf("discard: %v", err)
+	}
+	if got, err := os.ReadFile(destination); err != nil || !bytes.Equal(got, previous) {
+		t.Fatalf("previous file at destination = %q, %v; want it restored from the backup", got, err)
+	}
+	if _, err := os.Lstat(backup); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("backup still present after discard: %v", err)
+	}
+}
+
 func TestResumableDownloadGuardsSourceAndDestination(t *testing.T) {
 	t.Run("source removed", func(t *testing.T) {
 		svc, _, jobID, destination, _ := pausedDownloadFixture(t)

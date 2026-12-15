@@ -361,6 +361,14 @@ func (s *Service) DiscardResumableDownload(ctx context.Context, jobID string) er
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		// The run may have reached publication -- the saving status, the
+		// output digest and a backup of the previous destination -- after the
+		// job was read above. Acting on that stale copy would delete the
+		// journal and strand the user's previous file at the backup path.
+		job, err = s.loadDownloadJob(ctx, jobID)
+		if err != nil {
+			return err
+		}
 	}
 	if job.Status == downloadSaving && job.OutputHash != "" {
 		if _, err := s.reconcilePublishedDownload(ctx, &job); err != nil {
