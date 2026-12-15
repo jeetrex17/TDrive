@@ -16,9 +16,9 @@ import (
 
 var errResumablePartMismatch = errors.New("upload part bytes differ from original source")
 
-// errRemotePartMismatch marks a part message whose size or attachment name
-// differs from the job. Checking again cannot change that, so the upload needs
-// a restart rather than another resume.
+// errRemotePartMismatch marks a part message whose size differs from the job.
+// Checking again cannot change that, so the upload needs a restart rather than
+// another resume.
 var errRemotePartMismatch = errors.New("does not match job")
 
 type partHashWriter struct {
@@ -408,10 +408,14 @@ func (s *Service) reconcileUploadMessages(ctx context.Context, job uploadJob, pe
 				if op.PartIndex < 0 || op.PartIndex >= job.PartCount || !msg.HasMedia {
 					return nil, 0, fmt.Errorf("invalid remote part for upload")
 				}
+				// The attachment name is cosmetic (see partAttachmentName), and
+				// Telegram rewrites long names, replacing spaces and dashes with
+				// underscores. Identity rests on the upload ID, the sender, the
+				// part index and its size, and resuming hashes every part it has
+				// not recorded yet before trusting it.
 				_, size, err := plan.window(job.Size, op.PartIndex)
-				wantName := partAttachmentName(job.Name, op.PartIndex, job.PartCount)
-				if err != nil || op.FileSize != size || msg.MediaSize != size || msg.DocumentName != wantName {
-					return nil, 0, fmt.Errorf("remote part %d %w: %s", op.PartIndex, errRemotePartMismatch, remotePartMismatch(err, op, msg, size, wantName))
+				if err != nil || op.FileSize != size || msg.MediaSize != size {
+					return nil, 0, fmt.Errorf("remote part %d %w: %s", op.PartIndex, errRemotePartMismatch, remotePartMismatch(err, op, msg, size))
 				}
 				if previous, ok := seenParts[op.PartIndex]; ok && previous.MsgID != msg.MsgID {
 					return nil, 0, fmt.Errorf("duplicate remote part %d", op.PartIndex)
@@ -486,23 +490,22 @@ func (s *Service) reconcileUploadMessages(ctx context.Context, job uploadJob, pe
 
 // remotePartMismatch names the first difference between a part message and
 // the job, so a stuck upload's error says what Telegram reported.
-func remotePartMismatch(windowErr error, op projection.Op, msg tgclient.HistoryMessage, size int64, wantName string) string {
+func remotePartMismatch(windowErr error, op projection.Op, msg tgclient.HistoryMessage, size int64) string {
 	switch {
 	case windowErr != nil:
 		return "part is outside the upload"
 	case op.FileSize != size:
 		return fmt.Sprintf("recorded size %d, expected %d", op.FileSize, size)
-	case msg.MediaSize != size:
-		return fmt.Sprintf("Telegram size %d, expected %d", msg.MediaSize, size)
 	default:
-		return fmt.Sprintf("Telegram attachment name %q, expected %q", msg.DocumentName, wantName)
+		return fmt.Sprintf("Telegram size %d, expected %d", msg.MediaSize, size)
 	}
 }
 
 // verifiedCancelIDs returns the saved parts, checked against history, plus
 // every other part this account sent for the job. An unrecorded part whose
-// size or attachment name no longer matches the job blocks resuming, but it
-// still carries the job's random upload ID, so discarding removes it too.
+// size no longer matches the job blocks resuming, but it still carries the
+// job's random upload ID, so discarding removes it too. Attachment names are
+// not compared: Telegram may have rewritten them.
 func (s *Service) verifiedCancelIDs(ctx context.Context, job uploadJob, peer tgclient.InputPeer, parts []projection.FilePart) ([]int64, error) {
 	plan := uploadPartPlan{partSize: job.PartSize, partCount: job.PartCount}
 	wanted := make(map[int64]projection.FilePart, len(parts))
@@ -546,7 +549,7 @@ func (s *Service) verifiedCancelIDs(ctx context.Context, job uploadJob, peer tgc
 			}
 			if parseErr != nil || op.Type != projection.OpFilePart || op.UploadUUID != job.ID ||
 				op.PartIndex != part.PartIndex || op.FileSize != part.Size || !msg.HasMedia ||
-				msg.MediaSize != part.Size || msg.DocumentName != partAttachmentName(job.Name, part.PartIndex, job.PartCount) ||
+				msg.MediaSize != part.Size ||
 				!uploadMessageIsOwn(msg, job.ActorID) {
 				return nil, fmt.Errorf("saved part message %d no longer belongs to this upload", msg.MsgID)
 			}
