@@ -595,7 +595,40 @@ func applyTrashTree(tx *sql.Tx, channelID int64, op Op) error {
 	if kind == "file" {
 		return trashFileTreeRoot(tx, channelID, op.Obj, revision)
 	}
+	if err := recordTrashTreeMembers(tx, channelID, op.Obj); err != nil {
+		return err
+	}
 	return trashFolderTree(tx, channelID, op.Obj)
+}
+
+// recordTrashTreeMembers remembers exactly which objects a folder trash takes
+// down: the root (which also marks the set as recorded) and every live folder
+// and file under it. A descendant that is already tombstoned without a trash
+// entry of its own was hard-deleted or lost its Telegram message, so its
+// content is gone; restoring the folder must not bring it back.
+func recordTrashTreeMembers(tx *sql.Tx, channelID int64, rootID string) error {
+	if _, err := tx.Exec(`
+		DELETE FROM trash_tree_members WHERE channel_id=? AND root_object_id=?
+	`, channelID, rootID); err != nil {
+		return fmt.Errorf("projection: reset trash members: %w", err)
+	}
+	if _, err := tx.Exec(`
+		WITH RECURSIVE subtree(id) AS (
+			SELECT ?
+			UNION
+			SELECT child.id FROM folders child
+			JOIN subtree parent ON child.parent_id=parent.id
+			WHERE child.channel_id=? AND child.tombstoned=0
+		)
+		INSERT OR IGNORE INTO trash_tree_members (channel_id, root_object_id, object_id)
+		SELECT ?, ?, id FROM subtree
+		UNION
+		SELECT ?, ?, 'f:' || CAST(msg_id AS TEXT) FROM files
+		WHERE channel_id=? AND tombstoned=0 AND parent_id IN (SELECT id FROM subtree)
+	`, rootID, channelID, channelID, rootID, channelID, rootID, channelID); err != nil {
+		return fmt.Errorf("projection: record trash members: %w", err)
+	}
+	return nil
 }
 
 func upsertTrashEntry(tx *sql.Tx, channelID int64, objectID, kind, parentID, name string, revision, deletedAt, purgeAfter int64, opID string) error {

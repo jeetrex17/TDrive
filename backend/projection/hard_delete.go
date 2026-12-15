@@ -481,6 +481,20 @@ func removeHardDeleteTrashEntriesTx(tx *sql.Tx, scope hardDeleteScope) error {
 	`, scope.channelID, scope.objectID, scope.channelID, scope.channelID, scope.channelID); err != nil {
 		return fmt.Errorf("projection: clear hard-delete trash entries: %w", err)
 	}
+	if _, err := tx.Exec(`
+		WITH RECURSIVE subtree(id) AS (
+			SELECT id FROM folders
+			WHERE channel_id=? AND id=?
+			UNION
+			SELECT child.id FROM folders child
+			JOIN subtree parent ON child.parent_id=parent.id
+			WHERE child.channel_id=?
+		)
+		DELETE FROM trash_tree_members
+		WHERE channel_id=? AND root_object_id IN (SELECT id FROM subtree)
+	`, scope.channelID, scope.objectID, scope.channelID, scope.channelID); err != nil {
+		return fmt.Errorf("projection: clear hard-delete trash members: %w", err)
+	}
 	return nil
 }
 

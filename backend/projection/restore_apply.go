@@ -15,11 +15,13 @@ import (
 //     may have been deleted or renamed since, so the emitting client picks a
 //     live parent and a free name once and every replica applies that same
 //     choice instead of each guessing a fallback.
-//  2. Only the objects this trash entry took down come back. trashFolderTree
-//     tombstoned exactly the subtree members that were live at the time, so the
-//     inverse walk skips anything carrying a trash entry of its own: a file or
-//     folder trashed separately *before* its parent stays trashed, with its own
-//     entry still restorable.
+//  2. Only the objects this trash entry took down come back. The trash
+//     recorded them in trash_tree_members, so anything that was already
+//     tombstoned at the time stays down: a file or folder trashed separately
+//     *before* its parent keeps its own restorable entry, and one that was
+//     hard-deleted or lost its Telegram message has no content to restore.
+//     A trash recorded before trash_tree_members existed has no rows and falls
+//     back to skipping only objects that hold a trash entry of their own.
 func applyRestoreTree(tx *sql.Tx, channelID int64, op Op) error {
 	if op.ExpectedRevision <= 0 {
 		return fmt.Errorf("%w: restore requires expected revision", ErrBadOp)
@@ -74,6 +76,11 @@ func applyRestoreTree(tx *sql.Tx, channelID int64, op Op) error {
 		DELETE FROM trash_entries WHERE channel_id=? AND object_id=?
 	`, channelID, scope.objectID); err != nil {
 		return fmt.Errorf("projection: clear restored trash entry: %w", err)
+	}
+	if _, err := tx.Exec(`
+		DELETE FROM trash_tree_members WHERE channel_id=? AND root_object_id=?
+	`, channelID, scope.objectID); err != nil {
+		return fmt.Errorf("projection: clear restored trash members: %w", err)
 	}
 	return nil
 }
@@ -162,10 +169,21 @@ func (s restoreScope) withRestorable(body string) (string, []any) {
 			WHERE object_id NOT IN (
 				SELECT object_id FROM trash_entries WHERE channel_id=?
 			)
+			  AND (
+				NOT EXISTS (
+					SELECT 1 FROM trash_tree_members
+					WHERE channel_id=? AND root_object_id=?
+				)
+				OR object_id IN (
+					SELECT object_id FROM trash_tree_members
+					WHERE channel_id=? AND root_object_id=?
+				)
+			  )
 		)
 		` + body, []any{
 			s.objectID, s.channelID, s.channelID,
 			s.objectID, s.channelID, s.channelID,
+			s.channelID, s.objectID, s.channelID, s.objectID,
 		}
 }
 

@@ -165,6 +165,14 @@ func EnsureSchema(db *sql.DB) error {
 			op_id             TEXT NOT NULL,
 			PRIMARY KEY (channel_id, object_id)
 		);`,
+		// The objects one folder trash took down, root included. Restore reads
+		// it so an object that was already gone before the trash stays gone.
+		`CREATE TABLE IF NOT EXISTS trash_tree_members (
+			channel_id     INTEGER NOT NULL,
+			root_object_id TEXT NOT NULL,
+			object_id      TEXT NOT NULL,
+			PRIMARY KEY (channel_id, root_object_id, object_id)
+		);`,
 		`CREATE TABLE IF NOT EXISTS hard_delete_jobs (
 			channel_id      INTEGER NOT NULL,
 			op_id           TEXT NOT NULL,

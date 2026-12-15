@@ -48,6 +48,7 @@ func backfillLegacyRevisionsFromReplay(tx *sql.Tx) error {
 	for _, table := range []string{
 		"files", "folders", "encryption", "file_parts", "dirents",
 		"file_revisions", "projection_operations", "trash_entries",
+		"trash_tree_members",
 	} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 			return fmt.Errorf("projection: clear %s for legacy revision replay: %w", table, err)

@@ -81,6 +81,7 @@ func rebuildProjectionTx(tx *sql.Tx, channelID int64) (applied, rejected int, er
 		"file_renditions":       "file renditions",
 		"projection_operations": "projection operations",
 		"trash_entries":         "trash entries",
+		"trash_tree_members":    "trash members",
 	} {
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE channel_id = ?`, channelID); err != nil {
 			return 0, 0, fmt.Errorf("projection: rebuild clear %s: %w", label, err)
