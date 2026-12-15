@@ -23,6 +23,10 @@ import (
 // internal contexts on engine close). Retry decisions must therefore never
 // test errors.Is(err, context.Canceled); they should check the caller's
 // ctx.Err() first and then use this classifier.
+//
+// "rpc error code -503" is Telegram's Timeout reply, common while reading a
+// large document from a busy data center. It carries no definitive verdict on
+// the request, so reads (and idempotent uploads) may retry it.
 var transientTransportPatterns = []string{
 	"engine forcibly closed",
 	"engine was closed",
@@ -39,6 +43,7 @@ var transientTransportPatterns = []string{
 	"tls handshake timeout",
 	"no such host",
 	"network is unreachable",
+	"rpc error code -503",
 }
 
 // IsTransientTransport reports whether err looks like a transport failure that

@@ -15,7 +15,7 @@ import (
 // coordinator/staging layer enforces the real, configured per-drive quota
 // independently once the length is known -- this is only a sanity ceiling on
 // how much scratch disk one buffering PUT may consume.
-const maxBufferedPUTBodyBytes = 8 << 30
+const maxBufferedPUTBodyBytes = 40 << 30
 
 // bufferUnknownLengthPUTBody copies an unknown-length (chunked
 // Transfer-Encoding) PUT body to a bounded temp file and reports its real

@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	defaultMaxObjectBytes int64 = 4 << 30
+	defaultMaxObjectBytes int64 = 40 << 30
 	defaultTrashRetention       = 30 * 24 * time.Hour
 )
 

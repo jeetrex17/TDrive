@@ -12,6 +12,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	tdcrypto "TDrive/backend/crypto"
 	"TDrive/backend/media"
@@ -84,6 +85,26 @@ type Opener struct {
 	encryptedReaders    map[*Reader]struct{}
 }
 
+// mountRangeRetryPolicy is more patient with transient data-center RPC
+// timeouts than the playback default. A mount read is a whole-file transfer
+// whose only failure mode is aborting with a silent short read: macOS's
+// webdavfs_agent turns a mid-stream server error into EOF, so the client
+// caches a truncated file and may later crash in CFReadStreamClose. Telegram
+// answers -503 Timeout in bursts after heavy uploads; retrying a block a few
+// more times with a longer cap rides those bursts out without delaying a
+// healthy read.
+func mountRangeRetryPolicy() tgclient.FloodWaitRetryPolicy {
+	return tgclient.FloodWaitRetryPolicy{
+		MaxRetries:          5,
+		MaxWait:             2 * time.Minute,
+		MaxTotalWait:        5 * time.Minute,
+		MaxTransientRetries: 6,
+		TransientBackoff:    500 * time.Millisecond,
+		MaxTransientBackoff: 8 * time.Second,
+		TransientJitter:     250 * time.Millisecond,
+	}
+}
+
 // New constructs a shared content opener. Dependencies are validated here so
 // filesystem callbacks fail during mount startup rather than during a read.
 func New(cfg Config) (*Opener, error) {
@@ -96,6 +117,7 @@ func New(cfg Config) (*Opener, error) {
 		return nil, errors.New("mount content: range client is required")
 	}
 	lifetime, cancelLifetime := context.WithCancel(context.Background())
+	retry := mountRangeRetryPolicy()
 
 	return &Opener{
 		resolver:            media.NewResolver(cfg.DB),
@@ -114,6 +136,7 @@ func New(cfg Config) (*Opener, error) {
 			Client:     cfg.Ranges,
 			ReadAhead:  1,
 			Background: true,
+			Retry:      &retry,
 		}),
 	}, nil
 }

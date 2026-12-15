@@ -133,8 +133,9 @@ func (server *Server) Start(ctx context.Context, config StartConfig) (Status, er
 			_ = listener.Close()
 			return Status{}, resumeErr
 		}
-		pendingCreates = newPendingCreateStore(defaultPendingCreateGrace, defaultPendingCreatePoll, nil)
+		pendingCreates = newPendingCreateStore(nil)
 	}
+	filesystem.pending = pendingCreates
 	application := &readApplication{
 		capabilityPath: capabilityPath,
 		authority:      authority,
@@ -156,7 +157,7 @@ func (server *Server) Start(ctx context.Context, config StartConfig) (Status, er
 		Handler:           handler,
 		ReadHeaderTimeout: defaultReadHeaderTimeout,
 		ReadTimeout:       serverReadTimeout(active.writable),
-		IdleTimeout:       defaultIdleTimeout,
+		IdleTimeout:       serverIdleTimeout(active.writable),
 		MaxHeaderBytes:    defaultMaxHeaderBytes,
 	}
 	url := "http://" + authority + capabilityPath + "/"
@@ -392,6 +393,19 @@ func serverReadTimeout(writable bool) time.Duration {
 		return 0
 	}
 	return defaultReadTimeout
+}
+
+// serverIdleTimeout keeps writable mounts from closing idle keep-alive
+// connections. macOS's webdavfs_agent crashes (PAC_EXCEPTION in objc_msgSend)
+// about a minute after a large upload when the local server closes the
+// connection it kept alive during the commit; leaving the connection open
+// avoids that teardown path. With ReadTimeout 0, an IdleTimeout of 0 disables
+// the idle deadline entirely, which is safe for loopback-only mounts.
+func serverIdleTimeout(writable bool) time.Duration {
+	if writable {
+		return 0
+	}
+	return defaultIdleTimeout
 }
 
 func validateWindowsDrive(value string) (string, error) {
