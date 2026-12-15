@@ -111,6 +111,14 @@ func (b *Budget) Reserve(ctx context.Context, bytes uint64) (*Reservation, error
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// An idle cache never releases its charge on its own, so waiting while it
+	// holds droppable memory could wait forever. Let registered reclaimers
+	// make room first; afterwards wait for other work as before.
+	if ctx.Err() == nil {
+		if reservation, ok := b.TryReserveReclaiming(bytes); ok {
+			return reservation, nil
+		}
+	}
 	// Cond.Wait has no context variant. Broadcast when ctx is cancelled.
 	// A Budget used inside a synctest bubble must be created in that bubble and
 	// only signalled by goroutines in the same bubble. Never pass ProcessBudget

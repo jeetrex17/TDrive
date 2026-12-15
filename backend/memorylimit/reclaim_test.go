@@ -1,6 +1,30 @@
 package memorylimit
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestReserveReclaimsBeforeWaiting(t *testing.T) {
+	budget := NewBudget(10)
+	cached, ok := budget.TryReserve(10)
+	if !ok {
+		t.Fatal("cached reservation did not fit")
+	}
+	defer budget.AddReclaimer(func(uint64) { cached.Release() })()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	reservation, err := budget.Reserve(ctx, 4)
+	if err != nil {
+		t.Fatalf("Reserve waited on memory an idle cache could drop: %v", err)
+	}
+	reservation.Release()
+	if got := budget.Used(); got != 0 {
+		t.Fatalf("budget use = %d, want 0", got)
+	}
+}
 
 func TestTryReserveReclaimingAsksReclaimersForRoom(t *testing.T) {
 	budget := NewBudget(10)
