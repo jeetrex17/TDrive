@@ -28,6 +28,19 @@ type cacheLocationPreference struct {
 // same cache preference. An unavailable or replaced volume remains an explicit
 // override and therefore fails closed instead of falling back to the OS cache.
 func LoadCustomCacheLocation() error {
+	return loadCustomCacheLocation(true)
+}
+
+// LoadCustomCacheLocationWithoutCleanup selects the cache like
+// LoadCustomCacheLocation but never removes previous cache folders or runs a
+// pending logout wipe. CLI commands that can run beside the app or daemon use
+// it: only the process that owns the single-instance lock may delete cache
+// folders, because a pending cache move is only safe after that process restarts.
+func LoadCustomCacheLocationWithoutCleanup() error {
+	return loadCustomCacheLocation(false)
+}
+
+func loadCustomCacheLocation(cleanup bool) error {
 	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
 		return nil
 	}
@@ -43,11 +56,8 @@ func LoadCustomCacheLocation() error {
 	configPath := filepath.Join(configDir, CacheLocationConfigName)
 	preferenceInfo, err := os.Lstat(configPath)
 	if errors.Is(err, os.ErrNotExist) {
-		if cleanupErr := CleanupPendingCacheLocations(); cleanupErr != nil {
-			slog.Warn("datadir: previous cache cleanup deferred", "error", cleanupErr)
-		}
-		if wipeErr := RunPendingLogoutCacheWipe(); wipeErr != nil {
-			slog.Warn("datadir: logout cache cleanup deferred", "error", wipeErr)
+		if cleanup {
+			runStartupCacheCleanup()
 		}
 		return nil
 	}
@@ -185,13 +195,19 @@ func LoadCustomCacheLocation() error {
 	if err := ValidateCacheVolume(); err != nil {
 		return fmt.Errorf("datadir: configured cache volume validation failed: %w", err)
 	}
+	if cleanup {
+		runStartupCacheCleanup()
+	}
+	return nil
+}
+
+func runStartupCacheCleanup() {
 	if cleanupErr := CleanupPendingCacheLocations(); cleanupErr != nil {
 		slog.Warn("datadir: previous cache cleanup deferred", "error", cleanupErr)
 	}
 	if wipeErr := RunPendingLogoutCacheWipe(); wipeErr != nil {
 		slog.Warn("datadir: logout cache cleanup deferred", "error", wipeErr)
 	}
-	return nil
 }
 
 // failClosedCacheLocationPreference installs an override that cannot be used

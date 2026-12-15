@@ -29,8 +29,10 @@ type CacheClearReport struct {
 	Bytes    int64  `json:"bytes"`
 }
 
+// loadCLICacheLocation never deletes cache folders: these commands can run
+// while the app or daemon still uses a cache that is waiting for cleanup.
 func loadCLICacheLocation() error {
-	if err := datadir.LoadCustomCacheLocation(); err != nil {
+	if err := datadir.LoadCustomCacheLocationWithoutCleanup(); err != nil {
 		return fmt.Errorf("cache folder unavailable: %w", err)
 	}
 	_ = datadir.LoadStagingLocation()

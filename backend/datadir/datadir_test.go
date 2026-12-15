@@ -311,6 +311,35 @@ func TestCleanupPendingCacheLocationsRemovesPreviousCustomRoot(t *testing.T) {
 	}
 }
 
+func TestLoadCustomCacheLocationWithoutCleanupKeepsScheduledCache(t *testing.T) {
+	clearOverride(t)
+	Set(t.TempDir())
+
+	previous := t.TempDir()
+	writeCacheCleanupMarkerForTest(t, previous, "previous-volume-token")
+	previousFile := filepath.Join(previous, appDir, "thumbnails", "old.bin")
+	if err := os.MkdirAll(filepath.Dir(previousFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previousFile, []byte("cache still in use by the app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ScheduleCacheCleanup(CacheCleanupTarget{
+		Base: previous, Directory: appDir, Marker: "previous-volume-token", MarkerRequired: true,
+	}); err != nil {
+		t.Fatalf("schedule previous cache cleanup: %v", err)
+	}
+	if err := LoadCustomCacheLocationWithoutCleanup(); err != nil {
+		t.Fatalf("LoadCustomCacheLocationWithoutCleanup() error = %v", err)
+	}
+	if _, err := os.Stat(previousFile); err != nil {
+		t.Fatalf("a command running beside TDrive removed a cache waiting for cleanup: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(mustDataDir(t), pendingCacheCleanupFileName)); err != nil {
+		t.Fatalf("pending cleanup journal was consumed: %v", err)
+	}
+}
+
 func TestCleanupPendingCacheLocationsPreservesActiveNestedCache(t *testing.T) {
 	clearOverride(t)
 	Set(t.TempDir())
