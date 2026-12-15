@@ -562,7 +562,9 @@ func (a *App) importURLSourceWithUpload(rawURL, prefetchKey, nameOverride, paren
 			return
 		}
 		releaseImportWorkspace(filepath.Dir(download.Path))
-		if removeErr := os.RemoveAll(filepath.Dir(download.Path)); removeErr != nil && !os.IsNotExist(removeErr) {
+		// Only a tdrive-url-import-* workspace is removed: an empty path
+		// would otherwise remove the working directory.
+		if removeErr := datadir.RemoveURLImportWorkspaceFor(download.Path); removeErr != nil {
 			slog.Warn("remove URL import staging directory", "error", removeErr)
 		}
 	}()

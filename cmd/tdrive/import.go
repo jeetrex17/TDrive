@@ -278,7 +278,7 @@ func importURLs(args []string) ([]importResult, error) {
 					result.OK, result.Path = true, out.Entry.Path
 				}
 			}
-			_ = os.RemoveAll(filepath.Dir(staged.Path))
+			_ = datadir.RemoveURLImportWorkspaceFor(staged.Path)
 			if !result.OK {
 				result.Error = importErr.Error()
 			}
@@ -334,7 +334,7 @@ func acquireImport(ctx context.Context, raw, cacheDir, preset string) ([]fileser
 			fmt.Fprintln(importLog)
 			if err != nil {
 				for _, done := range staged {
-					_ = os.RemoveAll(filepath.Dir(done.Path))
+					_ = datadir.RemoveURLImportWorkspaceFor(done.Path)
 				}
 				return nil, err
 			}
@@ -370,7 +370,7 @@ func renameStagedImports(staged []fileservice.URLDownloadResult) ([]fileservice.
 		if target != staged[index].Path {
 			if err := os.Rename(staged[index].Path, target); err != nil {
 				for _, done := range staged {
-					_ = os.RemoveAll(filepath.Dir(done.Path))
+					_ = datadir.RemoveURLImportWorkspaceFor(done.Path)
 				}
 				return nil, err
 			}
