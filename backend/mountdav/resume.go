@@ -17,8 +17,8 @@ import (
 
 const (
 	defaultResumeIdleTimeout       = 2 * time.Minute
-	defaultMaxResumeObjectBytes    = 8 << 30
-	defaultMaxResumeAggregateBytes = 16 << 30
+	defaultMaxResumeObjectBytes    = 40 << 30
+	defaultMaxResumeAggregateBytes = 40 << 30
 )
 
 var (

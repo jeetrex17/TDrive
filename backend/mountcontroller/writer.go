@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	defaultWriterMaxObjectBytes     int64 = 4 << 30
-	defaultWriterMaxAggregateBytes  int64 = 8 << 30
+	defaultWriterMaxObjectBytes     int64 = 40 << 30
+	defaultWriterMaxAggregateBytes  int64 = 40 << 30
 	defaultWriterStagingConcurrency       = 3
 	defaultWriterActiveOperations         = 2
 	defaultWriterQueuedOperations         = 8
