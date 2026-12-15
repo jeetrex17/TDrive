@@ -11,7 +11,7 @@ package mountlocal
 
 static int resolves_loopback(const char *hostname) {
  struct addrinfo hints = {0}, *result = NULL;
- hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;
+ hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
  if (getaddrinfo(hostname, NULL, &hints, &result) != 0) return 0;
  int valid = result != NULL;
  for (struct addrinfo *p = result; p; p = p->ai_next) {
