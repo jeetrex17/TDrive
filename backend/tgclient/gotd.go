@@ -798,28 +798,47 @@ func (g *Gotd) MissingMessages(ctx context.Context, peer InputPeer, msgIDs []int
 			if err != nil {
 				return err
 			}
-			found := make(map[int64]struct{}, len(batch))
-			if mcm, ok := result.(*tg.MessagesChannelMessages); ok {
-				for _, m := range mcm.Messages {
-					switch msg := m.(type) {
-					case *tg.Message:
-						found[int64(msg.ID)] = struct{}{}
-					case *tg.MessageService:
-						found[int64(msg.ID)] = struct{}{}
-					}
-				}
+			batchMissing, err := missingFromChannelMessages(result, batch)
+			if err != nil {
+				return err
 			}
-			for _, id := range batch {
-				if _, ok := found[id]; !ok {
-					missing = append(missing, id)
-				}
-			}
+			missing = append(missing, batchMissing...)
 		}
 		return nil
 	})
 	if err != nil {
 		slog.Error("tgclient: ChannelsGetMessages failed", "channel_id", peer.ChannelID, "count", len(msgIDs), "error", err)
 		return nil, err
+	}
+	return missing, nil
+}
+
+// missingFromChannelMessages lists the ids of batch that a channels.getMessages
+// answer does not hold as a real message. Callers treat a missing id as a
+// deleted file, so an answer that cannot confirm absence (another response
+// type, or one Telegram marks inexact) is an error, never "all missing".
+func missingFromChannelMessages(result tg.MessagesMessagesClass, batch []int64) ([]int64, error) {
+	mcm, ok := result.(*tg.MessagesChannelMessages)
+	if !ok {
+		return nil, fmt.Errorf("tgclient: unexpected channels.getMessages response %T", result)
+	}
+	if mcm.Inexact {
+		return nil, errors.New("tgclient: inexact channels.getMessages response")
+	}
+	found := make(map[int64]struct{}, len(batch))
+	for _, m := range mcm.Messages {
+		switch msg := m.(type) {
+		case *tg.Message:
+			found[int64(msg.ID)] = struct{}{}
+		case *tg.MessageService:
+			found[int64(msg.ID)] = struct{}{}
+		}
+	}
+	var missing []int64
+	for _, id := range batch {
+		if _, ok := found[id]; !ok {
+			missing = append(missing, id)
+		}
 	}
 	return missing, nil
 }
