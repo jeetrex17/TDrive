@@ -116,7 +116,7 @@ func (w *sourceCopyWorker) run(ctx context.Context, job sourceCopyJob) (SourceCo
 	if job.CleaningUp {
 		return w.cleanup(ctx, job)
 	}
-	if !job.hasBodies() {
+	if job.needsBodyPreparation() {
 		job.Stage = copyStageResolving
 		resolved, stopped, err := w.prepareBodies(ctx, job)
 		if err != nil || stopped {

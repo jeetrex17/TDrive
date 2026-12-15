@@ -66,6 +66,19 @@ func (job sourceCopyJob) hasBodies() bool {
 	return len(job.Parts) > 0 && !slices.ContainsFunc(job.Parts, func(part sourceCopyPart) bool { return part.BodyID <= 0 })
 }
 
+// needsBodyPreparation reports whether run must go through prepareBodies
+// before publishing. Besides jobs whose bodies are not all recorded, this
+// covers an encrypted or decrypted upload that was accepted but whose
+// documents could not be pinned yet (pinTransformedBodies saved the job as
+// pending): verification compares document IDs, so publishing it unpinned
+// would fail on every retry.
+func (job sourceCopyJob) needsBodyPreparation() bool {
+	if !job.hasBodies() {
+		return true
+	}
+	return job.transforms() && slices.ContainsFunc(job.Parts, func(part sourceCopyPart) bool { return part.DocumentID == 0 })
+}
+
 func (job sourceCopyJob) hasUnknownBody() bool {
 	return slices.ContainsFunc(job.Parts, func(part sourceCopyPart) bool {
 		return part.DocumentID != 0 && part.BodyID <= 0
