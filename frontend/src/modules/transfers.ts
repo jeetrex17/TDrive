@@ -558,6 +558,9 @@ let uploadBatch: TransferBatch | null = null;
 // backend transfer slot independently, so another selection can join its queue.
 let flowBusy = false;
 let selectionBusy = false;
+// The import review can stay open for minutes and takes further drops itself,
+// so uploads already queued keep running behind it instead of waiting.
+let reviewWindowOpen = false;
 let activeUploadActivityId: string | null = null;
 // Android currently owns one native document tree. A second picker invalidates
 // its opaque IDs, so hold this lease through waiting and active execution.
@@ -586,7 +589,7 @@ function isCurrentDestination(destination: UploadDestination): boolean {
     return destination.generation === transferSurfaceGeneration;
 }
 function createSessionUploadQueue() {
-    return createUploadQueue({ canRun: (activity) => !flowBusy && !selectionBusy && !activeURLImportRun && state.activeChannel?.id === activity.driveId });
+    return createUploadQueue({ canRun: (activity) => !flowBusy && (!selectionBusy || reviewWindowOpen) && !activeURLImportRun && state.activeChannel?.id === activity.driveId });
 }
 let sessionUploadQueue = createSessionUploadQueue();
 function selectionIsQueued(): boolean { return flowBusy || sessionUploadQueue.pending; }
@@ -977,9 +980,20 @@ function queueBrowserImportReview(items: URLImportReviewItem[], parentID: string
                     if (selected?.length) rememberImportDestination(target.driveId, { parentID: choice.parentID, path: choice.path });
                 }
             } else {
-                const result = reviewItems.length
-                    ? await openURLImportReview(payload, reviewItems)
-                    : await openURLImportReview(payload);
+                // This review cannot switch drives, so a queued upload can run
+                // behind it. The destination picker variant can, and keeps the
+                // queue waiting.
+                const queue = sessionUploadQueue;
+                reviewWindowOpen = true;
+                void queue.wake();
+                let result: Awaited<ReturnType<typeof openURLImportReview>>;
+                try {
+                    result = reviewItems.length
+                        ? await openURLImportReview(payload, reviewItems)
+                        : await openURLImportReview(payload);
+                } finally {
+                    reviewWindowOpen = false;
+                }
                 selected = result?.items ?? null;
                 encryptChoice = result?.payload.encrypt;
             }
@@ -2942,6 +2956,7 @@ export function teardownTransferSurfaces(): void {
     clearUploadActivities();
     flowBusy = false;
     selectionBusy = false;
+    reviewWindowOpen = false;
     activeUploadActivityId = null;
     activeTransferDriveId = null;
     uploadBatch = null;
