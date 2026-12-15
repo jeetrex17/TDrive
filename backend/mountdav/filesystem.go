@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
 	"strings"
 	"unicode/utf8"
 
@@ -17,7 +18,8 @@ import (
 // FileSystem adapts a protocol-neutral mountfs.FS to x/net/webdav's
 // filesystem contract. Every mutating operation is denied unconditionally.
 type FileSystem struct {
-	fs mountfs.ReadFilesystem
+	fs      mountfs.ReadFilesystem
+	pending *pendingCreateStore
 }
 
 func NewFileSystem(fs mountfs.ReadFilesystem) *FileSystem {
@@ -65,14 +67,72 @@ func (fs *FileSystem) lookup(ctx context.Context, operation, name string) (strin
 	}
 	entry, err := fs.fs.Stat(ctx, clean)
 	if err != nil {
+		if errors.Is(err, mountfs.ErrNotFound) {
+			if pending, ok := fs.pendingEntry(clean); ok {
+				return clean, pending, nil
+			}
+		}
 		return "", mountfs.Entry{}, mapMountFSError(operation, clean, err)
 	}
 	return clean, entry, nil
 }
 
+// pendingEntry materializes an uncommitted empty create as a virtual
+// zero-byte file. macOS Finder creates an empty placeholder and then verifies
+// it with PROPFIND before sending the real content; without this projection
+// the verification observes a 404 and aborts the copy.
+func (fs *FileSystem) pendingEntry(clean string) (mountfs.Entry, bool) {
+	if fs == nil || fs.pending == nil {
+		return mountfs.Entry{}, false
+	}
+	armedAt, ok := fs.pending.armedAt(clean)
+	if !ok {
+		return mountfs.Entry{}, false
+	}
+	name := path.Base(clean)
+	return mountfs.Entry{
+		ID:         "pending:" + clean,
+		ParentID:   path.Dir(clean),
+		Name:       name,
+		SourceName: name,
+		Kind:       mountfs.KindFile,
+		Size:       0,
+		ModTime:    armedAt,
+	}, true
+}
+
+// readDirEntries lists the real children of clean and appends any uncommitted
+// empty creates directly below it, without duplicating a name that has since
+// been committed.
+func (fs *FileSystem) readDirEntries(ctx context.Context, clean string) ([]mountfs.Entry, error) {
+	children, err := fs.fs.ReadDir(ctx, clean)
+	if err != nil {
+		return nil, err
+	}
+	pending := fs.pending.childPaths(clean)
+	if len(pending) == 0 {
+		return children, nil
+	}
+	seen := make(map[string]struct{}, len(children))
+	for _, child := range children {
+		seen[child.Name] = struct{}{}
+	}
+	for _, pendingPath := range pending {
+		entry, ok := fs.pendingEntry(pendingPath)
+		if !ok {
+			continue
+		}
+		if _, duplicate := seen[entry.Name]; duplicate {
+			continue
+		}
+		children = append(children, entry)
+	}
+	return children, nil
+}
+
 func (fs *FileSystem) openEntry(ctx context.Context, clean string, entry mountfs.Entry) (webdav.File, error) {
 	if entry.Kind == mountfs.KindDirectory {
-		children, err := fs.fs.ReadDir(ctx, clean)
+		children, err := fs.readDirEntries(ctx, clean)
 		if err != nil {
 			return nil, mapMountFSError("readdir", clean, err)
 		}
@@ -81,6 +141,9 @@ func (fs *FileSystem) openEntry(ctx context.Context, clean string, entry mountfs
 			infos[index] = newFileInfo(child)
 		}
 		return newDirectoryFile(newFileInfo(entry), infos), nil
+	}
+	if fs.pending.has(clean) {
+		return newMetadataFile(newFileInfo(entry)), nil
 	}
 	file, err := fs.fs.Open(ctx, clean)
 	if err != nil {

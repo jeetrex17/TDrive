@@ -46,10 +46,12 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 	}
 	defer release()
 
-	if application.pendingCreates != nil {
-		application.pendingCreates.supersede(path)
-	}
-
+	// Keep any armed empty-create placeholder visible while the real content
+	// PUT is in flight. macOS refreshes the parent directory during a slow
+	// upload; if the new name disappears from PROPFIND before the commit, the
+	// client purges its in-flight node and the next sequential write fails
+	// with ESTALE/EIO. The entry is removed in pendingCreateStore.complete
+	// only after writer.Put has committed the real file.
 	slog.Debug("mountdav: serving PUT", "path", path, "content_length", request.ContentLength, "has_range", hasRange)
 
 	if hasRange {
@@ -112,6 +114,7 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 		return
 	}
 	slog.Debug("mountdav: PUT committed", "path", path, "content_length", contentLength, "created", result.Created, "etag_set", result.ETag != "")
+	application.pendingCreates.complete(path)
 	setCommittedETag(response.Header(), result.ETag)
 	if result.Created {
 		response.WriteHeader(http.StatusCreated)
@@ -191,6 +194,7 @@ func (application *readApplication) servePutResume(
 		return
 	}
 	slog.Debug("mountdav: PUT resume sequence committed", "path", path, "total", rng.total, "created", result.Created)
+	application.pendingCreates.complete(path)
 	setCommittedETag(response.Header(), result.ETag)
 	if result.Created {
 		response.WriteHeader(http.StatusCreated)
@@ -358,8 +362,10 @@ func (application *readApplication) serveDelete(response http.ResponseWriter, re
 		return
 	}
 	defer release()
-	if application.pendingCreates != nil {
-		application.pendingCreates.supersede(path)
+	if application.pendingCreates != nil && application.pendingCreates.take(path) {
+		slog.Debug("mountdav: DELETE removed uncommitted empty create", "path", path)
+		response.WriteHeader(http.StatusNoContent)
+		return
 	}
 	slog.Debug("mountdav: serving DELETE", "path", path)
 	operationID, err := randomOperationID()

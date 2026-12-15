@@ -2,162 +2,185 @@ package mountdav
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"os"
+	pathpkg "path"
+	"sort"
 	"sync"
 	"time"
 )
 
-const (
-	defaultPendingCreateGrace = 3 * time.Second
-	defaultPendingCreatePoll  = 250 * time.Millisecond
-)
-
-// pendingCreateEntry tracks one deferred empty-file commit.
+// pendingCreateEntry tracks one deferred empty-file create.
 type pendingCreateEntry struct {
-	armedAt    time.Time
-	superseded bool
-	commit     func(ctx context.Context)
+	armedAt time.Time
 }
 
-// pendingCreateStore briefly defers committing an empty (zero-byte) PUT that
-// creates a brand-new path, instead of committing it immediately.
+// pendingCreateStore keeps empty (zero-byte) PUTs to brand-new paths as
+// virtual files instead of committing them.
 //
-// macOS's WebDAV client routinely creates such an empty placeholder before
-// writing the real content as a follow-up PUT under a lock -- this is normal,
-// harmless client behavior, not a bug (confirmed by direct reproduction: a
-// real mount_webdav mount against a real writable, encrypted server correctly
-// completes this exact two-step sequence, including under tens of seconds of
-// added network latency per step). But if that follow-up write is ever lost
-// for any reason -- a client hiccup, a transient remote failure -- the empty
-// placeholder was already durably committed, and is indistinguishable from a
-// genuinely complete, correct small upload.
+// macOS's WebDAV client routinely creates an empty placeholder before writing
+// the real content as a follow-up PUT under a lock. Finder goes further when
+// several items are copied at once: it creates every placeholder up front,
+// but sends the data PUTs strictly one item at a time, waiting for each
+// item's commit to finish before it starts the next one. A placeholder can
+// therefore sit untouched for minutes -- far longer than any fixed grace
+// window -- while the previous item uploads.
 //
-// Deferring the commit closes that gap: if a write to the same path arrives
-// before the grace period elapses (the normal case), the empty create is
-// superseded and never committed at all -- only the real content ever
-// becomes visible. Only a path that is genuinely never touched again gets
-// its empty file committed, once the grace window elapses, preserving a
-// deliberate empty-file creation (e.g. touch(1) through the mount).
+// Empty files cannot be committed at all: Telegram rejects zero-byte uploads
+// with FILE_PART_LENGTH_INVALID. A "commit the placeholder after a grace
+// period" policy can only fail, and the failure removes the very placeholder
+// the client is about to write to, aborting the rest of the copy (Finder
+// reports error -43). Instead, an untouched placeholder stays materialized
+// as a virtual zero-byte file for the lifetime of the mount session: the
+// client sees a consistent file, a later data PUT supersedes it and commits
+// the real content, and a client DELETE removes it. Abandoned placeholders
+// disappear on unmount, matching process-restart behavior, since none of
+// this in-memory state is durable anyway.
 type pendingCreateStore struct {
 	mu      sync.Mutex
 	entries map[string]*pendingCreateEntry
-	grace   time.Duration
 	now     func() time.Time
-
-	stopOnce sync.Once
-	stop     chan struct{}
-	done     chan struct{}
 }
 
-// newPendingCreateStore starts the background reaper immediately, so now
-// (the store's clock) must be supplied here rather than mutated afterward --
-// there is no race-free way to swap it once the reaper goroutine is running.
-// A nil now defaults to time.Now.
-func newPendingCreateStore(grace, pollInterval time.Duration, now func() time.Time) *pendingCreateStore {
-	if grace <= 0 {
-		grace = defaultPendingCreateGrace
-	}
-	if pollInterval <= 0 {
-		pollInterval = defaultPendingCreatePoll
-	}
+// newPendingCreateStore builds an empty store. A nil now defaults to time.Now.
+func newPendingCreateStore(now func() time.Time) *pendingCreateStore {
 	if now == nil {
 		now = time.Now
 	}
-	store := &pendingCreateStore{
+	return &pendingCreateStore{
 		entries: make(map[string]*pendingCreateEntry),
-		grace:   grace,
 		now:     now,
-		stop:    make(chan struct{}),
-		done:    make(chan struct{}),
-	}
-	go store.run(pollInterval)
-	return store
-}
-
-func (s *pendingCreateStore) run(pollInterval time.Duration) {
-	defer close(s.done)
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-s.stop:
-			return
-		case <-ticker.C:
-			s.reapDue(context.Background())
-		}
 	}
 }
 
-// arm defers commit until grace elapses unsuperseded. Any existing pending
-// entry for path is superseded and replaced (a second empty PUT to the same
-// still-uncommitted path simply extends the grace window).
-func (s *pendingCreateStore) arm(path string, commit func(ctx context.Context)) {
+// arm marks path as having an uncommitted empty create. A second empty PUT to
+// the same still-uncommitted path simply refreshes its placeholder timestamp.
+func (s *pendingCreateStore) arm(path string) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing, ok := s.entries[path]; ok {
-		existing.superseded = true
-		slog.Debug("mountdav: pending empty create re-armed, extending grace window", "path", path)
+	if _, ok := s.entries[path]; ok {
+		slog.Debug("mountdav: pending empty create re-armed", "path", path)
 	} else {
-		slog.Debug("mountdav: pending empty create armed", "path", path, "grace", s.grace)
+		slog.Debug("mountdav: pending empty create armed", "path", path)
 	}
-	s.entries[path] = &pendingCreateEntry{armedAt: s.now(), commit: commit}
+	s.entries[path] = &pendingCreateEntry{armedAt: s.now()}
 }
 
-// supersede cancels any pending empty create for path so it is never
-// committed. Callers use this before any other mutation of the same path
+// supersede cancels any pending empty create for path so it is never exposed
+// again. Callers use this before any other mutation of the same path
 // proceeds -- a real write, a delete, or a directory create all represent
 // fresher intent than a not-yet-committed empty placeholder.
 func (s *pendingCreateStore) supersede(path string) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing, ok := s.entries[path]; ok {
-		existing.superseded = true
-		slog.Debug("mountdav: pending empty create superseded, will never commit", "path", path)
+	if _, ok := s.entries[path]; ok {
+		slog.Debug("mountdav: pending empty create superseded by a real write", "path", path)
 	}
 	delete(s.entries, path)
 }
 
-// reapDue commits every pending entry whose grace period has elapsed and
-// that has not been superseded, then removes it. Exposed directly (not only
-// reachable via the background ticker) so tests can drive it deterministically
-// with an injected clock instead of waiting on a real timer.
-func (s *pendingCreateStore) reapDue(ctx context.Context) {
+// complete removes a pending create after a real content PUT has committed.
+// The placeholder must stay visible to directory listings for the whole
+// upload: macOS's WebDAV client refreshes the parent directory while a file
+// is being written, and if the new name is missing from that PROPFIND result
+// the client deletes its own in-flight node, aborting the next write with
+// ESTALE/EIO. Keeping the entry until commit makes the upload look like an
+// ordinary overwrite of an existing file.
+func (s *pendingCreateStore) complete(path string) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
-	now := s.now()
-	type duePath struct {
-		path  string
-		entry *pendingCreateEntry
+	defer s.mu.Unlock()
+	if _, ok := s.entries[path]; ok {
+		slog.Debug("mountdav: pending empty create completed by a real write", "path", path)
 	}
-	due := make([]duePath, 0)
-	for path, entry := range s.entries {
-		if entry.superseded {
-			delete(s.entries, path)
-			continue
-		}
-		if now.Sub(entry.armedAt) >= s.grace {
-			due = append(due, duePath{path: path, entry: entry})
-			delete(s.entries, path)
-		}
-	}
-	s.mu.Unlock()
-	for _, item := range due {
-		slog.Info("mountdav: grace period elapsed with no follow-up write, committing empty file", "path", item.path)
-		item.entry.commit(ctx)
-	}
+	delete(s.entries, path)
 }
 
-// Close stops the background reaper and waits for it to exit. Any entries
-// still pending, not yet due, are discarded without committing -- matching
-// process-restart behavior, since this in-memory state cannot survive one
-// either way. Safe to call once, from Server.Stop.
+// has reports whether path currently has an uncommitted empty create. The
+// mount filesystem exposes such paths as virtual zero-byte files so that
+// clients which verify a create with an immediate PROPFIND (notably macOS
+// Finder) can see the placeholder before the follow-up content PUT arrives.
+func (s *pendingCreateStore) has(path string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.entries[path]
+	return ok
+}
+
+// armedAt reports when path's pending create was armed. It doubles as the
+// existence check used to build the virtual file entry.
+func (s *pendingCreateStore) armedAt(path string) (time.Time, bool) {
+	if s == nil {
+		return time.Time{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[path]
+	if !ok {
+		return time.Time{}, false
+	}
+	return entry.armedAt, true
+}
+
+// take removes and reports whether path had an uncommitted empty create.
+// Unlike supersede it lets the caller distinguish "this delete removed only
+// the placeholder" from an ordinary remote delete.
+func (s *pendingCreateStore) take(path string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.entries[path]; !ok {
+		return false
+	}
+	delete(s.entries, path)
+	slog.Debug("mountdav: pending empty create removed by client", "path", path)
+	return true
+}
+
+// childPaths returns the uncommitted empty creates whose immediate parent is
+// parent, sorted for deterministic directory listings.
+func (s *pendingCreateStore) childPaths(parent string) []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	children := make([]string, 0)
+	for path := range s.entries {
+		if pathpkg.Dir(path) == parent {
+			children = append(children, path)
+		}
+	}
+	sort.Strings(children)
+	return children
+}
+
+// Close discards all pending entries. They are virtual state only: nothing
+// was ever committed for them, so there is nothing to clean up remotely.
+// Safe to call once, from Server.Stop.
 func (s *pendingCreateStore) Close() {
-	s.stopOnce.Do(func() { close(s.stop) })
-	<-s.done
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries = make(map[string]*pendingCreateEntry)
 }
 
-// tryDeferEmptyCreate briefly holds an empty (zero-byte) create for a
+// tryDeferEmptyCreate holds an empty (zero-byte) create for a
 // currently-nonexistent path instead of committing it immediately. Reports
 // whether it deferred the write. If the path already exists, this is an
 // ordinary truncating overwrite, not a new-file placeholder, and must
@@ -165,6 +188,14 @@ func (s *pendingCreateStore) Close() {
 func (application *readApplication) tryDeferEmptyCreate(ctx context.Context, path string) bool {
 	if application.pendingCreates == nil {
 		return false
+	}
+	// A second empty PUT for a path that already has an armed placeholder is
+	// still a create, not a truncating overwrite: keep deferring it. Checking
+	// the overlay first avoids the pending entry itself making Stat report the
+	// file as existing and letting a zero-byte write reach the coordinator.
+	if application.pendingCreates.has(path) {
+		application.pendingCreates.arm(path)
+		return true
 	}
 	if _, err := application.fs.Stat(ctx, path); err == nil {
 		return false
@@ -174,36 +205,6 @@ func (application *readApplication) tryDeferEmptyCreate(ctx context.Context, pat
 		return false
 	}
 	slog.Debug("mountdav: deferring empty create for a new path", "path", path)
-	application.pendingCreates.arm(path, func(commitCtx context.Context) {
-		application.commitDeferredEmptyCreate(commitCtx, path)
-	})
+	application.pendingCreates.arm(path)
 	return true
-}
-
-// commitDeferredEmptyCreate performs the actual empty-file commit once the
-// grace period has elapsed unsuperseded. It re-checks existence immediately
-// before committing: a request this store has no visibility into (a
-// concurrent write racing the original, unlocked empty PUT) could have
-// created the path in the meantime, and this must never overwrite that with
-// empty content.
-func (application *readApplication) commitDeferredEmptyCreate(ctx context.Context, path string) {
-	if _, err := application.fs.Stat(ctx, path); err == nil {
-		slog.Debug("mountdav: deferred empty create skipped, path already exists from an out-of-band write", "path", path)
-		return
-	}
-	operationID, err := randomOperationID()
-	if err != nil {
-		slog.Error("mountdav: deferred empty create failed to generate operation id", "path", path, "error", err)
-		return
-	}
-	_, err = application.writer.Put(ctx, PutRequest{
-		OperationID:   operationID,
-		Path:          path,
-		ContentLength: 0,
-	}, io.LimitReader(nil, 0))
-	if err != nil {
-		slog.Warn("mountdav: deferred empty create commit failed", "path", path, "error", err)
-		return
-	}
-	slog.Debug("mountdav: deferred empty create committed", "path", path)
 }
