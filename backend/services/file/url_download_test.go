@@ -965,6 +965,12 @@ func TestURLDownloaderMaxBytesDefault(t *testing.T) {
 	if got := NewURLDownloader().MaxBytes; got != URLDownloadMaxBytes {
 		t.Fatalf("maximum = %d, want %d", got, URLDownloadMaxBytes)
 	}
+	if URLDownloadMaxBytes != LargeFileMaxBytes {
+		t.Fatalf("link cap = %d, want the picked-file cap %d", URLDownloadMaxBytes, LargeFileMaxBytes)
+	}
+	if got := NewURLDownloader().OverallTimeout; got != 0 {
+		t.Fatalf("default overall timeout = %v, want none so slow large downloads can finish", got)
+	}
 }
 
 func TestURLDownloaderRejectsKnownSizeThatWouldConsumeCacheHeadroom(t *testing.T) {

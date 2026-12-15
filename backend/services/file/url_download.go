@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	URLDownloadMaxBytes         int64  = 2_000_000_000 // The cache scratch is swept before resumable journal recovery.
+	URLDownloadMaxBytes         int64  = LargeFileMaxBytes // Same cap as a picked file; the app keeps staged payloads for resumable uploads.
 	urlDownloadMaxURLBytes             = 8 << 10
 	urlDownloadBufferSize              = 128 << 10
 	urlDownloadOverallTimeout          = 30 * time.Minute
@@ -415,7 +415,6 @@ func NewURLDownloader() *URLDownloader {
 		ConnectTimeout: urlDownloadConnectTimeout,
 		HeaderTimeout:  urlDownloadHeaderTimeout,
 		IdleTimeout:    urlDownloadIdleTimeout,
-		OverallTimeout: urlDownloadOverallTimeout,
 	}
 }
 
@@ -433,9 +432,16 @@ func (d *URLDownloader) Download(ctx context.Context, rawURL, stagingDir string,
 	connectTimeout := durationOr(d.ConnectTimeout, urlDownloadConnectTimeout)
 	headerTimeout := durationOr(d.HeaderTimeout, urlDownloadHeaderTimeout)
 	idleTimeout := durationOr(d.IdleTimeout, urlDownloadIdleTimeout)
-	overallTimeout := rateLimitedTimeout(durationOr(d.OverallTimeout, urlDownloadOverallTimeout), d.MaxBytes)
-	ctx, cancel := context.WithTimeout(ctx, overallTimeout)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// No wall-clock deadline unless the caller sets one: a large or
+	// rate-limited file can take hours, and the connect, header and idle
+	// timeouts already end a download that stops making progress.
+	if d.OverallTimeout > 0 {
+		var cancelDeadline context.CancelFunc
+		ctx, cancelDeadline = context.WithTimeout(ctx, rateLimitedTimeout(d.OverallTimeout, d.MaxBytes))
+		defer cancelDeadline()
+	}
 
 	if len(rawURL) > urlDownloadMaxURLBytes {
 		return result, ErrURLDownloadInvalid

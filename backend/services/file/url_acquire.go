@@ -37,6 +37,9 @@ const (
 	urlResumeMaxAttempts       = 3
 	urlResumeMaxRestarts       = 1
 	urlToolWatchInterval       = 500 * time.Millisecond
+	// urlToolStallTimeout ends an external tool whose stage and output have
+	// not changed for this long; the tools also time out stalled requests.
+	urlToolStallTimeout = 10 * time.Minute
 )
 
 var (
@@ -174,6 +177,41 @@ type stagingWatchdog struct {
 	// skipFile leaves out files that only exist briefly beside the ones
 	// already counted.
 	skipFile func(name string) bool
+
+	// stallTimeout ends the tool with ErrURLDownloadTimeout once neither the
+	// stage on disk nor the tool's output (lastOutput, unix nanoseconds)
+	// has changed for that long. Zero disables the check.
+	stallTimeout time.Duration
+	lastOutput   atomic.Int64
+	lastTotal    int64
+	lastChange   time.Time
+}
+
+// touch records tool output as progress for the stall check.
+func (w *stagingWatchdog) touch() {
+	w.lastOutput.Store(time.Now().UnixNano())
+}
+
+// stalled reports whether the stage, counted in full (temporary files
+// included, since a merge only grows its temporary file), and the tool's
+// output have both been unchanged for stallTimeout.
+func (w *stagingWatchdog) stalled(now time.Time) bool {
+	if w.stallTimeout <= 0 {
+		return false
+	}
+	total := directorySize(w.root, w.exclude, nil)
+	if w.lastChange.IsZero() || total != w.lastTotal {
+		w.lastTotal = total
+		w.lastChange = now
+		return false
+	}
+	since := w.lastChange
+	if last := w.lastOutput.Load(); last > 0 {
+		if output := time.Unix(0, last); output.After(since) {
+			since = output
+		}
+	}
+	return now.Sub(since) >= w.stallTimeout
 }
 
 // ytdlpPostprocessTemp reports the file yt-dlp's FFmpeg steps (merging
@@ -212,8 +250,11 @@ func (w *stagingWatchdog) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
 			w.check()
+			if w.stalled(now) {
+				w.cancel(ErrURLDownloadTimeout)
+			}
 		}
 	}
 }
@@ -269,14 +310,18 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 		}
 	}()
 
-	overallTimeout := rateLimitedTimeout(durationOr(d.OverallTimeout, urlDownloadOverallTimeout), d.MaxBytes)
 	runCtx, cancelRun := context.WithCancelCause(ctx)
 	defer cancelRun(nil)
-	runCtx, cancelTimeout := context.WithTimeout(runCtx, overallTimeout)
-	defer cancelTimeout()
+	// Only a caller-set deadline applies; a download that stops making
+	// progress is ended by the watchdog's stall check instead.
+	if d.OverallTimeout > 0 {
+		var cancelTimeout context.CancelFunc
+		runCtx, cancelTimeout = context.WithTimeout(runCtx, rateLimitedTimeout(d.OverallTimeout, d.MaxBytes))
+		defer cancelTimeout()
+	}
 
 	err = d.withYTDLPSession(runCtx, stageDir, func(tool *URLTool, workDir, configPath string) error {
-		watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun, skipFile: ytdlpPostprocessTemp}
+		watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun, skipFile: ytdlpPostprocessTemp, stallTimeout: urlToolStallTimeout}
 		watchCtx, stopWatch := context.WithCancel(runCtx)
 		var watchWG sync.WaitGroup
 		watchWG.Add(1)
@@ -338,6 +383,7 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 		var lastProgress time.Time
 		processing := false
 		onLine := func(line string) {
+			watchdog.touch()
 			line = strings.TrimSpace(line)
 			if match := ytdlpProgressPattern.FindStringSubmatch(line); match != nil {
 				received := parseToolInt(match[1])
@@ -704,7 +750,9 @@ func (d *URLDownloader) downloadWithAria2c(ctx context.Context, tool *URLTool, t
 	// Download charges the exact validated length before aria2c starts, so
 	// the watchdog only enforces caps and headroom here and charges nothing
 	// unless the stage unexpectedly grows past that length.
-	watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun, charged: validator.length}
+	// aria2c prints a summary every second even while stalled, so only the
+	// stage on disk counts as progress here.
+	watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun, charged: validator.length, stallTimeout: urlToolStallTimeout}
 	watchCtx, stopWatch := context.WithCancel(runCtx)
 	var watchWG sync.WaitGroup
 	watchWG.Add(1)

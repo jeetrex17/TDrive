@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // resumableTestServer serves content with a strong ETag and byte ranges. The
@@ -263,5 +264,31 @@ func TestYTDLPWatchdogIgnoresPostprocessTempFile(t *testing.T) {
 	}
 	if got := watchdog.observed.Load(); got != 700 {
 		t.Fatalf("observed stage size = %d, want 700", got)
+	}
+}
+
+func TestStagingWatchdogStallOnlyWithoutProgress(t *testing.T) {
+	stage := t.TempDir()
+	watchdog := &stagingWatchdog{root: stage, stallTimeout: time.Minute}
+	start := time.Now()
+	if watchdog.stalled(start) {
+		t.Fatal("first observation reported a stall")
+	}
+	if watchdog.stalled(start.Add(59 * time.Second)) {
+		t.Fatal("stall reported before the timeout")
+	}
+	// A merge only grows its temporary file; that still counts as progress.
+	if err := os.WriteFile(filepath.Join(stage, "payload.temp.mp4"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if watchdog.stalled(start.Add(90 * time.Second)) {
+		t.Fatal("stage growth reported as a stall")
+	}
+	watchdog.lastOutput.Store(start.Add(150 * time.Second).UnixNano())
+	if watchdog.stalled(start.Add(200 * time.Second)) {
+		t.Fatal("recent tool output reported as a stall")
+	}
+	if !watchdog.stalled(start.Add(211 * time.Second)) {
+		t.Fatal("no stall after a minute without stage changes or output")
 	}
 }
