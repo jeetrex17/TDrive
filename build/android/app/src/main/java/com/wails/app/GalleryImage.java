@@ -20,7 +20,9 @@ public final class GalleryImage {
     public static native void nativeInit();
 
     // Metadata-only bounds probe: no Bitmap is allocated. Go reserves the
-    // estimated source surface before the sampled decoder is invoked.
+    // estimated source surface before the sampled decoder is invoked. The
+    // third value is 1 when the decoder honours inSampleSize for the format,
+    // so Go can charge the sampled surface instead of the full raster.
     public static long[] dimensions(byte[] sourceBytes, boolean encoded) {
         try {
             String path = encoded ? null : new String(sourceBytes, StandardCharsets.UTF_8);
@@ -30,10 +32,17 @@ public final class GalleryImage {
             long width = options.outWidth;
             long height = options.outHeight;
             if (width <= 0 || height <= 0 || width > 200_000_000L / height) return null;
-            return new long[] { width, height };
+            return new long[] { width, height, sampledMime(options.outMimeType) ? 1 : 0 };
         } finally {
             if (encoded) Arrays.fill(sourceBytes, (byte) 0);
         }
+    }
+
+    private static boolean sampledMime(String mime) {
+        return "image/jpeg".equals(mime)
+                || "image/heif".equals(mime)
+                || "image/heic".equals(mime)
+                || "image/webp".equals(mime);
     }
 
     // Invoked by JNI on the Go generation worker, never the activity UI thread.
@@ -56,10 +65,7 @@ public final class GalleryImage {
         if (options.outWidth <= 0 || options.outHeight <= 0 || pixels > 200_000_000) return null;
         // Keep unknown codecs below a full-decode budget even if an older
         // vendor decoder does not honour inSampleSize for that format.
-        boolean sampled = "image/jpeg".equals(options.outMimeType)
-                || "image/heif".equals(options.outMimeType)
-                || "image/heic".equals(options.outMimeType)
-                || "image/webp".equals(options.outMimeType);
+        boolean sampled = sampledMime(options.outMimeType);
         if (!sampled && pixels > 12_000_000) return null;
         int longest = Math.max(options.outWidth, options.outHeight);
         int sample = 1;

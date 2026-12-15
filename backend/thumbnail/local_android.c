@@ -41,9 +41,10 @@ int tdrive_android_thumbnail(const char *path, size_t pathLength, int edge, int 
     return *bytes ? 0 : 1;
 }
 
-int tdrive_android_image_dimensions(const char *path, size_t pathLength, int encoded, uint64_t *width, uint64_t *height) {
+int tdrive_android_image_dimensions(const char *path, size_t pathLength, int encoded, uint64_t *width, uint64_t *height, int *sampled) {
     *width = 0;
     *height = 0;
+    *sampled = 0;
     JavaVM *vm;
     jclass cls;
     jmethodID method;
@@ -60,15 +61,16 @@ int tdrive_android_image_dimensions(const char *path, size_t pathLength, int enc
     jbyteArray source = tdrive_jni_utf8(env, path, pathLength);
     if (source) {
         jlongArray result = (jlongArray)(*env)->CallStaticObjectMethod(env, cls, method, source, (jboolean)encoded);
-        if (result && !(*env)->ExceptionCheck(env) && (*env)->GetArrayLength(env, result) == 2) {
-            jlong values[2] = {0, 0};
-            (*env)->GetLongArrayRegion(env, result, 0, 2, values);
+        if (result && !(*env)->ExceptionCheck(env) && (*env)->GetArrayLength(env, result) == 3) {
+            jlong values[3] = {0, 0, 0};
+            (*env)->GetLongArrayRegion(env, result, 0, 3, values);
             if (!(*env)->ExceptionCheck(env) && values[0] > 0 && values[1] > 0) {
                 if ((uint64_t)values[0] > 200000000ULL / (uint64_t)values[1]) {
                     resultCode = 2;
                 } else {
                     *width = (uint64_t)values[0];
                     *height = (uint64_t)values[1];
+                    *sampled = values[2] == 1 ? 1 : 0;
                     resultCode = 0;
                 }
             }
