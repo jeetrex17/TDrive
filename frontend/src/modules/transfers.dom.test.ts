@@ -2207,7 +2207,7 @@ describe('browser drop and paste imports', () => {
 
     it('skips empty and over-limit browser drops without starting an upload batch', () => {
         const emptyFiles = Array.from({ length: 21 }, (_, index) => new File([], `empty-${index}.png`, { type: 'image/png' }));
-        const oversized = { name: 'large.bin', size: 2_000_000_001 } as File;
+        const oversized = { name: 'large.bin', size: 40 * 1024 * 1024 * 1024 + 1 } as File;
 
         importBrowserFilesForCurrentFolder([...emptyFiles, oversized]);
 

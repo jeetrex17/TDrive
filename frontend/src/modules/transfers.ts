@@ -1458,6 +1458,9 @@ function queueBrowserImportItems(items: BrowserImportItem[], parentID: string, d
     }
 }
 
+/** Same per-file cap as a picked file (40 GiB, uploaded in parts). */
+const BROWSER_FILE_IMPORT_MAX_BYTES = 40 * 1024 * 1024 * 1024;
+
 export function captureBrowserFileImport(files: File[]): () => void {
     // Capture Settings at drop time, before the native Wails fallback timer can defer handling.
     const reviewMode = getDroppedPasteMode() === 'review';
@@ -1466,7 +1469,7 @@ export function captureBrowserFileImport(files: File[]): () => void {
     const destination = state.activeChannel && state.virtualView === null
         ? captureUploadDestination(parentID)
         : null;
-    const selected = files.slice(0, 20).filter((file) => file.size > 0 && file.size <= 2_000_000_000);
+    const selected = files.slice(0, 20).filter((file) => file.size > 0 && file.size <= BROWSER_FILE_IMPORT_MAX_BYTES);
     const destinationStillCurrent = () => Boolean(
         destination
         && driveId !== null
@@ -1490,7 +1493,7 @@ export function captureBrowserFileImport(files: File[]): () => void {
             notify({
                 level: 'warning',
                 title: desktopText('Some dropped items were skipped'),
-                body: desktopText('A browser drop is limited to 20 files, each no larger than 2 GB.'),
+                body: desktopText('A browser drop is limited to 20 files, each no larger than 40 GB.'),
             });
         }
         if (!selected.length) return;

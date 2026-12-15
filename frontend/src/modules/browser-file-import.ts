@@ -239,6 +239,9 @@ function newBrowserFileReviewToken(): string {
     return `browser-review-${Date.now().toString(36)}-${browserFileReviewSequence.toString(36)}`;
 }
 
+/** Same per-file cap as a picked file (40 GiB, uploaded in parts). */
+const BROWSER_FILE_IMPORT_MAX_BYTES = 40 * 1024 * 1024 * 1024;
+
 function createBrowserFileReviewStage(
     name: string,
     size: number,
@@ -253,8 +256,8 @@ export async function stageBrowserFileForReview(
     file: File,
     _onProgress?: BrowserImportProgress,
 ): Promise<BrowserFileReviewStage> {
-    if (!(file instanceof File) || file.size <= 0 || file.size > 2_000_000_000) {
-        throw new Error('The browser file is empty or exceeds the 2 GB limit.');
+    if (!(file instanceof File) || file.size <= 0 || file.size > BROWSER_FILE_IMPORT_MAX_BYTES) {
+        throw new Error('The browser file is empty or exceeds the 40 GB limit.');
     }
     const stage = createBrowserFileReviewStage(file.name || 'Browser file', file.size, 'file');
     browserFileReviewSources.set(stage.token, { kind: 'file', file });
