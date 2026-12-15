@@ -137,7 +137,7 @@ func removeAllQuiet(path string) {
 }
 
 // directorySize sums regular files below root, skipping one excluded subtree.
-func directorySize(root, exclude string) int64 {
+func directorySize(root, exclude string, skipFile func(name string) bool) int64 {
 	var total int64
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -147,6 +147,9 @@ func directorySize(root, exclude string) int64 {
 			if exclude != "" && path == exclude {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if skipFile != nil && skipFile(entry.Name()) {
 			return nil
 		}
 		if info, infoErr := entry.Info(); infoErr == nil && info.Mode().IsRegular() {
@@ -168,10 +171,22 @@ type stagingWatchdog struct {
 	cancel   context.CancelCauseFunc
 	charged  int64
 	observed atomic.Int64
+	// skipFile leaves out files that only exist briefly beside the ones
+	// already counted.
+	skipFile func(name string) bool
+}
+
+// ytdlpPostprocessTemp reports the file yt-dlp's FFmpeg steps (merging
+// formats, embedding subtitles or a cover) write next to their input as
+// payload.temp.<ext> before replacing it. Counting it would double the
+// stage for a moment and fail a download well within the cap; the final file
+// is checked against the cap after yt-dlp exits.
+func ytdlpPostprocessTemp(name string) bool {
+	return strings.Contains(name, ".temp.")
 }
 
 func (w *stagingWatchdog) check() {
-	size := directorySize(w.root, w.exclude)
+	size := directorySize(w.root, w.exclude, w.skipFile)
 	w.observed.Store(size)
 	if size > w.maxBytes {
 		w.cancel(ErrURLDownloadTooLarge)
@@ -261,7 +276,7 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 	defer cancelTimeout()
 
 	err = d.withYTDLPSession(runCtx, stageDir, func(tool *URLTool, workDir, configPath string) error {
-		watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun}
+		watchdog := &stagingWatchdog{d: d, root: stageDir, exclude: workDir, maxBytes: maxBytes, cancel: cancelRun, skipFile: ytdlpPostprocessTemp}
 		watchCtx, stopWatch := context.WithCancel(runCtx)
 		var watchWG sync.WaitGroup
 		watchWG.Add(1)
@@ -343,7 +358,9 @@ func (d *URLDownloader) downloadWithYTDLP(ctx context.Context, page URLImportRes
 		}
 		toolResult, runErr := runURLTool(runCtx, tool.Path, args, workDir, onLine)
 		if runErr != nil {
-			if cause := context.Cause(runCtx); cause != nil && !errors.Is(cause, context.Canceled) {
+			// The overall timeout's cause is context.DeadlineExceeded itself, so
+			// only a limit the watchdog recorded is returned as the cause.
+			if cause := context.Cause(runCtx); cause != nil && !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
 				return cause
 			}
 			if errors.Is(runCtx.Err(), context.DeadlineExceeded) {

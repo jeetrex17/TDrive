@@ -240,3 +240,28 @@ func TestURLDownloaderRestartDoesNotDoubleChargeBatchBudget(t *testing.T) {
 		t.Fatalf("charged %d bytes, want %d: restarted bytes must not be charged twice", charged, len(replacement))
 	}
 }
+
+func TestYTDLPWatchdogIgnoresPostprocessTempFile(t *testing.T) {
+	stage := t.TempDir()
+	// A merge writes payload.temp.mp4 while both downloaded formats still
+	// exist; only the formats count against the cap.
+	for name, size := range map[string]int{"payload.f137.mp4": 600, "payload.f140.m4a": 100, "payload.temp.mp4": 700} {
+		if err := os.WriteFile(filepath.Join(stage, name), make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cause error
+	downloader := &URLDownloader{freeSpaceOverride: func(string) (uint64, error) { return 1 << 40, nil }}
+	watchdog := &stagingWatchdog{
+		d: downloader, root: stage, maxBytes: 1000,
+		cancel:   func(err error) { cause = err },
+		skipFile: ytdlpPostprocessTemp,
+	}
+	watchdog.check()
+	if cause != nil {
+		t.Fatalf("watchdog cancelled a merge within the cap: %v", cause)
+	}
+	if got := watchdog.observed.Load(); got != 700 {
+		t.Fatalf("observed stage size = %d, want 700", got)
+	}
+}
