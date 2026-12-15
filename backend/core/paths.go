@@ -8,6 +8,7 @@ import (
 
 	"TDrive/backend"
 	"TDrive/backend/projection"
+	readservice "TDrive/backend/services/read"
 )
 
 var ErrPathNotFound = errors.New("path not found")
@@ -137,28 +138,46 @@ func (e *Engine) ResolveFolderPath(channelID int64, cwd string, input string) (R
 	}
 
 	cur := projection.RootParent
+	prefix := ""
 	for _, part := range strings.Split(strings.Trim(abs, "/"), "/") {
 		if part == "" {
 			continue
 		}
+		prefix += "/" + part
 		fs, err := e.ReadService().FolderContents(channelID, cur)
 		if err != nil {
 			return ResolvedFolder{}, err
 		}
-		var next string
-		for _, folder := range fs.Folders {
-			if folder.Name == part {
-				next = folder.ID
-				break
-			}
-		}
-		if next == "" {
-			return ResolvedFolder{}, fmt.Errorf("%w: folder %s", ErrPathNotFound, abs)
+		next, err := childFolderID(fs.Folders, part, prefix, abs)
+		if err != nil {
+			return ResolvedFolder{}, err
 		}
 		cur = next
 	}
 
 	return ResolvedFolder{ID: cur, Path: abs}, nil
+}
+
+// childFolderID picks the one sibling folder called name. Sibling names may
+// collide, and every caller acts on the folder it gets back (cd, ls, and the
+// parent of rm, mv and get), so a collision is an error instead of whichever
+// row the projection happened to return first. prefix is the path up to and
+// including name; abs is the whole path being resolved.
+func childFolderID(folders []readservice.Folder, name, prefix, abs string) (string, error) {
+	var found string
+	for _, folder := range folders {
+		if folder.Name != name {
+			continue
+		}
+		if found != "" {
+			return "", fmt.Errorf("folder path is ambiguous: %s", prefix)
+		}
+		found = folder.ID
+	}
+	if found == "" {
+		return "", fmt.Errorf("%w: folder %s", ErrPathNotFound, abs)
+	}
+	return found, nil
 }
 
 func (e *Engine) ResolveParentPath(channelID int64, cwd string, input string) (ResolvedParent, error) {
