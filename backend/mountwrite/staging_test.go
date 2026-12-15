@@ -356,6 +356,59 @@ func plaintextStageRequest(operationID string, plaintextSize, maxBytes int64) St
 	return StageRequest{OperationID: operationID, PlaintextSize: plaintextSize, MaxBytes: maxBytes}
 }
 
+func TestDiskStagingStorePrunesUnreferencedLegacyFiles(t *testing.T) {
+	legacyRoot := filepath.Join(t.TempDir(), "old-cache", "TDrive", "mount-staging", "42")
+	newRoot := filepath.Join(t.TempDir(), "selected-cache", "TDrive", "mount-staging", "42")
+	if err := os.MkdirAll(legacyRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	kept := stagingKey("still-recovering")
+	keptPayload := []byte("referenced by the journal")
+	orphan := filepath.Join(legacyRoot, stagingKey("finished"))
+	halfWritten := filepath.Join(legacyRoot, "half-written.stage.tmp")
+	if err := os.WriteFile(filepath.Join(legacyRoot, kept), keptPayload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orphan, []byte("crash leftover without a journal row"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(halfWritten, []byte("interrupted stage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              newRoot,
+		LegacyRoots:       []string{legacyRoot},
+		MaxObjectBytes:    1 << 20,
+		MaxAggregateBytes: 2 << 20,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		t.Fatalf("new staging store: %v", err)
+	}
+	defer store.Close()
+	// A file that appears after the store opened is not part of the inventory.
+	late := filepath.Join(legacyRoot, stagingKey("late"))
+	if err := os.WriteFile(late, []byte("late"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if removed := store.PruneLegacy(map[string]struct{}{kept: {}}); removed != 2 {
+		t.Fatalf("PruneLegacy removed %d files, want 2", removed)
+	}
+	for _, removed := range []string{orphan, halfWritten} {
+		if _, err := os.Lstat(removed); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unreferenced legacy file %s remains: %v", filepath.Base(removed), err)
+		}
+	}
+	for _, retained := range []string{filepath.Join(legacyRoot, kept), late} {
+		if _, err := os.Lstat(retained); err != nil {
+			t.Fatalf("legacy file %s was removed: %v", filepath.Base(retained), err)
+		}
+	}
+	if got := store.UsedBytes(); got != int64(len(keptPayload)) {
+		t.Fatalf("used bytes after prune = %d, want %d", got, len(keptPayload))
+	}
+}
 
 func TestDiskStagingStoreRecoversAndRemovesLegacyStagedFiles(t *testing.T) {
 	legacyRoot := filepath.Join(t.TempDir(), "old-cache", "TDrive", "mount-staging", "42")

@@ -60,7 +60,39 @@ func (c *Coordinator) Recover(ctx context.Context) (RecoveryReport, error) {
 	}
 	slog.Info("mountwrite: recovery complete", "examined", report.Examined, "completed", report.Completed,
 		"aborted", report.Aborted, "pending", report.Pending, "failed", report.Failed)
+	c.pruneLegacyStaging(ctx)
 	return report, errors.Join(failures...)
+}
+
+// legacyStagingPruner is implemented by staging stores that also read stages
+// left in an earlier cache location.
+type legacyStagingPruner interface {
+	PruneLegacy(keep map[string]struct{}) int
+}
+
+// pruneLegacyStaging removes old-location staging files that no unfinished
+// journal operation still references. Every operation that is not done or
+// aborted keeps its stage, so a retried recovery still finds its bytes.
+func (c *Coordinator) pruneLegacyStaging(ctx context.Context) {
+	pruner, ok := c.staging.(legacyStagingPruner)
+	if !ok {
+		return
+	}
+	records, err := c.journal.ListRecoverable(ctx)
+	if err != nil {
+		slog.Warn("mountwrite: skip legacy staging cleanup, journal unavailable", "error", err)
+		return
+	}
+	keep := make(map[string]struct{}, 2*len(records))
+	for _, record := range records {
+		keep[stagingKey(record.OperationID)] = struct{}{}
+		if record.Staged != nil && record.Staged.Key != "" {
+			keep[record.Staged.Key] = struct{}{}
+		}
+	}
+	if removed := pruner.PruneLegacy(keep); removed > 0 {
+		slog.Info("mountwrite: removed unreferenced legacy staging files", "count", removed)
+	}
 }
 
 func (c *Coordinator) recoverOne(ctx context.Context, operationID string) (JournalState, error) {

@@ -489,8 +489,10 @@ func (s *DiskStagingStore) removeLegacyStagedFile(rootPath, key string) error {
 		}
 		return fmt.Errorf("legacy staging root changed: %w", err)
 	}
+	legacyPath := filepath.Join(rootPath, key)
 	info, err := root.Lstat(key)
 	if errors.Is(err, os.ErrNotExist) {
+		s.forgetLegacyFile(legacyPath, 0)
 		return nil
 	}
 	if err != nil {
@@ -502,19 +504,56 @@ func (s *DiskStagingStore) removeLegacyStagedFile(rootPath, key string) error {
 	if err := root.Remove(key); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove legacy staged file: %w", err)
 	}
+	s.forgetLegacyFile(legacyPath, info.Size())
+	return nil
+}
+
+// forgetLegacyFile stops counting a legacy file against the staging quota.
+// fallbackSize is used only for a file that was not inventoried at startup.
+func (s *DiskStagingStore) forgetLegacyFile(legacyPath string, fallbackSize int64) {
 	s.legacyMu.Lock()
-	legacyPath := filepath.Join(rootPath, key)
+	defer s.legacyMu.Unlock()
 	if size, ok := s.legacyFiles[legacyPath]; ok {
 		s.legacyBytes -= size
 		delete(s.legacyFiles, legacyPath)
 	} else {
-		s.legacyBytes -= info.Size()
+		s.legacyBytes -= fallbackSize
 	}
 	if s.legacyBytes < 0 {
 		s.legacyBytes = 0
 	}
+}
+
+// PruneLegacy removes legacy staging files that were present when the store
+// opened and whose name is not in keep (the staging keys still referenced by
+// unfinished journal operations). Crash leftovers and half-written stages in
+// an old staging folder would otherwise count against the staging quota for
+// the life of the store. Files created after the store opened are never
+// touched. It returns how many files were removed.
+func (s *DiskStagingStore) PruneLegacy(keep map[string]struct{}) int {
+	s.legacyMu.Lock()
+	candidates := make([]string, 0, len(s.legacyFiles))
+	for legacyPath := range s.legacyFiles {
+		candidates = append(candidates, legacyPath)
+	}
 	s.legacyMu.Unlock()
-	return nil
+	removed := 0
+	for _, legacyPath := range candidates {
+		key := filepath.Base(legacyPath)
+		if _, referenced := keep[key]; referenced {
+			continue
+		}
+		rootPath := s.legacyRootForPath(legacyPath, key)
+		if rootPath == "" {
+			continue
+		}
+		if err := s.removeLegacyStagedFile(rootPath, key); err != nil {
+			slog.Warn("mountwrite: keep unreferenced legacy staging file", "root", rootPath, "error", err)
+			continue
+		}
+		removed++
+	}
+	return removed
 }
 
 func openLegacyStagedFile(rootPath, key string) (*os.File, error) {
