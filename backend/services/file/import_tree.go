@@ -146,7 +146,7 @@ func (s *Service) importTreeFolder(ctx context.Context, parentID, name string, t
 		}
 	}
 	if topLevel {
-		freeName, err := projection.NextFreeFolderName(s.DB, tasks.channelID, parentID, name)
+		freeName, err := s.nextFreeImportFolderName(tasks.channelID, parentID, name)
 		if err != nil {
 			return "", "", err
 		}
@@ -158,4 +158,19 @@ func (s *Service) importTreeFolder(ctx context.Context, parentID, name string, t
 	}
 	tasks.folders++
 	return id, name, nil
+}
+
+// nextFreeImportFolderName returns name, or the first free "name (k)", for
+// a top-level imported folder. It compares the projection's portable,
+// case-folded key against every live sibling, files included, so importing
+// "Photos" next to "photos" or next to a file named "Photos" creates
+// "Photos (2)" instead of a folder the projection can only show under an
+// alias such as "Photos (folder 1a2b3c4d5e6f)". A name the portable rules
+// reject keeps the exact-name check.
+func (s *Service) nextFreeImportFolderName(channelID int64, parentID, name string) (string, error) {
+	free, err := projection.NextFreeSiblingName(s.DB, channelID, parentID, name, projection.ObjectKindFolder)
+	if errors.Is(err, projection.ErrInvalidPortableName) {
+		return projection.NextFreeFolderName(s.DB, channelID, parentID, name)
+	}
+	return free, err
 }
