@@ -319,7 +319,7 @@ func (w sourceCopyWorker) publishCopyFolder(ctx context.Context, channelID int64
 	}
 	for attempt := max(f.Attempt, 1); attempt <= copyFolderNameAttempts; attempt++ {
 		name := projection.PortableFolderName(f.Name, attempt)
-		taken, err := projection.FolderSiblingHasName(w.DB, channelID, destParent, name)
+		taken, err := copyFolderNameTaken(w.DB, channelID, destParent, name)
 		if err != nil {
 			return f, err
 		}
@@ -356,6 +356,21 @@ func (w sourceCopyWorker) publishCopyFolder(ctx context.Context, channelID int64
 		return f, err
 	}
 	return f, errors.New(copyFolderFailedMessage)
+}
+
+// copyFolderNameTaken reports whether a live sibling file or folder already
+// uses name under parentID. It compares the projection's portable,
+// case-folded key, so copying "Photos" next to "photos" or next to a file
+// named "Photos" picks "Photos (2)" instead of creating a folder the
+// projection can only show under an alias such as
+// "Photos (folder 1a2b3c4d5e6f)". A name the portable rules reject keeps
+// the exact-name check.
+func copyFolderNameTaken(db *sql.DB, channelID int64, parentID, name string) (bool, error) {
+	_, found, err := projection.LiveDirentByName(db, channelID, parentID, name)
+	if errors.Is(err, projection.ErrInvalidPortableName) {
+		return projection.FolderSiblingHasName(db, channelID, parentID, name)
+	}
+	return found, err
 }
 
 func liveCopyFolderID(ctx context.Context, db *sql.DB, channelID int64, parentID, name string) (string, bool, error) {

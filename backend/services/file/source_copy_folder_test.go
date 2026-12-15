@@ -119,6 +119,27 @@ func TestFolderCopyCancelDuringFolderCreationStopsFiles(t *testing.T) {
 	}
 }
 
+func TestFolderCopyRootNameAvoidsCaseVariantFolder(t *testing.T) {
+	svc, telegram, deps := newFolderCopyFixture(t)
+	create := telegramFolderCreator(telegram, nil)
+	svc.CreateFolder = create
+	seedMyDriveCopyTree(t, svc, telegram)
+	if _, err := create(t.Context(), sharedChannelID, "photos", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := deps.Sync(t.Context(), sharedChannelID); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.StartFolderCopy(t.Context(), sharedChannelID, 7, "", myDriveCopyFolder(), "", deps, projection.NewUploadUUID()); err != nil {
+		t.Fatal(err)
+	}
+	got := folderCopyTree(t, svc, sharedChannelID)
+	if !slices.Contains(got, "photos/") || !slices.Contains(got, "Photos (2)/Trips/beach.jpg") {
+		t.Fatalf("destination tree = %v, want the copy in Photos (2) next to photos", got)
+	}
+}
+
 func TestFolderCopyRootNameAvoidsExistingFolder(t *testing.T) {
 	svc, telegram, deps := newFolderCopyFixture(t)
 	create := telegramFolderCreator(telegram, nil)
