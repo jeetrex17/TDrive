@@ -16,6 +16,9 @@
         if (job.status === confirmationStatus) return;
         confirmationStatus = job.status;
         confirmingDiscard = false;
+        // Check and retry resolves only when the resumed upload ends; once the
+        // job changes state its new buttons (Pause, Discard) must be usable.
+        busy = false;
     });
 
     const percent = $derived(job.size > 0 ? Math.min(100, job.confirmedBytes / job.size * 100) : 0);
