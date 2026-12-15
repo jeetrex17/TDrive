@@ -92,6 +92,32 @@ describe('mixed URL import review modal', () => {
         expect(onConfirm).toHaveBeenCalledWith([fileItem, dataItem]);
     });
 
+    it('keeps a rename on its link after an earlier row is removed', async () => {
+        const first = { id: 'url-1', url: 'https://cdn.test/first.bin', displayName: 'first.bin' };
+        const second = { id: 'url-2', url: 'https://cdn.test/second.bin', displayName: 'second.bin' };
+        urlImportModal.open({ destination: 'Personal', personal: false, preflightID: 'test-preflight', expectedChannelID: 1, items: [first, second] });
+        await settle();
+        await vi.waitFor(() => expect(host.querySelector('[aria-label="Rename second.bin"]')).not.toBeNull());
+
+        host.querySelector<HTMLButtonElement>('[aria-label="Rename second.bin"]')?.click();
+        await settle();
+        const input = host.querySelector<HTMLInputElement>('input.url-import-rename');
+        if (!input) throw new Error('rename field did not open');
+        input.value = 'renamed.bin';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await settle();
+        expect(host.textContent).toContain('renamed.bin');
+
+        host.querySelector<HTMLButtonElement>('[aria-label="Remove URL first.bin"]')?.click();
+        await settle();
+        expect(host.textContent).not.toContain('first.bin');
+        expect(host.textContent).toContain('renamed.bin');
+
+        queueButton()?.click();
+        expect(onConfirm).toHaveBeenCalledWith([expect.objectContaining({ url: second.url, name: 'renamed.bin' })]);
+    });
+
     it('blocks Queue for unsafe and oversized preflight results', async () => {
         const items = [
             { id: 'unsafe', url: 'https://unsafe.test/private.mp4', displayName: 'private.mp4' },

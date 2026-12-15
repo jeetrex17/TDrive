@@ -78,7 +78,8 @@
     let duplicateIDs = $state<string[]>([]);
     let pendingQueue = $state<URLImportReviewItem[]>([]);
     let checkingDuplicates = $state(false);
-    // Names chosen in review, keyed by queued item id ("url-1", "url-1:media").
+    // Names chosen in review, keyed by link ("https://...") or by link and
+    // media id ("https://...:media"), never by row position.
     let renames = $state<Record<string, string>>({});
     let renamingID = $state<string | null>(null);
     let renameDraft = $state('');
