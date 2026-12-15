@@ -262,12 +262,13 @@
             await useDefaultCacheLocation();
             cacheLocationChanged = false;
             // Show the folder in use again instead of a choice that was just
-            // dropped, and ask for a restart only when one is still needed.
+            // dropped. Drop the restart hint only when the backend says
+            // explicitly that none is needed.
             let pendingRestart = true;
             try {
                 const current = await getCacheLocation();
                 cacheLocation = current;
-                pendingRestart = current.pending_restart === true;
+                pendingRestart = current.pending_restart !== false;
             } catch {
                 // The default is saved; keep the restart hint to be safe.
             }

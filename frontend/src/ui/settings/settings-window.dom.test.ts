@@ -564,6 +564,7 @@ describe('SettingsWindow', () => {
         cacheLocationApi.getCacheLocation.mockResolvedValue({
             directory: '/home/test/.cache/TDrive',
             base: '',
+            pending_restart: false,
         });
         cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
         cacheLocationApi.selectCacheLocation.mockResolvedValue({
