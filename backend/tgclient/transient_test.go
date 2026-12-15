@@ -51,6 +51,12 @@ func TestIsTransientTransport(t *testing.T) {
 		{"flood wait is not transient", fmt.Errorf("send media: %w", floodWaitErr), false},
 		{"plain caller cancellation is not transient", callerCtx.Err(), false},
 		{"plain deadline is not transient", context.DeadlineExceeded, false},
+		{"telegram 503 timeout", errors.New("rpc error code -503: Timeout"), true},
+		{
+			"wrapped telegram 503 timeout",
+			fmt.Errorf("tgclient: download block at 1048576: %w", errors.New("rpc error code -503: Timeout")),
+			true,
+		},
 		{"definitive rpc error", errors.New("rpc error code 400: FILE_PARTS_INVALID"), false},
 		{"generic send failure", ErrInjectedSend, false},
 	}

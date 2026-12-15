@@ -85,7 +85,7 @@ func (fs *FileSystem) pendingEntry(clean string) (mountfs.Entry, bool) {
 	if fs == nil || fs.pending == nil {
 		return mountfs.Entry{}, false
 	}
-	armedAt, ok := fs.pending.armedAt(clean)
+	pending, ok := fs.pending.info(clean)
 	if !ok {
 		return mountfs.Entry{}, false
 	}
@@ -96,8 +96,8 @@ func (fs *FileSystem) pendingEntry(clean string) (mountfs.Entry, bool) {
 		Name:       name,
 		SourceName: name,
 		Kind:       mountfs.KindFile,
-		Size:       0,
-		ModTime:    armedAt,
+		Size:       pending.size,
+		ModTime:    pending.armedAt,
 	}, true
 }
 
@@ -142,8 +142,25 @@ func (fs *FileSystem) openEntry(ctx context.Context, clean string, entry mountfs
 		}
 		return newDirectoryFile(newFileInfo(entry), infos), nil
 	}
-	if fs.pending.has(clean) {
-		return newMetadataFile(newFileInfo(entry)), nil
+	if fs.pending != nil {
+		if pending, ok := fs.pending.info(clean); ok {
+			if pending.content != "" {
+				// The real PUT is still uploading. Serve the body already
+				// buffered on disk so a read-after-write sees the real bytes
+				// and the announced size, rather than a transient empty file.
+				if content, err := os.Open(pending.content); err == nil {
+					entry.Size = pending.size
+					return newRandomAccessFile(ctx, &localContent{file: content}, newFileInfo(entry)), nil
+				}
+				// The buffer vanished because the commit just finished; prefer
+				// the committed revision over falling back to an empty file.
+				if file, err := fs.fs.Open(ctx, clean); err == nil {
+					entry.Size = pending.size
+					return newRandomAccessFile(ctx, file, newFileInfo(entry)), nil
+				}
+			}
+			return newMetadataFile(newFileInfo(entry)), nil
+		}
 	}
 	file, err := fs.fs.Open(ctx, clean)
 	if err != nil {

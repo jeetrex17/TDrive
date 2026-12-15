@@ -10,9 +10,21 @@ import (
 	"time"
 )
 
-// pendingCreateEntry tracks one deferred empty-file create.
+// pendingCreateEntry tracks one deferred empty-file create. While the real
+// content PUT is in flight the entry also carries the buffered body so the
+// mount can report the final size and serve reads immediately instead of
+// exposing a zero-byte file for the whole upload.
 type pendingCreateEntry struct {
 	armedAt time.Time
+	size    int64
+	content string
+}
+
+// pendingCreateInfo is a consistent snapshot of a pending entry.
+type pendingCreateInfo struct {
+	armedAt time.Time
+	size    int64
+	content string
 }
 
 // pendingCreateStore keeps empty (zero-byte) PUTs to brand-new paths as
@@ -54,19 +66,57 @@ func newPendingCreateStore(now func() time.Time) *pendingCreateStore {
 }
 
 // arm marks path as having an uncommitted empty create. A second empty PUT to
-// the same still-uncommitted path simply refreshes its placeholder timestamp.
+// the same still-uncommitted path simply refreshes its placeholder timestamp;
+// any buffered content from an in-flight real PUT is preserved.
 func (s *pendingCreateStore) arm(path string) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.entries[path]; ok {
+	if entry, ok := s.entries[path]; ok {
+		entry.armedAt = s.now()
 		slog.Debug("mountdav: pending empty create re-armed", "path", path)
 	} else {
 		slog.Debug("mountdav: pending empty create armed", "path", path)
+		s.entries[path] = &pendingCreateEntry{armedAt: s.now()}
 	}
-	s.entries[path] = &pendingCreateEntry{armedAt: s.now()}
+}
+
+// setContent records the buffered real content of an in-flight PUT for an
+// already-armed placeholder. Stat/PROPFIND then report the final size and
+// OpenFile serves the local body, so a client that reads the file before the
+// Telegram commit sees its real bytes instead of a transient empty file.
+func (s *pendingCreateStore) setContent(path string, size int64, contentPath string) {
+	if s == nil || size < 0 || contentPath == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[path]
+	if !ok {
+		return
+	}
+	entry.size = size
+	entry.content = contentPath
+	slog.Debug("mountdav: pending empty create exposing buffered content", "path", path, "size", size)
+}
+
+// clearContent drops the buffered body after a failed PUT while keeping the
+// placeholder itself armed. The client saw an error for the write; the next
+// PROPFIND must not announce content that was never committed.
+func (s *pendingCreateStore) clearContent(path string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[path]
+	if !ok {
+		return
+	}
+	entry.size = 0
+	entry.content = ""
 }
 
 // supersede cancels any pending empty create for path so it is never exposed
@@ -118,19 +168,19 @@ func (s *pendingCreateStore) has(path string) bool {
 	return ok
 }
 
-// armedAt reports when path's pending create was armed. It doubles as the
-// existence check used to build the virtual file entry.
-func (s *pendingCreateStore) armedAt(path string) (time.Time, bool) {
+// info reports a consistent snapshot of path's pending create. It doubles as
+// the existence check used to build the virtual file entry.
+func (s *pendingCreateStore) info(path string) (pendingCreateInfo, bool) {
 	if s == nil {
-		return time.Time{}, false
+		return pendingCreateInfo{}, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.entries[path]
 	if !ok {
-		return time.Time{}, false
+		return pendingCreateInfo{}, false
 	}
-	return entry.armedAt, true
+	return pendingCreateInfo{armedAt: entry.armedAt, size: entry.size, content: entry.content}, true
 }
 
 // take removes and reports whether path had an uncommitted empty create.

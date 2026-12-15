@@ -2,8 +2,11 @@ package mountdav
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +75,129 @@ func TestServePUTDefersEmptyCreateOfNewPath(t *testing.T) {
 // fix: when real content follows the empty placeholder -- the normal, working
 // case this session already reproduced against a real macOS mount -- only the
 // real content is ever committed, and the placeholder stops being visible.
-func TestServePUTRealContentSupersedesDeferredEmptyCreate(t *testing.T) {
+// blockingPutCoordinator holds a real-content PUT inside the coordinator so a
+// test can observe what the mount exposes while Telegram is still uploading.
+type blockingPutCoordinator struct {
+	*recordingWriteCoordinator
+	started chan struct{}
+	release chan struct{}
+}
+
+func (writer *blockingPutCoordinator) Put(ctx context.Context, request PutRequest, body io.Reader) (MutationResult, error) {
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	writer.mu.Lock()
+	writer.putRequest = request
+	writer.putBody = data
+	writer.mu.Unlock()
+	close(writer.started)
+	<-writer.release
+	return writer.putResult, writer.err
+}
+
+// TestServePUTExposesBufferedContentWhileUploading is the regression test for
+// the long-upload window: while the coordinator is still committing a large
+// body, the visible placeholder must report the final size and serve the
+// already-buffered bytes. Previously it stayed a zero-byte file for minutes,
+// so a client that read it right after writing cached an empty result.
+func TestServePUTExposesBufferedContentWhileUploading(t *testing.T) {
+	writer := &blockingPutCoordinator{
+		recordingWriteCoordinator: &recordingWriteCoordinator{putResult: MutationResult{Created: true}},
+		started:                   make(chan struct{}),
+		release:                   make(chan struct{}),
+	}
+	pendingCreates := newTestPendingCreateStore(t)
+	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/video.bin"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+
+	body := "real content still uploading"
+	request := trustedRequest(http.MethodPut, testCapability+"/Docs/video.bin", strings.NewReader(body))
+	request.ContentLength = -1 // macOS sends the real-content PUT chunked
+	done := make(chan int, 1)
+	go func() {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		done <- recorder.Code
+	}()
+
+	select {
+	case <-writer.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("coordinator never received the real PUT")
+	}
+
+	info, err := davFS.Stat(context.Background(), "/Docs/video.bin")
+	if err != nil {
+		t.Fatalf("Stat during upload: %v", err)
+	}
+	if info.Size() != int64(len(body)) {
+		t.Fatalf("placeholder size during upload = %d, want %d", info.Size(), len(body))
+	}
+
+	file, err := davFS.OpenFile(context.Background(), "/Docs/video.bin", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("OpenFile during upload: %v", err)
+	}
+	read, err := io.ReadAll(file)
+	_ = file.Close()
+	if err != nil {
+		t.Fatalf("reading buffered content: %v", err)
+	}
+	if string(read) != body {
+		t.Fatalf("read %q during upload, want %q", read, body)
+	}
+
+	close(writer.release)
+	select {
+	case code := <-done:
+		if code != http.StatusCreated {
+			t.Fatalf("real PUT status = %d, want 201", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("real PUT did not finish after release")
+	}
+	if pendingCreates.has("/Docs/video.bin") {
+		t.Fatal("placeholder still visible after its real content was committed")
+	}
+}
+
+// TestServePUTFailureDoesNotAnnounceBufferedContent verifies the failure path:
+// a rejected upload keeps the placeholder (the client saw an error) but must
+// not advertise a size or serve bytes that were never committed.
+func TestServePUTFailureDoesNotAnnounceBufferedContent(t *testing.T) {
+	writer := &recordingWriteCoordinator{err: errors.New("put rejected")}
+	pendingCreates := newTestPendingCreateStore(t)
+	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/video.bin"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+
+	request := trustedRequest(http.MethodPut, testCapability+"/Docs/video.bin", strings.NewReader("will fail"))
+	request.ContentLength = -1
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code == http.StatusCreated || recorder.Code == http.StatusNoContent {
+		t.Fatalf("failed PUT status = %d, want an error", recorder.Code)
+	}
+	if !pendingCreates.has("/Docs/video.bin") {
+		t.Fatal("placeholder disappeared after a failed upload")
+	}
+	info, err := davFS.Stat(context.Background(), "/Docs/video.bin")
+	if err != nil {
+		t.Fatalf("Stat after failed upload: %v", err)
+	}
+	if info.Size() != 0 {
+		t.Fatalf("placeholder size after failed upload = %d, want 0", info.Size())
+	}
+}
+
+func TestServePUTRealContentRemovesPlaceholderAfterCommit(t *testing.T) {
 	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
 	pendingCreates := newTestPendingCreateStore(t)
 	handler, _ := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)

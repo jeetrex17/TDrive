@@ -4,23 +4,52 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"sync"
-
-	"TDrive/backend/mountfs"
 )
+
+// randomAccessContent is the subset of mountfs.File that randomAccessFile
+// needs. Keeping it local lets an uncommitted create serve the PUT body
+// already buffered on disk without forcing it through the committed
+// filesystem.
+type randomAccessContent interface {
+	ReadAt(ctx context.Context, buffer []byte, offset int64) (int, error)
+	Close() error
+}
 
 type randomAccessFile struct {
 	mu     sync.Mutex
 	ctx    context.Context
-	file   *mountfs.File
+	file   randomAccessContent
 	info   fileInfo
 	offset int64
 	closed bool
 }
 
-func newRandomAccessFile(ctx context.Context, file *mountfs.File, info fileInfo) *randomAccessFile {
+func newRandomAccessFile(ctx context.Context, file randomAccessContent, info fileInfo) *randomAccessFile {
 	return &randomAccessFile{ctx: ctx, file: file, info: info}
+}
+
+// localContent adapts a private temporary file to randomAccessContent. The
+// file handle keeps the content readable even if the path is unlinked after
+// the commit completes (standard POSIX semantics).
+type localContent struct {
+	file *os.File
+}
+
+func (content *localContent) ReadAt(ctx context.Context, buffer []byte, offset int64) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return content.file.ReadAt(buffer, offset)
+}
+
+func (content *localContent) Close() error {
+	if content == nil || content.file == nil {
+		return nil
+	}
+	return content.file.Close()
 }
 
 func (file *randomAccessFile) Close() error {
@@ -56,6 +85,9 @@ func (file *randomAccessFile) Read(buffer []byte) (int, error) {
 	n, err := file.file.ReadAt(file.ctx, readBuffer, file.offset)
 	if n < 0 || n > len(readBuffer) {
 		return 0, errors.New("mountdav: invalid content read count")
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		slog.Warn("mountdav: content read failed", "offset", file.offset, "bytes", len(readBuffer), "error", err)
 	}
 	file.offset += int64(n)
 	if err == nil && n < len(readBuffer) {
