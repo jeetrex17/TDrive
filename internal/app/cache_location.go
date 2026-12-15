@@ -507,11 +507,16 @@ var errForeignCacheDirectory = errors.New("this location already has a TDrive fo
 // files TDrive did not put there: it is not empty and the base has never been
 // a TDrive cache location, so it has no volume marker. Adopting such a folder
 // would let a later cache move, reset or logout delete the user's own files.
+// TDrive's default cache folder has no marker but only ever holds TDrive's own
+// files, so choosing its parent by hand is accepted.
 func foreignCacheDirectory(base, directory string) (bool, error) {
 	if _, err := os.Lstat(filepath.Join(base, datadir.CacheVolumeMarkerName)); err == nil {
 		return false, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
+	}
+	if isDefaultCacheDirectory(directory) {
+		return false, nil
 	}
 	handle, err := os.Open(directory)
 	if err != nil {
@@ -526,6 +531,22 @@ func foreignCacheDirectory(base, directory string) (bool, error) {
 		return false, err
 	}
 	return len(names) > 0, nil
+}
+
+// isDefaultCacheDirectory reports whether directory is the OS default TDrive
+// cache folder. It compares directory identities so differently spelled paths
+// to the same folder (symlinked or short-name ancestors) still match.
+func isDefaultCacheDirectory(directory string) bool {
+	defaultPath, err := datadir.DefaultCachePath()
+	if err != nil {
+		return false
+	}
+	defaultInfo, err := os.Stat(defaultPath)
+	if err != nil || !defaultInfo.IsDir() {
+		return false
+	}
+	info, err := os.Stat(directory)
+	return err == nil && os.SameFile(defaultInfo, info)
 }
 
 // cachePathIsWithin reports whether candidate is equal to or below parent.

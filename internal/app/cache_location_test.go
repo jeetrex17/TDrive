@@ -147,6 +147,35 @@ func TestValidateCacheBaseRefusesAForeignTDriveFolder(t *testing.T) {
 	}
 }
 
+func TestValidateCacheBaseAcceptsTheDefaultTDriveFolder(t *testing.T) {
+	isolateCacheLocationConfig(t)
+	cacheBase := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CACHE_HOME", cacheBase)
+	t.Setenv("LOCALAPPDATA", cacheBase)
+	t.Setenv("APPDATA", filepath.Join(cacheBase, "Roaming"))
+
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		t.Fatalf("resolve default cache path: %v", err)
+	}
+	if filepath.Base(defaultCache) != "TDrive" {
+		t.Skipf("default cache path %q is not <base>/TDrive on this platform", defaultCache)
+	}
+	if err := os.MkdirAll(filepath.Join(defaultCache, "thumbnails"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(defaultCache, "thumbnails", "cached.jpg"), []byte("thumb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := validateCacheBase(filepath.Dir(defaultCache)); errors.Is(err, errForeignCacheDirectory) {
+		t.Fatalf("default TDrive cache folder was refused as foreign: %v", err)
+	}
+}
+
 func TestValidateCacheBasePreservesWhitespaceInPath(t *testing.T) {
 	isolateCacheLocationConfig(t)
 	base := filepath.Join(t.TempDir(), " cache-volume")
