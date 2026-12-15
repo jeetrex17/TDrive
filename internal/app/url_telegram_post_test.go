@@ -14,6 +14,7 @@ func TestParseTelegramPostURL(t *testing.T) {
 		"  https://T.ME/durov/7/  ":              {"durov", 7},
 		"https://t.me/durov/7#comments":          {"durov", 7},
 		"https://www.telegram.me/s/Channel_1/10": {"Channel_1", 10},
+		"https://t.me/durov/2147483647":          {"durov", 2147483647},
 	} {
 		channel, post, ok := parseTelegramPostURL(raw)
 		if !ok || channel != want.channel || post != want.post {
@@ -35,6 +36,8 @@ func TestParseTelegramPostURL(t *testing.T) {
 		"https://t.me.evil.example/durov/1",
 		"ftp://t.me/durov/1",
 		"https://example.com/durov/1",
+		// Telegram message IDs are 32-bit signed integers.
+		"https://t.me/durov/2147483648",
 	} {
 		if channel, post, ok := parseTelegramPostURL(raw); ok {
 			t.Errorf("parseTelegramPostURL(%q) accepted %q/%d", raw, channel, post)

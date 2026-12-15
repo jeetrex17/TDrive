@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -50,7 +51,7 @@ func parseTelegramPostURL(raw string) (channel string, postID int64, ok bool) {
 		return "", 0, false
 	}
 	id, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil || id <= 0 || id > 1<<31 || strconv.FormatInt(id, 10) != parts[1] {
+	if err != nil || id <= 0 || id > math.MaxInt32 || strconv.FormatInt(id, 10) != parts[1] {
 		return "", 0, false
 	}
 	return parts[0], id, true
