@@ -192,7 +192,9 @@ func (w sourceCopyWorker) planBodies(ctx context.Context, job sourceCopyJob, sha
 }
 
 // ensureSharedProjection syncs the source drive once per worker before its
-// file revision is read.
+// file revision is read. Success and a refused source are remembered; any
+// other sync failure (a network error, a canceled call) is not, so the next
+// file in the batch tries again instead of failing with it.
 func (w *sourceCopyWorker) ensureSharedProjection(ctx context.Context, source sharedCopySelection) error {
 	if !w.sharedSyncDone {
 		w.sharedSyncDone = true
@@ -202,6 +204,9 @@ func (w *sourceCopyWorker) ensureSharedProjection(ctx context.Context, source sh
 			w.sharedSyncErr = channelsource.ErrCopyNotAllowed
 		case w.deps.SyncShared != nil:
 			w.sharedSyncErr = w.deps.SyncShared(ctx, source.driveID)
+		}
+		if w.sharedSyncErr != nil && !errors.Is(w.sharedSyncErr, channelsource.ErrCopyNotAllowed) {
+			w.sharedSyncDone = false
 		}
 	}
 	return w.sharedSyncErr
