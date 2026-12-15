@@ -301,6 +301,11 @@ On each startup, TDrive logs the unavailable volume once; after remount, the
 normal marker validation and staging-recovery checks run before recursive
 cleanup is allowed.
 
+After mount-write recovery finishes, files in a previous staging root that no
+unfinished journal operation references (crash leftovers, half-written stages)
+are removed, so they stop counting against the mounted drive's staging quota.
+Files of unfinished operations stay until their operation completes.
+
 ## Housekeeping in Settings > Storage
 
 `internal/app/cache_maintenance.go` backs the desktop Storage panel

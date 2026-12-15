@@ -341,6 +341,12 @@ These are transport budgets, not total player memory limits. The WebView, mpv,
 remux output and image/video decoders have separate allocations. The limiter
 lives in [`getfile_limiter.go`](../../backend/tgclient/getfile_limiter.go).
 
+Cached blocks are charged to the process memory budget. When an image open, an
+HLS segment, or a waiting upload, download or mount write would not fit, the
+shared byte cache first drops its least recently used blocks
+([`memorylimit/reclaim.go`](../../backend/memorylimit/reclaim.go)). It keeps
+them when dropping every block would still not make enough room.
+
 Startup overlaps a tail-block fetch with the opening read. The
 [MP4 index warmer](../../backend/media/mp4_index.go) also inspects a bounded
 number of top-level atoms and speculatively warms up to 16 blocks after media
