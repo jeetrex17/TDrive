@@ -511,8 +511,6 @@ export function ListTrash(): $CancellablePromise<$models.TrashEntry[] | null> {
 }
 
 /**
- * ResolveArchiveItem lists one Internet Archive item for a collection review.
- * Like ResolveURLImports it runs inside the review's preflight session.
  * ListURLImportPlaylistPage lists the next videos of a YouTube playlist or
  * channel for "Load more" in the review, within the review's preflight.
  */
@@ -723,6 +721,10 @@ export function ResetPhotoBackupScan(sourceID: string): $CancellablePromise<void
     return $Call.ByID(2079426614, sourceID);
 }
 
+/**
+ * ResolveArchiveItem lists one Internet Archive item for a collection review.
+ * Like ResolveURLImports it runs inside the review's preflight session.
+ */
 export function ResolveArchiveItem(identifier: string, expectedChannelID: number, preflightID: string): $CancellablePromise<file$0.URLImportArchive> {
     return $Call.ByID(2907520613, identifier, expectedChannelID, preflightID);
 }
