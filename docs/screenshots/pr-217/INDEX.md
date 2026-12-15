@@ -30,7 +30,7 @@ Desktop is 1440x900; phone is the Android shell at 390x844. All data comes from 
 | 22 | Settings: Language | [desktop](./22-settings-language-desktop.png) | n/a | Language picker. |
 | 23 | Settings: Photo backup | [desktop](./23-settings-backup-desktop.png) | n/a | Backup off state and sources. |
 | 24 | Settings: Encryption (vault) | [desktop](./24-settings-encryption-desktop.png) | n/a | Vault status and the Manage… entry. |
-| 25 | Settings: Mount | not captured | n/a | Drive letter (Windows only; skipped when unavailable). |
+| 25 | Settings: Mount | [desktop](./25-settings-mount-desktop.png) | n/a | Encrypt new files saved to the mounted drive switch; drive letter on Windows only. |
 | 26 | Settings: Updates | [desktop](./26-settings-updates-desktop.png) | n/a | Up-to-date state. |
 | 27 | Settings: Storage / cache location | [desktop](./27-settings-storage-desktop.png) | n/a | Cache location path, Change/Default/Open, memory limit, cache usage. |
 | 28 | Phone: Account page | n/a | [phone](./28-account-phone.png) | Storage, Trash, backup, drives, vault, appearance, about, Log out. |
