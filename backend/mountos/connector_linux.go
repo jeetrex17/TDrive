@@ -315,13 +315,15 @@ func isURIOutputBoundary(value byte) bool {
 // linuxGVFSMountPath resolves the POSIX path exposed by gvfsd-fuse for an
 // active DAV URI. GVFS publishes flat directories below XDG_RUNTIME_DIR/gvfs,
 // with ~/.gvfs as the legacy fallback; each directory name is its GMountSpec.
-// Return a path only when exactly one active directory matches the endpoint.
+// Return a path only when exactly one active directory matches the endpoint,
+// including its path prefix, so a stale mount left by an earlier endpoint on
+// the same port is never reported for the current one.
 func linuxGVFSMountPath(mountURI string) string {
 	parsed, err := url.Parse(mountURI)
 	if err != nil || parsed.Scheme != "dav" || parsed.Hostname() == "" || parsed.Port() == "" {
 		return ""
 	}
-	host, port := parsed.Hostname(), parsed.Port()
+	host, port, prefix := parsed.Hostname(), parsed.Port(), linuxGVFSPrefix(parsed.Path)
 	roots := make([]string, 0, 2)
 	if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" && filepath.IsAbs(runtimeDir) {
 		roots = append(roots, filepath.Join(runtimeDir, "gvfs"))
@@ -340,7 +342,7 @@ func linuxGVFSMountPath(mountURI string) string {
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if !linuxGVFSMountSpecMatches(name, host, port) {
+			if !linuxGVFSMountSpecMatches(name, host, port, prefix) {
 				continue
 			}
 			path := filepath.Join(root, name)
@@ -357,10 +359,14 @@ func linuxGVFSMountPath(mountURI string) string {
 	return matches[0]
 }
 
-func linuxGVFSMountSpecMatches(name, host, port string) bool {
+// linuxGVFSMountSpecMatches compares a GVFS mount directory name with the
+// endpoint. GVFS percent-encodes the mount prefix (prefix=%2Fpath); a spec
+// without one is mounted at the server root, which is never a TDrive endpoint.
+func linuxGVFSMountSpecMatches(name, host, port, prefix string) bool {
 	if !strings.HasPrefix(name, "dav:") {
 		return false
 	}
+	matchedPrefix := "/"
 	var matchedHost, matchedPort string
 	for _, attribute := range strings.Split(strings.TrimPrefix(name, "dav:"), ",") {
 		key, value, ok := strings.Cut(attribute, "=")
@@ -372,9 +378,24 @@ func linuxGVFSMountSpecMatches(name, host, port string) bool {
 			matchedHost = value
 		case "port":
 			matchedPort = value
+		case "prefix":
+			unescaped, err := url.PathUnescape(value)
+			if err != nil {
+				return false
+			}
+			matchedPrefix = linuxGVFSPrefix(unescaped)
 		}
 	}
-	return matchedHost == host && matchedPort == port
+	return matchedHost == host && matchedPort == port && matchedPrefix == prefix
+}
+
+// linuxGVFSPrefix normalizes a URL path the way GVFS records a mount prefix.
+func linuxGVFSPrefix(path string) string {
+	path = strings.TrimRight(path, "/")
+	if path == "" {
+		return "/"
+	}
+	return path
 }
 
 func linuxWebDAVURI(endpoint string) string {
