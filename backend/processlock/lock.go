@@ -23,6 +23,12 @@ import (
 
 const (
 	fileMode os.FileMode = 0o600
+
+	// ReadActive probes by taking the guard for a moment. A backend starting
+	// during such a probe retries for a short while instead of reporting that
+	// another backend is already running; a real owner is still refused.
+	acquireAttempts   = 15
+	acquireRetryDelay = 20 * time.Millisecond
 )
 
 var ErrAlreadyRunning = errors.New("tdrive backend already running")
@@ -49,7 +55,7 @@ func Acquire(role string) (*Lock, error) {
 		return nil, err
 	}
 
-	f, err := createLockFile(path)
+	f, err := acquireGuard(path)
 	if err != nil {
 		return nil, err
 	}
@@ -65,6 +71,21 @@ func Acquire(role string) (*Lock, error) {
 		return nil, err
 	}
 	return &Lock{file: f, info: info}, nil
+}
+
+func acquireGuard(path string) (*os.File, error) {
+	var err error
+	for attempt := 0; attempt < acquireAttempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(acquireRetryDelay)
+		}
+		var f *os.File
+		f, err = createLockFile(path)
+		if err == nil || !errors.Is(err, ErrAlreadyRunning) {
+			return f, err
+		}
+	}
+	return nil, err
 }
 
 func createLockFile(path string) (*os.File, error) {
