@@ -75,6 +75,8 @@ export interface RuntimeEventMap {
     "photo-backup:materialize": [payload: unknown];
     "photo-backup:release": [payload: unknown];
     "photo-backup:state": [payload: unknown];
+    /** The backend attached the drive automatically at startup. */
+    "mount:state": [];
     gallery_memory_pressure: [];
     // Emitted by both phone hosts while SetKeyboardWatch is on; the payload is
     // {visible, height}. Android reports the only soft-keyboard height its

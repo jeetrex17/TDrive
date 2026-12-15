@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"runtime"
+	"time"
 )
 
 // WaitForBackendReady waits for backend construction, not just availability of
@@ -66,4 +68,16 @@ func (a *App) startAuthenticatedWork() {
 	if runtime.GOOS != "ios" && runtime.GOOS != "android" {
 		go func() { _ = a.startPhotoBackup() }()
 	}
+	// Desktop mounts are normally user-initiated. Mounting the active drive
+	// automatically keeps it available after a relaunch or an update without
+	// requiring the sidebar button.
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		a.autoMountOnce.Do(func() {
+			go func() {
+				time.Sleep(2 * time.Second)
+				a.autoMountOnStartup()
+			}()
+		})
+	}
+	slog.Debug("lifecycle: authenticated work scheduled", "auto_mount", runtime.GOOS == "darwin" || runtime.GOOS == "windows")
 }

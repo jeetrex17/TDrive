@@ -233,6 +233,51 @@ func (c *darwinConnector) nextID() uint64 {
 	return c.serial
 }
 
+// stableMountpoint returns the fixed mount directory used by single-drive
+// sessions. Keeping the path stable makes Finder sidebar entries, bookmarks
+// and open windows survive remounts; a stale mount left by a previous process
+// is detached first (the process lock guarantees no other backend owns it).
+func (c *darwinConnector) stableMountpoint(mountsDir string) (string, bool) {
+	target := filepath.Join(mountsDir, "TDrive")
+	if _, taken := c.active[target]; taken {
+		return "", false
+	}
+	info, err := os.Lstat(target)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := os.Mkdir(target, 0o700); err != nil {
+			return "", false
+		}
+		return target, true
+	}
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", false
+	}
+	inspection, err := c.inspectMount(target)
+	if err != nil {
+		return "", false
+	}
+	if inspection.mounted {
+		ctx, cancel := context.WithTimeout(context.Background(), detachTimeout)
+		err := c.runner.Run(ctx, darwinDetachPlan(target))
+		cancel()
+		if err != nil {
+			return "", false
+		}
+		after, err := c.inspectMount(target)
+		if err != nil || after.mounted {
+			return "", false
+		}
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil || len(entries) != 0 {
+		return "", false
+	}
+	if err := os.Chmod(target, 0o700); err != nil {
+		return "", false
+	}
+	return target, true
+}
+
 func (c *darwinConnector) createMountpoint() (string, error) {
 	cacheDir, err := c.userCacheDir()
 	if err != nil || !filepath.IsAbs(cacheDir) {
@@ -246,9 +291,14 @@ func (c *darwinConnector) createMountpoint() (string, error) {
 	if err := ensurePrivateDirectory(mountsDir); err != nil {
 		return "", err
 	}
-	target, err := os.MkdirTemp(mountsDir, "mount-")
-	if err != nil {
-		return "", err
+	target, ok := c.stableMountpoint(mountsDir)
+	if !ok {
+		// A second concurrent attachment or an unexpected directory falls
+		// back to the historical unique path.
+		target, err = os.MkdirTemp(mountsDir, "mount-")
+		if err != nil {
+			return "", err
+		}
 	}
 	if err := os.Chmod(target, 0o700); err != nil {
 		_ = os.Remove(target)

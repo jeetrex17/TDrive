@@ -3,6 +3,7 @@
     import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
     import { onMount } from 'svelte';
     import { notify } from '../../modules/notifications';
+    import { onRuntimeEvent } from '../../api/runtime';
     import type { MountableDrive } from '../../types';
     import { locale } from '../i18n/locale-store';
     import { translate } from '../i18n/messages';
@@ -31,6 +32,16 @@
 
     onMount(() => {
         void controller.refresh();
+        let unsubscribe = () => {};
+        try {
+            unsubscribe = onRuntimeEvent('mount:state', () => {
+                void controller.refresh();
+            });
+        } catch {
+            // Events are unavailable in the browser preview; the mount button
+            // still refreshes when the component opens.
+        }
+        return unsubscribe;
     });
 
     const mountAction = $derived(translate('mount', $locale));
