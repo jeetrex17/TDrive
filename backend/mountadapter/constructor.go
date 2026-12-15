@@ -38,6 +38,9 @@ type Config struct {
 	StagingParentRoot    *os.Root
 	StagingRootRelative  string
 	LegacyStagingRoots   []string
+	// SharedStagingRoots are old staging folders another TDrive install may
+	// still use: read for journaled stages, never counted or pruned.
+	SharedStagingRoots   []string
 	Resolver             Resolver
 	Remote               mountwrite.Remote
 	Cache                SnapshotCache
@@ -131,6 +134,7 @@ func buildCoordinator(ctx context.Context, config Config) (*mountwrite.Coordinat
 		ParentRoot:        config.StagingParentRoot,
 		RootRelative:      config.StagingRootRelative,
 		LegacyRoots:       config.LegacyStagingRoots,
+		SharedLegacyRoots: config.SharedStagingRoots,
 		MaxObjectBytes:    positiveInt64(config.MaxObjectBytes, defaultMaxObjectBytes),
 		MaxAggregateBytes: positiveInt64(config.MaxAggregateBytes, defaultMaxObjectBytes),
 		MaxConcurrent:     positiveInt(config.MaxConcurrentStaging, 1),

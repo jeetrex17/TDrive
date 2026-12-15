@@ -464,6 +464,71 @@ func TestDiskStagingStoreRecoversAndRemovesLegacyStagedFiles(t *testing.T) {
 	}
 }
 
+func TestDiskStagingStoreReadsSharedLegacyRootWithoutCountingOrPruning(t *testing.T) {
+	sharedRoot := filepath.Join(t.TempDir(), "installed", "TDrive", "mount-staging", "42")
+	newRoot := filepath.Join(t.TempDir(), "portable", "TDrive", "mount-staging", "42")
+	if err := os.MkdirAll(sharedRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	othersStage := filepath.Join(sharedRoot, stagingKey("installed-copy-pending"))
+	if err := os.WriteFile(othersStage, []byte("installed copy's pending write"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("journaled before the upgrade")
+	key := stagingKey("own-pending")
+	ownStage := filepath.Join(sharedRoot, key)
+	if err := os.WriteFile(ownStage, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewDiskStagingStore(DiskStagingConfig{
+		Root:              newRoot,
+		SharedLegacyRoots: []string{sharedRoot},
+		MaxObjectBytes:    1 << 20,
+		MaxAggregateBytes: 2 << 20,
+		MaxConcurrent:     1,
+	})
+	if err != nil {
+		t.Fatalf("new staging store: %v", err)
+	}
+	defer store.Close()
+	if got := store.UsedBytes(); got != 0 {
+		t.Fatalf("used bytes = %d, want 0 for a folder another install uses", got)
+	}
+	if removed := store.PruneLegacy(map[string]struct{}{}); removed != 0 {
+		t.Fatalf("PruneLegacy removed %d files from a shared folder", removed)
+	}
+	if _, err := os.Stat(othersStage); err != nil {
+		t.Fatalf("installed copy's stage was touched: %v", err)
+	}
+	digest := sha256.Sum256(payload)
+	staged := StagedObject{
+		Key: key, Path: ownStage,
+		PlaintextSize: int64(len(payload)), StoredSize: int64(len(payload)),
+		SHA256: digest, StoredSHA256: digest,
+	}
+	reader, err := store.Open(staged)
+	if err != nil {
+		t.Fatalf("open journaled stage in shared folder: %v", err)
+	}
+	got, err := io.ReadAll(reader)
+	closeErr := reader.Close()
+	if err != nil || closeErr != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("read journaled stage: read=%v close=%v equal=%v", err, closeErr, bytes.Equal(got, payload))
+	}
+	if err := store.Remove(context.Background(), staged); err != nil {
+		t.Fatalf("remove journaled stage: %v", err)
+	}
+	if _, err := os.Lstat(ownStage); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journaled stage remains: %v", err)
+	}
+	if _, err := os.Stat(othersStage); err != nil {
+		t.Fatalf("installed copy's stage was removed: %v", err)
+	}
+	if got := store.UsedBytes(); got != 0 {
+		t.Fatalf("used bytes after removal = %d, want 0", got)
+	}
+}
+
 func TestDiskStagingStoreRejectsSymlinkedLegacyStageFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("creating symlinks may require elevated privileges on Windows")

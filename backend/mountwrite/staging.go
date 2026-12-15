@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -33,6 +34,10 @@ type DiskStagingConfig struct {
 	ParentRoot        *os.Root
 	RootRelative      string
 	LegacyRoots       []string
+	// SharedLegacyRoots are older staging folders that another TDrive install
+	// may still be using. Stages the journal names there can be opened and
+	// removed, but these folders are never counted against the quota or pruned.
+	SharedLegacyRoots []string
 	MaxObjectBytes    int64
 	MaxAggregateBytes int64
 	MaxConcurrent     int
@@ -45,10 +50,11 @@ type DiskStagingStore struct {
 	scratch           *mountscratch.Store
 	memoryBudget      *memorylimit.Budget
 
-	legacyMu    sync.Mutex
-	legacyRoots []string
-	legacyFiles map[string]int64
-	legacyBytes int64
+	legacyMu          sync.Mutex
+	legacyRoots       []string
+	sharedLegacyRoots []string
+	legacyFiles       map[string]int64
+	legacyBytes       int64
 }
 
 // NewDiskStagingStore creates a private, quota-bounded staging store and
@@ -68,6 +74,12 @@ func NewDiskStagingStore(config DiskStagingConfig) (*DiskStagingStore, error) {
 		return nil, fmt.Errorf("create staging scratch store: %w", err)
 	}
 	legacyRoots, legacyFiles, legacyBytes := inspectLegacyStagingRoots(scratch.Root(), config.LegacyRoots)
+	sharedRoots, _, _ := inspectLegacyStagingRoots(scratch.Root(), config.SharedLegacyRoots)
+	for _, shared := range sharedRoots {
+		if !slices.ContainsFunc(legacyRoots, func(root string) bool { return sameStagingPath(root, shared) }) {
+			legacyRoots = append(legacyRoots, shared)
+		}
+	}
 	return &DiskStagingStore{
 		maxObjectBytes:    config.MaxObjectBytes,
 		maxAggregateBytes: config.MaxAggregateBytes,
@@ -75,6 +87,7 @@ func NewDiskStagingStore(config DiskStagingConfig) (*DiskStagingStore, error) {
 		scratch:           scratch,
 		memoryBudget:      memorylimit.ProcessBudget(),
 		legacyRoots:       legacyRoots,
+		sharedLegacyRoots: sharedRoots,
 		legacyFiles:       legacyFiles,
 		legacyBytes:       legacyBytes,
 	}, nil
@@ -504,8 +517,18 @@ func (s *DiskStagingStore) removeLegacyStagedFile(rootPath, key string) error {
 	if err := root.Remove(key); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove legacy staged file: %w", err)
 	}
-	s.forgetLegacyFile(legacyPath, info.Size())
+	fallbackSize := info.Size()
+	if s.isSharedLegacyRoot(rootPath) {
+		// Shared folders were never counted, so removing one of their files
+		// must not lower the quota used by this install's own stages.
+		fallbackSize = 0
+	}
+	s.forgetLegacyFile(legacyPath, fallbackSize)
 	return nil
+}
+
+func (s *DiskStagingStore) isSharedLegacyRoot(rootPath string) bool {
+	return slices.ContainsFunc(s.sharedLegacyRoots, func(root string) bool { return sameStagingPath(root, rootPath) })
 }
 
 // forgetLegacyFile stops counting a legacy file against the staging quota.

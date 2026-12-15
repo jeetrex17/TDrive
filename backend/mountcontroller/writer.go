@@ -105,6 +105,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 	}()
 
 	plaintextNewFiles := mountPlaintextNewFiles(drive.ID)
+	legacyRoots, sharedRoots := writerStagingRootSets(cacheRoot, drive.ID)
 
 	canonical, err := mountadapter.New(ctx, mountadapter.Config{
 		DriveID: drive.ID,
@@ -119,7 +120,8 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 		StagingRoot:          writerStagingRoot(cacheRoot, drive.ID),
 		StagingParentRoot:    cacheRootHandle,
 		StagingRootRelative:  filepath.Join("mount-staging", strconv.FormatInt(drive.ID, 10)),
-		LegacyStagingRoots:   writerLegacyStagingRoots(cacheRoot, drive.ID),
+		LegacyStagingRoots:   legacyRoots,
+		SharedStagingRoots:   sharedRoots,
 		Resolver:             resolver,
 		Remote:               remote,
 		Cache:                filesystem,
@@ -190,6 +192,52 @@ func writerLegacyStagingRoots(cacheRoot string, driveID int64) []string {
 		}
 	}
 	return roots
+}
+
+// writerPortableRoot reports the active portable folder. Tests replace it.
+var writerPortableRoot = datadir.PortableRoot
+
+// writerStagingRootSets splits the old staging folders into the ones this
+// install owns, which recovery may count and prune, and the pre-custom-cache
+// folder when it can belong to another install, which is only read so the
+// stages this install's journal names stay recoverable.
+func writerStagingRootSets(cacheRoot string, driveID int64) (owned, shared []string) {
+	userRoot, ownsUserRoot := userCacheStagingRoot(driveID)
+	for _, root := range writerLegacyStagingRoots(cacheRoot, driveID) {
+		if userRoot != "" && !ownsUserRoot && sameMountStagingPath(root, userRoot) {
+			shared = append(shared, root)
+			continue
+		}
+		owned = append(owned, root)
+	}
+	return owned, shared
+}
+
+// userCacheStagingRoot returns the staging folder used before custom cache
+// support and whether it belongs to this install. A portable install or a
+// separate Windows profile has another default cache, so that folder is the
+// regular install's live staging and its unfinished writes must survive.
+func userCacheStagingRoot(driveID int64) (string, bool) {
+	userCacheRoot, err := os.UserCacheDir()
+	if err != nil {
+		return "", false
+	}
+	root := writerLegacyStagingRoot(userCacheRoot, driveID)
+	if writerPortableRoot() != "" {
+		return root, false
+	}
+	defaultCache, err := datadir.DefaultCachePath()
+	if err != nil {
+		return root, false
+	}
+	legacyCache := filepath.Join(userCacheRoot, "TDrive")
+	if sameMountStagingPath(defaultCache, legacyCache) {
+		return root, true
+	}
+	if resolved, err := filepath.EvalSymlinks(legacyCache); err == nil && sameMountStagingPath(defaultCache, resolved) {
+		return root, true
+	}
+	return root, false
 }
 
 func sameMountStagingPath(left, right string) bool {

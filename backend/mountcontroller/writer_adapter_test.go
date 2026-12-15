@@ -175,6 +175,37 @@ func TestWriterLegacyStagingRootsIncludesPendingPreviousCustomVolume(t *testing.
 	t.Fatalf("legacy staging roots = %#v, want previous custom root %q so durable mount-write journal paths remain recoverable", roots, previousStagingRoot)
 }
 
+func TestWriterStagingRootSetsOnlyReadsUserCacheRootOfAnotherInstall(t *testing.T) {
+	userCacheRoot, err := os.UserCacheDir()
+	if err != nil {
+		t.Skipf("user cache directory unavailable: %v", err)
+	}
+	datadir.SetCache(t.TempDir())
+	t.Cleanup(func() { datadir.SetCache("") })
+	cacheDirectory, err := datadir.CacheDir()
+	if err != nil {
+		t.Fatalf("resolve test cache directory: %v", err)
+	}
+	previous := writerPortableRoot
+	writerPortableRoot = func() string { return filepath.Join(cacheDirectory, "portable") }
+	t.Cleanup(func() { writerPortableRoot = previous })
+
+	const driveID int64 = 42
+	userRoot := writerLegacyStagingRoot(userCacheRoot, driveID)
+	owned, shared := writerStagingRootSets(cacheDirectory, driveID)
+	for _, root := range owned {
+		if sameMountStagingPath(root, userRoot) {
+			t.Fatalf("owned staging roots = %#v include the installed copy's folder %q", owned, userRoot)
+		}
+	}
+	for _, root := range shared {
+		if sameMountStagingPath(root, userRoot) {
+			return
+		}
+	}
+	t.Fatalf("shared staging roots = %#v, want %q so journaled stages stay readable", shared, userRoot)
+}
+
 func TestMountPlaintextNewFilesFollowsSavedPreference(t *testing.T) {
 	datadir.Set(t.TempDir())
 	t.Cleanup(func() { datadir.Set("") })
