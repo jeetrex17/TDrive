@@ -107,9 +107,10 @@ func TrashEntryByID(db *sql.DB, channelID int64, objectID string) (TrashEntry, e
 }
 
 // queryTrashEntries runs the shared projection with a caller-supplied tail. The
-// size join is left outer because a folder entry has no files row; SQLite's
-// two-argument max picks plaintext size over stored size for encrypted files,
-// which is the size the user recognises.
+// size join is left outer because a folder entry has no files row. An encrypted
+// file reports its plaintext size, the size the user recognises; its stored
+// size is always larger (stream header plus a tag per chunk), so taking the
+// larger of the two would show the ciphertext size instead.
 func queryTrashEntries(db *sql.DB, channelID int64, tail string, args ...any) ([]TrashEntry, error) {
 	if db == nil {
 		return nil, fmt.Errorf("projection: list trash: db is nil")
@@ -121,7 +122,8 @@ func queryTrashEntries(db *sql.DB, channelID int64, tail string, args ...any) ([
 		SELECT entry.object_id, entry.object_kind, entry.original_parent_id,
 		       entry.original_name, entry.original_revision, entry.deleted_at,
 		       entry.purge_after, entry.op_id,
-		       COALESCE(MAX(file.plaintext_size, file.size), 0),
+		       COALESCE(CASE WHEN file.encrypted=1 AND file.plaintext_size>0
+		                     THEN file.plaintext_size ELSE file.size END, 0),
 		       COALESCE(file.revision, 0), COALESCE(file.encrypted, 0)
 		FROM trash_entries entry
 		LEFT JOIN files file
