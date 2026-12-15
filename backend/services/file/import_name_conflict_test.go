@@ -3,7 +3,9 @@ package file
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
+	"strings"
 	"slices"
 	"testing"
 
@@ -49,6 +51,56 @@ func TestRunImportRenamesFolderNextToCaseVariant(t *testing.T) {
 	names := childFolderNames(t, db, personalChannelID, "")
 	if !slices.Contains(names, "photos") || !slices.Contains(names, "Photos (2)") {
 		t.Fatalf("root folders = %v, want photos and Photos (2)", names)
+	}
+}
+
+func TestRunImportRenamesSubfolderNextToCaseVariant(t *testing.T) {
+	svc, db, _, _ := newTestService(t)
+	svc.CreateFolder = testFolderCreator(db)
+	root := filepath.Join(t.TempDir(), "Album")
+	mkfile(t, filepath.Join(root, "Docs", "a.txt"), "a")
+	mkfile(t, filepath.Join(root, "docs", "b.txt"), "b")
+	if _, err := os.Stat(filepath.Join(root, "Docs", "b.txt")); err == nil {
+		t.Skip("the file system ignores case")
+	}
+	if err := svc.RunImport(context.Background(), personalChannelID, []string{root}, "", false, false); err != nil {
+		t.Fatalf("RunImport: %v", err)
+	}
+
+	album, found, err := projection.LiveDirentByName(db, personalChannelID, projection.RootParent, "Album")
+	if err != nil || !found {
+		t.Fatalf("imported Album folder: found=%v err=%v", found, err)
+	}
+	names := childFolderNames(t, db, personalChannelID, album.ObjectID)
+	if len(names) != 2 {
+		t.Fatalf("subfolders = %v, want two", names)
+	}
+	renamed := 0
+	for _, name := range names {
+		if strings.Contains(name, "(folder ") {
+			t.Fatalf("subfolders = %v, want a free name instead of an alias", names)
+		}
+		if strings.HasSuffix(name, " (2)") {
+			renamed++
+		}
+	}
+	if renamed != 1 {
+		t.Fatalf("subfolders = %v, want exactly one renamed to \"... (2)\"", names)
+	}
+}
+
+func TestStripArchiveRootIgnoresCase(t *testing.T) {
+	for rel, want := range map[string]string{
+		"Backup/a.txt":     "a.txt",
+		"backup/b.txt":     "b.txt",
+		"BACKUP/sub/c.txt": "sub/c.txt",
+		"backup":           "",
+		"other/d.txt":      "other/d.txt",
+		"Backups/e.txt":    "Backups/e.txt",
+	} {
+		if got := stripArchiveRoot(rel, "Backup"); got != want {
+			t.Errorf("stripArchiveRoot(%q, Backup) = %q, want %q", rel, got, want)
+		}
 	}
 }
 

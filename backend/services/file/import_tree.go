@@ -145,13 +145,13 @@ func (s *Service) importTreeFolder(ctx context.Context, parentID, name string, t
 			return entry.ObjectID, entry.DisplayName, nil
 		}
 	}
-	if topLevel {
-		freeName, err := s.nextFreeImportFolderName(tasks.channelID, parentID, name)
-		if err != nil {
-			return "", "", err
-		}
-		name = freeName
+	// Subfolders need a free name too: an archive or a case-sensitive source
+	// can hold both "Docs" and "docs", or a file and a folder of one name.
+	freeName, err := s.nextFreeImportFolderName(tasks.channelID, parentID, name)
+	if err != nil {
+		return "", "", err
 	}
+	name = freeName
 	id, err := s.CreateFolder(ctx, tasks.channelID, name, parentID)
 	if err != nil {
 		return "", "", err
@@ -161,7 +161,7 @@ func (s *Service) importTreeFolder(ctx context.Context, parentID, name string, t
 }
 
 // nextFreeImportFolderName returns name, or the first free "name (k)", for
-// a top-level imported folder. It compares the projection's portable,
+// an imported folder. It compares the projection's portable,
 // case-folded key against every live sibling, files included, so importing
 // "Photos" next to "photos" or next to a file named "Photos" creates
 // "Photos (2)" instead of a folder the projection can only show under an

@@ -99,14 +99,16 @@ func stripArchiveRoot(rel, root string) string {
 	if root == "" {
 		return rel
 	}
-	if rel == root {
+	// archiveDuplicateRoot matches the root ignoring case, and some zip tools
+	// write "Backup/a" beside "backup/b"; strip every spelling of it.
+	first, rest, hasSlash := strings.Cut(rel, "/")
+	if !strings.EqualFold(first, root) {
+		return rel
+	}
+	if !hasSlash {
 		return ""
 	}
-	prefix := root + "/"
-	if strings.HasPrefix(rel, prefix) {
-		return strings.TrimPrefix(rel, prefix)
-	}
-	return rel
+	return rest
 }
 
 // archiveFolderName is the folder name an extracted archive imports into: its
