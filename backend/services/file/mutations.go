@@ -197,6 +197,16 @@ func (s *Service) Rename(ctx context.Context, channelID int64, msgID int, newNam
 	if err := s.requireOwnerForShared(ctx, channelID, msgID, "rename"); err != nil {
 		return err
 	}
+	objectID := fmt.Sprintf("%s%d", projection.FileIDPrefix, msgID)
+	parent, err := projection.FileParent(s.DB, channelID, int64(msgID))
+	if err != nil {
+		return fmt.Errorf("File not found")
+	}
+	if taken, err := s.fileNameTaken(channelID, parent, newName, objectID); err != nil {
+		return err
+	} else if taken {
+		return fmt.Errorf("'%s' already exists in this folder", newName)
+	}
 
 	op := projection.Op{
 		Type: projection.OpRename,
@@ -241,6 +251,16 @@ func (s *Service) Move(ctx context.Context, channelID int64, msgID int, newParen
 	if err := s.requireOwnerForShared(ctx, channelID, msgID, "move"); err != nil {
 		return err
 	}
+	objectID := fmt.Sprintf("%s%d", projection.FileIDPrefix, msgID)
+	if entry, found, err := projection.DirentByID(s.DB, channelID, objectID); err != nil {
+		return err
+	} else if found {
+		if taken, err := s.fileNameTaken(channelID, parent, entry.DisplayName, objectID); err != nil {
+			return err
+		} else if taken {
+			return fmt.Errorf("'%s' already exists in the destination folder", entry.DisplayName)
+		}
+	}
 	op := projection.Op{
 		Type:   projection.OpMove,
 		Obj:    fmt.Sprintf("%s%d", projection.FileIDPrefix, msgID),
@@ -248,6 +268,23 @@ func (s *Service) Move(ctx context.Context, channelID int64, msgID int, newParen
 	}
 	_, err = s.emit(ctx, channelID, op)
 	return err
+}
+
+// fileNameTaken reports whether a live sibling other than self already uses
+// name under parentID. It compares the projection's portable, case-folded key,
+// so "notes.txt" collides with "Notes.txt" and with a folder of that name.
+// Without this check the operation is still sent, and the projection shows
+// the file under a generated alias. A name the portable rules reject is left
+// to the projection's own aliasing.
+func (s *Service) fileNameTaken(channelID int64, parentID, name, self string) (bool, error) {
+	entry, found, err := projection.LiveDirentByName(s.DB, channelID, parentID, projection.PortableFileName(strings.TrimSpace(name), 1))
+	if errors.Is(err, projection.ErrInvalidPortableName) {
+		return false, nil
+	}
+	if err != nil || !found {
+		return false, err
+	}
+	return entry.ObjectID != self, nil
 }
 
 // Delete moves one file into the trash. Nothing leaves Telegram here: the
