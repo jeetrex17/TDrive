@@ -16,6 +16,9 @@ type blockCache struct {
 	lru      *list.List
 	budget   *memorylimit.Budget
 	closed   bool
+
+	// unregister removes the budget reclaimer added by registerReclaimer.
+	unregister func()
 }
 
 type cacheEntry struct {
@@ -209,10 +212,62 @@ func (c *blockCache) clear() {
 		return
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	unregister := c.unregister
+	c.unregister = nil
 	c.closed = true
 	for c.lru.Len() > 0 {
 		c.evictOneLocked()
+	}
+	c.mu.Unlock()
+	if unregister != nil {
+		unregister()
+	}
+}
+
+// registerReclaimer lets non-blocking admissions on the cache's budget (image
+// decode and HLS segment reservations) evict cached blocks instead of failing
+// while the cache holds memory it can drop. clear removes the registration.
+func (c *blockCache) registerReclaimer() {
+	if c == nil || c.budget == nil {
+		return
+	}
+	unregister := c.budget.AddReclaimer(c.reclaim)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.unregister != nil {
+		defer unregister()
+		return
+	}
+	c.unregister = unregister
+}
+
+// reclaim evicts cached blocks LRU-first until need bytes fit in the budget.
+// It does nothing when the memory held by other work leaves too little room
+// even with an empty cache. Blocks still being copied keep their charge until
+// their reader finishes.
+func (c *blockCache) reclaim(need uint64) {
+	if c == nil || c.budget == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	limit := c.budget.Limit()
+	used := c.budget.Used()
+	var others uint64
+	if held := uint64(c.used); used > held {
+		others = used - held
+	}
+	if others > limit || need > limit-others {
+		return
+	}
+	for {
+		used = c.budget.Used()
+		if used <= limit && need <= limit-used {
+			return
+		}
+		if !c.evictOneLocked() {
+			return
+		}
 	}
 }
 

@@ -80,6 +80,7 @@ func NewService(cfg Config) *Service {
 		accountID:     cfg.AccountID,
 		rangeCache:    newBudgetedBlockCache(defaultRangeCacheBytes, memorylimit.ProcessBudget()),
 	}
+	s.rangeCache.registerReclaimer()
 	if s.thumbGen == nil {
 		s.thumbGen = NewMPVThumbnailGenerator()
 	}

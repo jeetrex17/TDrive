@@ -22,7 +22,7 @@ const (
 func (s *Service) admitViewerImage(ctx context.Context, session *Session, allowPreview bool) error {
 	mime, pixelBytes, err := admitImage(ctx, session, session.Name(), s.imageLimits)
 	if err == nil {
-		if reservation, ok := memorylimit.ProcessBudget().TryReserve(pixelBytes); ok {
+		if reservation, ok := memorylimit.ProcessBudget().TryReserveReclaiming(pixelBytes); ok {
 			session.imageReservation = reservation
 			session.mimeType = mime
 			return nil
@@ -41,7 +41,7 @@ func (s *Service) admitViewerImage(ctx context.Context, session *Session, allowP
 		clear(preview)
 		return err
 	}
-	reservation, ok := memorylimit.ProcessBudget().TryReserve(previewPixelBytes)
+	reservation, ok := memorylimit.ProcessBudget().TryReserveReclaiming(previewPixelBytes)
 	if !ok {
 		clear(preview)
 		return fmt.Errorf("%w: resized preview needs %d decoded bytes", ErrImageMemoryBudget, previewPixelBytes)

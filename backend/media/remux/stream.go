@@ -239,7 +239,7 @@ func (s *Stream) SegmentBudgeted(ctx context.Context, rendition string, index in
 	if err != nil {
 		return nil, err
 	}
-	sourceReservation, ok := memorylimit.ProcessBudget().TryReserve(sourceBytes)
+	sourceReservation, ok := memorylimit.ProcessBudget().TryReserveReclaiming(sourceBytes)
 	if !ok {
 		return nil, fmt.Errorf("%w: source cluster range needs %d bytes", ErrMemoryBudgetExceeded, sourceBytes)
 	}

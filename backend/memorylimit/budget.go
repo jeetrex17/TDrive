@@ -22,6 +22,10 @@ type Budget struct {
 	cond  *sync.Cond
 	limit uint64
 	used  uint64
+
+	// reclaimers are consulted only by TryReserveReclaiming.
+	reclaimMu  sync.Mutex
+	reclaimers []*reclaimerEntry
 }
 
 // Reservation represents bytes admitted by a Budget. Release is idempotent;

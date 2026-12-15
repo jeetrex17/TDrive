@@ -190,7 +190,7 @@ func mediaSegmentBudgeted(
 	if err != nil {
 		return nil, err
 	}
-	outputReservation, ok := budget.TryReserve(estimatedBytes)
+	outputReservation, ok := budget.TryReserveReclaiming(estimatedBytes)
 	if !ok {
 		return nil, fmt.Errorf(
 			"%w: segment %d needs %d output bytes while %d source bytes remain live",
