@@ -261,7 +261,17 @@
         try {
             await useDefaultCacheLocation();
             cacheLocationChanged = false;
-            cacheLocationStatus = 'Restart TDrive to use the new location.';
+            // Show the folder in use again instead of a choice that was just
+            // dropped, and ask for a restart only when one is still needed.
+            let pendingRestart = true;
+            try {
+                const current = await getCacheLocation();
+                cacheLocation = current;
+                pendingRestart = current.pending_restart === true;
+            } catch {
+                // The default is saved; keep the restart hint to be safe.
+            }
+            cacheLocationStatus = pendingRestart ? 'Restart TDrive to use the new location.' : '';
         } catch (cause) {
             cacheLocationError = cause instanceof Error ? cause.message : String(cause);
         } finally {

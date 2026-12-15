@@ -543,12 +543,47 @@ describe('SettingsWindow', () => {
         await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('/mnt/new-cache/TDrive'));
         await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
 
+        // The custom folder stays active until restart; the default is now saved.
+        cacheLocationApi.getCacheLocation.mockResolvedValue({
+            directory: '/mnt/fast-cache/TDrive',
+            base: '/mnt/fast-cache',
+            pending_restart: true,
+        });
         host?.querySelector<HTMLButtonElement>('#settings-cache-location-default')?.click();
         await vi.waitFor(() => expect(cacheLocationApi.useDefaultCacheLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('/mnt/fast-cache/TDrive'));
+        expect(host?.querySelector('#settings-cache-location-path')?.textContent).not.toContain('/mnt/new-cache');
         await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-status')?.textContent).toBe('Restart TDrive to use the new location.'));
 
         host?.querySelector<HTMLButtonElement>('#settings-cache-location-open')?.click();
         await vi.waitFor(() => expect(cacheLocationApi.openCacheLocation).toHaveBeenCalledOnce());
+    });
+
+    it('drops the restart hint when Use default returns to the default folder in use', async () => {
+        cacheLocationApi.isMobilePlatform.mockReturnValue(false);
+        cacheLocationApi.getCacheLocation.mockResolvedValue({
+            directory: '/home/test/.cache/TDrive',
+            base: '',
+        });
+        cacheLocationApi.getCacheLocationStartupIssue.mockResolvedValue('');
+        cacheLocationApi.selectCacheLocation.mockResolvedValue({
+            directory: '/mnt/new-cache/TDrive',
+            base: '/mnt/new-cache',
+        });
+        cacheLocationApi.useDefaultCacheLocation.mockResolvedValue(undefined);
+        setup();
+        openSettings('storage');
+        await settle();
+
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-change')).not.toBeNull());
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-change')?.click();
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('/mnt/new-cache/TDrive'));
+
+        host?.querySelector<HTMLButtonElement>('#settings-cache-location-default')?.click();
+        await vi.waitFor(() => expect(cacheLocationApi.useDefaultCacheLocation).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(host?.querySelector('#settings-cache-location-path')?.textContent).toContain('(default)'));
+        expect(host?.querySelector('#settings-cache-location-path')?.textContent).not.toContain('/mnt/new-cache');
+        expect(host?.querySelector('#settings-cache-location-status')).toBeNull();
     });
 
     it('saves a memory profile and reports the effective limit', async () => {
