@@ -23,6 +23,10 @@
     const retryCount = $derived(failures.filter((failure) => failure.retryable).length);
     // Lost receipts get their own, confirmed resend: the file may already be there.
     const unconfirmedCount = $derived(onRetryUnconfirmed ? failures.filter(isUnconfirmedUploadFailure).length : 0);
+    // Focus the first action that can be used: a disabled Retry cannot take it.
+    const initialFocus = $derived(retryCount > 0 ? '#retry-failed-uploads'
+        : unconfirmedCount > 0 ? '#retry-unconfirmed-uploads'
+        : '#close-failed-uploads');
     let confirmingUnconfirmed = $state(false);
     const checkCount = $derived(failures.filter((failure) => statusFor(failure).tone === 'warning').length);
     const pages = $derived(Math.max(1, Math.ceil(failures.length / PAGE_SIZE)));
@@ -87,7 +91,7 @@
     title={$desktopCopy('Failed uploads')}
     titleId="failed-uploads-title"
     {subtitle}
-    initialFocus="#retry-failed-uploads"
+    {initialFocus}
     restoreFocus="#file-list"
     onClose={onClose}
 >
@@ -138,7 +142,7 @@
     {#if $view.error}<p class="failed-upload-error" role="alert">{$view.error}</p>{/if}
     </div>
     {#snippet actions()}
-        <button class="secondary-btn" type="button" onclick={onClose}>{$desktopCopy('Close')}</button>
+        <button id="close-failed-uploads" class="secondary-btn" type="button" onclick={onClose}>{$desktopCopy('Close')}</button>
         {#if unconfirmedCount > 0}
             <button id="retry-unconfirmed-uploads" class="secondary-btn" type="button" disabled={$view.busy}
                 onclick={() => { if (confirmingUnconfirmed) onRetryUnconfirmed?.(); else confirmingUnconfirmed = true; }}>

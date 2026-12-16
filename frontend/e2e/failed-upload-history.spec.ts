@@ -1,6 +1,6 @@
 import { bootTDrive, byFirstArg, deferred, expect, resolves, test } from './wails-mock';
 
-test('Activity keeps failed upload details through a restart until history is cleared', async ({ page }) => {
+test('Activity keeps failed upload details and retry through a restart until history is cleared', async ({ page }) => {
     const parent = 'd:archive';
     const reason = 'Connection unavailable before sending';
     const paths = ['/tmp/private-source/accepted.txt', '/tmp/private-source/retry.txt'];
@@ -46,17 +46,18 @@ test('Activity keeps failed upload details through a restart until history is cl
     await expect(batch).toBeVisible();
     await batch.click();
     await expect(activity.getByRole('heading', { name: "Upload to Archive didn't finish" })).toBeVisible();
-    await expect(activity.getByText('To retry, upload these files again.')).toBeVisible();
+    await expect(activity.getByText('To retry, upload these files again.')).toHaveCount(0);
     await expect(failedFile).toContainText(reason);
     await expect(failedFile).toContainText('2 KB');
     await expect(files.getByText('accepted.txt', { exact: true })).toHaveCount(0);
-    await expect(retry).toHaveCount(0);
+    await expect(retry).toBeVisible();
     expect(await mock.calls('RetryUploadToDriveFS')).toEqual([]);
     expect(await mock.calls('UploadToDriveFS')).toEqual([]);
 
     await activity.getByRole('button', { name: 'Clear history', exact: true }).click();
     await activity.getByRole('button', { name: 'Clear', exact: true }).click();
     await expect(batch).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
 
     await page.reload();
     await page.locator('#notif-bell').click();

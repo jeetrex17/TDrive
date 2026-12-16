@@ -42,6 +42,7 @@ func (a *App) stageMobileUploadPaths(ctx context.Context, paths []string, encryp
 	selected := make([]string, len(paths))
 	copy(selected, paths)
 	staged := make([]string, 0)
+	origins := make(map[string]string)
 	resolved := make(map[string]string)
 	for i, path := range paths {
 		if prior, ok := resolved[path]; ok {
@@ -50,26 +51,125 @@ func (a *App) stageMobileUploadPaths(ctx context.Context, paths []string, encryp
 		}
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() {
-			a.removeUploadSourceCopies(staged)
+			a.abandonStagedUploadSources(staged, origins)
 			if err != nil {
 				return nil, nil, fmt.Errorf("inspect upload source: %w", err)
 			}
 			return nil, nil, fmt.Errorf("upload source is not a regular file")
 		}
-		if info.Size() <= fileservice.MinResumableUploadBytes {
+		// A retained copy from an earlier attempt is already durable.
+		if info.Size() <= fileservice.MinResumableUploadBytes || isUploadSourceCopy(path) {
 			continue
 		}
 		pickerCopy := a.transfers.takePickerSource(path)
 		stage, err := stageMobileUploadSource(ctx, path, info, pickerCopy)
 		if err != nil {
-			a.removeUploadSourceCopies(staged)
+			a.abandonStagedUploadSources(staged, origins)
 			return nil, nil, err
 		}
 		selected[i] = stage
 		resolved[path] = stage
+		origins[stage] = path
 		staged = append(staged, stage)
 	}
 	return selected, staged, nil
+}
+
+// abandonStagedUploadSources runs when staging fails and every input is
+// reported as not sent. Copies whose picker original is gone are kept for retry.
+func (a *App) abandonStagedUploadSources(staged []string, origins map[string]string) {
+	for _, stage := range staged {
+		if original := origins[stage]; original != "" && pickerSourceGone(original) {
+			a.transfers.retainUploadSource(original, stage)
+			continue
+		}
+		a.removeUploadSourceCopies([]string{stage})
+	}
+}
+
+// resolveRetainedUploadSources points a retry of a failed pick at its staged copy.
+func (a *App) resolveRetainedUploadSources(paths []string) []string {
+	selected := make([]string, len(paths))
+	copy(selected, paths)
+	for i, path := range paths {
+		stage, ok := a.transfers.retainedUploadSource(path)
+		if !ok {
+			continue
+		}
+		// A new pick reused the path: send the new file, drop the old copy.
+		if !pickerSourceGone(path) {
+			if old, taken := a.transfers.takeRetainedUploadSource(path); taken {
+				a.releaseRetainedUploadSources([]string{old})
+			}
+			continue
+		}
+		if info, err := os.Lstat(stage); err != nil || !info.Mode().IsRegular() {
+			a.transfers.takeRetainedUploadSource(path)
+			continue
+		}
+		selected[i] = stage
+	}
+	return selected
+}
+
+// settleStagedUploadSources keeps a staged copy while its input can still be
+// retried and its picker original is gone. Other copies are released.
+func (a *App) settleStagedUploadSources(svc *fileservice.Service, originals, selected []string, failures []fileservice.UploadFailure, err error) {
+	retry := make(map[int]bool, len(failures))
+	for _, failure := range failures {
+		if failure.Retryable || failure.Code == "outcome_unknown" {
+			retry[failure.Index] = true
+		}
+	}
+	// An error that names no file leaves every outcome unknown in the app.
+	if err != nil && len(failures) == 0 {
+		for i := range selected {
+			retry[i] = true
+		}
+	}
+	keep := make(map[string]string)
+	copies := make([]string, 0)
+	seen := make(map[string]bool)
+	for i, path := range selected {
+		if i >= len(originals) || path == originals[i] || !isUploadSourceCopy(path) {
+			continue
+		}
+		if !seen[path] {
+			seen[path] = true
+			copies = append(copies, path)
+		}
+		if retry[i] && pickerSourceGone(originals[i]) {
+			keep[path] = originals[i]
+		}
+	}
+	release := make([]string, 0, len(copies))
+	for _, path := range copies {
+		if original, ok := keep[path]; ok {
+			a.transfers.retainUploadSource(original, path)
+			continue
+		}
+		a.transfers.forgetRetainedUploadCopy(path)
+		release = append(release, path)
+	}
+	a.releaseUnreferencedUploadSources(svc, release)
+}
+
+// releaseRetainedUploadSources leaves copies to the startup sweep when the
+// file service is unavailable.
+func (a *App) releaseRetainedUploadSources(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	svc := a.fileService()
+	if svc == nil {
+		return
+	}
+	a.releaseUnreferencedUploadSources(svc, paths)
+}
+
+func pickerSourceGone(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
 }
 
 func stageMobileUploadSource(ctx context.Context, source string, before os.FileInfo, move bool) (string, error) {
@@ -237,15 +337,10 @@ func removeUploadSourceCopy(path string) error {
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(root, path)
-	if err != nil || filepath.IsAbs(rel) {
+	dir, ok := uploadSourceCopyDir(root, path)
+	if !ok {
 		return nil
 	}
-	parts := strings.Split(rel, string(filepath.Separator))
-	if len(parts) != 2 || !strings.HasPrefix(parts[0], "source-") || parts[1] == "" || parts[1] == "." || parts[1] == ".." {
-		return nil
-	}
-	dir := filepath.Join(root, parts[0])
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -265,11 +360,34 @@ func removeUploadSourceCopy(path string) error {
 	return nil
 }
 
+func uploadSourceCopyDir(root, path string) (string, bool) {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || filepath.IsAbs(rel) {
+		return "", false
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) != 2 || !strings.HasPrefix(parts[0], "source-") || parts[1] == "" || parts[1] == "." || parts[1] == ".." {
+		return "", false
+	}
+	return filepath.Join(root, parts[0]), true
+}
+
+func isUploadSourceCopy(path string) bool {
+	root, err := durableUploadSourceRoot()
+	if err != nil {
+		return false
+	}
+	_, ok := uploadSourceCopyDir(root, path)
+	return ok
+}
+
 func (a *App) removeUploadSourceCopies(paths []string) {
 	for _, path := range paths {
 		if err := removeUploadSourceCopy(path); err != nil {
 			slog.Warn("remove upload source copy", "error", err)
+			continue
 		}
+		a.transfers.forgetRetainedUploadCopy(path)
 	}
 }
 

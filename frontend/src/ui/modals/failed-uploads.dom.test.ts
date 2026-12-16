@@ -81,4 +81,14 @@ describe('failed upload review', () => {
         expect(host.querySelector('#retry-unconfirmed-uploads')).toBeNull();
         expect(host.querySelector<HTMLButtonElement>('#retry-failed-uploads')?.disabled).toBe(false);
     });
+
+    it('focuses the unconfirmed resend when Retry is disabled', async () => {
+        open([{ index: 0, name: 'lost.txt', message: 'lost receipt', code: 'outcome_unknown', retryable: false }]);
+        await vi.waitFor(() => expect((document.activeElement as HTMLElement | null)?.id).toBe('retry-unconfirmed-uploads'));
+    });
+
+    it('focuses Close when no action can be taken', async () => {
+        open([{ index: 0, name: 'movie.mkv', message: 'paused', code: 'resumable_upload', retryable: false }]);
+        await vi.waitFor(() => expect((document.activeElement as HTMLElement | null)?.id).toBe('close-failed-uploads'));
+    });
 });

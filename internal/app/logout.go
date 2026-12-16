@@ -61,6 +61,8 @@ func (a *App) Logout(mode string) error {
 		if err := auth.ClearUserData(m); err != nil {
 			return err
 		}
+		// Transfers are stopped, so no retry can still read a kept upload copy.
+		a.releaseRetainedUploadSources(a.transfers.takeRetainedUploadSources())
 		if m == auth.LogoutSoft {
 			a.clearCacheOnSoftLogout()
 		}

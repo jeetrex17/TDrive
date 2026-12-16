@@ -37,6 +37,8 @@ type transferState struct {
 	stopping      bool
 	keepAwake     bool
 	pickerSources map[string]struct{}
+	// retainedSources maps a removed picker path to its staged copy.
+	retainedSources map[string]string
 }
 
 func (s *transferState) begin(ctx context.Context, kind transferKind) (context.Context, func()) {
@@ -228,4 +230,52 @@ func (s *transferState) takePickerSource(path string) bool {
 	_, owned := s.pickerSources[path]
 	delete(s.pickerSources, path)
 	return owned
+}
+
+// retainUploadSource lets a retry of a failed pick read the staged copy after
+// staging removed the picker original.
+func (s *transferState) retainUploadSource(original, staged string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.retainedSources == nil {
+		s.retainedSources = make(map[string]string)
+	}
+	s.retainedSources[original] = staged
+}
+
+func (s *transferState) retainedUploadSource(original string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	staged, ok := s.retainedSources[original]
+	return staged, ok
+}
+
+func (s *transferState) takeRetainedUploadSource(original string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	staged, ok := s.retainedSources[original]
+	delete(s.retainedSources, original)
+	return staged, ok
+}
+
+// forgetRetainedUploadCopy drops every mapping to a staged copy.
+func (s *transferState) forgetRetainedUploadCopy(staged string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for original, path := range s.retainedSources {
+		if path == staged {
+			delete(s.retainedSources, original)
+		}
+	}
+}
+
+func (s *transferState) takeRetainedUploadSources() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	paths := make([]string, 0, len(s.retainedSources))
+	for _, staged := range s.retainedSources {
+		paths = append(paths, staged)
+	}
+	s.retainedSources = nil
+	return paths
 }

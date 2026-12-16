@@ -100,6 +100,14 @@
         };
     }
 
+    /** A failed upload batch opens in Activity, which lists its files and offers their retry. */
+    function detailsFor(transfer: TransferEvent): (() => void) | undefined {
+        if (transfer.direction !== 'up') return undefined;
+        const batch = $uploadActivities.find((entry) => entry.transferId === transfer.id && entry.status === 'failed');
+        if (!batch) return undefined;
+        return () => openActivity({ selectedId: batch.id, restoreFocus: '#mobile-view-activity' });
+    }
+
     /**
      * Finished single-file downloads keep their sandbox path so the share sheet
      * can be opened again from here, long after the one that opened on arrival.
@@ -172,6 +180,7 @@
                             transfer={entry}
                             onRetry={retryFor(entry)}
                             onShare={shareFor(entry.id)}
+                            onDetails={detailsFor(entry)}
                         />
                     {:else}
                         <EventRow event={entry} listItem />

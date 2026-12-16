@@ -280,3 +280,27 @@ describe('a download that has not worked out its size yet', () => {
         expect(cancelTransfersInDirection).toHaveBeenCalledExactlyOnceWith('down');
     });
 });
+
+describe('a failed upload batch', () => {
+    it('opens its Activity details, where the failed files can be retried', async () => {
+        const { get } = await import('svelte/store');
+        const { uploadActivities } = await import('../notifications/upload-activity-store');
+        const { activityView } = await import('../notifications/activity-store');
+        uploadActivities.set([{
+            id: 'batch-1', name: 'clip.mp4', driveId: 1, driveTitle: 'Personal', destination: 'Personal', encrypt: false,
+            addedAt: 1, startedAt: 1, finishedAt: 2, status: 'failed', files: [], fileCount: 1, transferId: 'xfer:up:batch-1',
+        }]);
+        try {
+            render([transfer({ id: 'xfer:up:batch-1', status: 'failed' })]);
+            host.querySelector<HTMLButtonElement>('button[aria-label="Details for clip.mp4"]')?.click();
+            expect(get(activityView)).toMatchObject({ open: true, selectedId: 'batch-1' });
+        } finally {
+            uploadActivities.set([]);
+        }
+    });
+
+    it('offers no details for a failed upload that has no batch', () => {
+        render([transfer({ id: 'xfer:up:7', status: 'failed' })]);
+        expect(host.querySelector('button[aria-label="Details for clip.mp4"]')).toBeNull();
+    });
+});

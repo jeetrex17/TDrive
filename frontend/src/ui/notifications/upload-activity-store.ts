@@ -27,7 +27,7 @@ export interface UploadActivity {
     fileCount: number;
     /** Failed files in the original batch when saved details were capped. */
     failedFileCount?: number;
-    /** Loaded from a previous run: the files can no longer be retried from here. */
+    /** Loaded from a previous run: only a saved desktop failed-file report can still retry it. */
     restored?: boolean;
     transferId?: string;
     error?: string;

@@ -2,6 +2,7 @@ import { get, readonly, writable } from 'svelte/store';
 import { asRecord, boundedText } from '../../api/shared';
 import { toAppError } from '../../modules/errors';
 import type { UploadActivity, UploadActivityFile } from './upload-activity-store';
+import { clearAllSavedFailedUploadReports, clearSavedFailedUploadReports, setSavedFailedUploadReportsAccount } from '../modals/failed-upload-report-history';
 
 const STORAGE_PREFIX = 'tdrive.failed-uploads.v1.';
 const SNAPSHOT_VERSION = 1;
@@ -26,6 +27,7 @@ export function setFailedUploadHistoryAccount(accountId: number): void {
     if (activeAccountId === nextAccountId) return;
     activeAccountId = nextAccountId;
     savedHistory.set(nextAccountId ? readHistory(nextAccountId) : []);
+    setSavedFailedUploadReportsAccount(nextAccountId);
 }
 
 /** Archive known failed rows when a batch finishes or is canceled. */
@@ -45,6 +47,7 @@ export function rememberFailedUploadActivity(entry: UploadActivity): void {
 
 export function clearFailedUploadHistory(): void {
     if (!activeAccountId) return;
+    clearSavedFailedUploadReports();
     try {
         localStorage.removeItem(storageKey(activeAccountId));
     } catch {
@@ -56,6 +59,7 @@ export function clearFailedUploadHistory(): void {
 /** Explicit logout removes the local record and prevents later saves. */
 export function clearAllFailedUploadHistory(): void {
     activeAccountId = 0;
+    clearAllSavedFailedUploadReports();
     try {
         for (let index = localStorage.length - 1; index >= 0; index -= 1) {
             const key = localStorage.key(index);

@@ -245,6 +245,11 @@ func (a *App) SelectFiles() ([]string, error) {
 func (a *App) ReleaseUploadSources(paths []string) OperationResult {
 	var failures []error
 	for _, path := range paths {
+		// A staged copy kept to retry a failed pick is released by its picker path.
+		if staged, ok := a.transfers.takeRetainedUploadSource(path); ok {
+			a.releaseRetainedUploadSources([]string{staged})
+			continue
+		}
 		if !a.transfers.takePickerSource(path) {
 			continue
 		}
@@ -742,13 +747,16 @@ func (a *App) uploadToDriveFS(filePaths []string, parentIDs []string, encrypt bo
 	if err := ctx.Err(); err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
 	}
-	filePaths, staged, err := a.stageMobileUploadPaths(ctx, filePaths, encrypt)
+	if retry {
+		filePaths = a.resolveRetainedUploadSources(filePaths)
+	}
+	filePaths, _, err = a.stageMobileUploadPaths(ctx, filePaths, encrypt)
 	if err != nil {
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
 	}
-	defer a.releaseUnreferencedUploadSources(svc, staged)
 	a.sweepOrphanParts(ctx, channelID)
 	files, failures, err := svc.UploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt)
+	a.settleStagedUploadSources(svc, sources, filePaths, failures, err)
 	return uploadOperationResult(files, failures, err)
 }
 

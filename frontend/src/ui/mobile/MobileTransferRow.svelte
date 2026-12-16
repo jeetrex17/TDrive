@@ -1,6 +1,7 @@
 <script lang="ts">
     import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
     import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+    import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
     import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
     import Share2Icon from '@lucide/svelte/icons/share-2';
     import XIcon from '@lucide/svelte/icons/x';
@@ -37,11 +38,13 @@
         onRetry?: () => void;
         /** Reopens the share sheet for a finished download that kept its path. */
         onShare?: () => void;
+        /** Opens a failed upload batch in Activity, where its retry lives. */
+        onDetails?: () => void;
         /** Stops one file listed under an aggregate row. */
         onCancelFile?: (key: string) => void;
     }
 
-    let { transfer, onCancel, onRetry, onShare, onCancelFile }: Props = $props();
+    let { transfer, onCancel, onRetry, onShare, onDetails, onCancelFile }: Props = $props();
 
     const phase = $derived(transferPhase(transfer));
     const percent = $derived(transferPercent(transfer));
@@ -56,6 +59,7 @@
     const control = $derived(
         onCancel && isMoving(phase) ? 'cancel'
         : onRetry && phase === 'failed' ? 'retry'
+        : onDetails && phase === 'failed' ? 'details'
         : onShare && phase === 'done' ? 'share'
         : 'none',
     );
@@ -79,6 +83,10 @@
     {:else if control === 'retry'}
         <button class="control is-retry" type="button" aria-label={`Retry ${transfer.name || 'transfer'}`} onclick={onRetry}>
             <RotateCwIcon size={16} strokeWidth={2} aria-hidden="true" />
+        </button>
+    {:else if control === 'details'}
+        <button class="control is-retry" type="button" aria-label={`Details for ${transfer.name || 'transfer'}`} onclick={onDetails}>
+            <ChevronRightIcon size={17} strokeWidth={2} aria-hidden="true" />
         </button>
     {:else if control === 'share'}
         <button class="control is-share" type="button" aria-label={`Share ${transfer.name || 'file'}`} onclick={onShare}>
