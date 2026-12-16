@@ -177,7 +177,7 @@
         <ActivityView />
     </div>
     <div id="failed-uploads-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
-        <FailedUploadsModal onClose={closeFailedUploads} onRetry={() => { void retryFailedUploads(); }} />
+        <FailedUploadsModal onClose={closeFailedUploads} onRetry={() => { void retryFailedUploads(); }} onRetryUnconfirmed={() => { void retryFailedUploads({ includeUnconfirmed: true }); }} />
     </div>
     <div id="mount-selection-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
         <MountSelectionModal />

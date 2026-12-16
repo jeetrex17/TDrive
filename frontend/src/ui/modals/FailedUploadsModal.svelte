@@ -7,12 +7,12 @@
     import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
     import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
     import ModalShell from './ModalShell.svelte';
-    import { failedUploadsModal } from './failed-uploads-store';
+    import { failedUploadsModal, isUnconfirmedUploadFailure } from './failed-uploads-store';
     import { humanizeBackendError } from '../../modules/errors';
     import type { UploadFailure } from '../../types';
 
-    interface Props { onClose: () => void; onRetry: () => void; }
-    let { onClose, onRetry }: Props = $props();
+    interface Props { onClose: () => void; onRetry: () => void; onRetryUnconfirmed?: () => void; }
+    let { onClose, onRetry, onRetryUnconfirmed }: Props = $props();
     const view = failedUploadsModal.state;
     const PAGE_SIZE = 20;
     let page = $state(0);
@@ -21,6 +21,9 @@
     const total = $derived($view.payload?.paths.length ?? 0);
     const uploaded = $derived(Math.max(0, total - failures.length));
     const retryCount = $derived(failures.filter((failure) => failure.retryable).length);
+    // Lost receipts get their own, confirmed resend: the file may already be there.
+    const unconfirmedCount = $derived(onRetryUnconfirmed ? failures.filter(isUnconfirmedUploadFailure).length : 0);
+    let confirmingUnconfirmed = $state(false);
     const checkCount = $derived(failures.filter((failure) => statusFor(failure).tone === 'warning').length);
     const pages = $derived(Math.max(1, Math.ceil(failures.length / PAGE_SIZE)));
     const driveTitle = $derived($view.payload?.driveTitle ?? $desktopCopy('the original drive'));
@@ -43,7 +46,10 @@
         return $desktopLocale === 'en' ? String(count) : count.toLocaleString($desktopLocale);
     }
     $effect(() => {
-        if ($view.payload !== previousPayload) page = 0;
+        if ($view.payload !== previousPayload) {
+            page = 0;
+            confirmingUnconfirmed = false;
+        }
         previousPayload = $view.payload;
     });
 
@@ -126,10 +132,21 @@
             </div>
         </nav>
     {/if}
+    {#if confirmingUnconfirmed && unconfirmedCount > 0}
+        <p class="failed-upload-warning" role="alert">{$desktopCopy('Telegram may already have these files. Uploading them again can create duplicates in {drive}.', { drive: driveTitle })}</p>
+    {/if}
     {#if $view.error}<p class="failed-upload-error" role="alert">{$view.error}</p>{/if}
     </div>
     {#snippet actions()}
         <button class="secondary-btn" type="button" onclick={onClose}>{$desktopCopy('Close')}</button>
+        {#if unconfirmedCount > 0}
+            <button id="retry-unconfirmed-uploads" class="secondary-btn" type="button" disabled={$view.busy}
+                onclick={() => { if (confirmingUnconfirmed) onRetryUnconfirmed?.(); else confirmingUnconfirmed = true; }}>
+                {confirmingUnconfirmed
+                    ? $desktopCopy('Upload again anyway ({count})', { count: displayCount(unconfirmedCount) })
+                    : $desktopCopy('Upload unconfirmed files again ({count})', { count: displayCount(unconfirmedCount) })}
+            </button>
+        {/if}
         <button id="retry-failed-uploads" class="primary-btn" type="button" disabled={retryCount === 0 || $view.busy} onclick={onRetry}>
             {retryCount > 0
                 ? $desktopCopy('Retry failed files ({count})', { count: displayCount(retryCount) })
@@ -224,5 +241,6 @@
     .page-buttons button:disabled { opacity: 0.4; cursor: default; }
     :global(html.mobile) .page-buttons button { min-height: 36px; padding: 0 14px; }
     .failed-upload-note { margin: 0; color: var(--text-muted); font-size: var(--type-sm); }
+    .failed-upload-warning { margin: 0; color: var(--color-warning); font-size: var(--type-sm); }
     .failed-upload-error { margin: 0; color: var(--danger); font-size: var(--type-base); }
 </style>

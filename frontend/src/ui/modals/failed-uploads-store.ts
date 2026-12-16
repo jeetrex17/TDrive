@@ -19,6 +19,14 @@ export interface FailedUploadsPayload {
 
 export const failedUploadsModal = createModalController<FailedUploadsPayload>();
 
+/**
+ * A send whose receipt was lost: Telegram may already have the file, so it is
+ * only uploaded again when the reader asks for it, knowing it can duplicate.
+ */
+export function isUnconfirmedUploadFailure(failure: UploadFailure): boolean {
+    return !failure.retryable && failure.code === 'outcome_unknown';
+}
+
 // Session-only sources and actions must never enter persisted notification history.
 export const failedUploadReports = writable<FailedUploadsPayload[]>([]);
 

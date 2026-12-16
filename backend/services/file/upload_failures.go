@@ -174,6 +174,15 @@ func classifyUploadFailure(ctx context.Context, index int, name string, err erro
 		failure.Retryable = true
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 		failure.Code = "canceled"
+	case errors.Is(err, ErrFileTooLarge):
+		failure.Code = "file_too_large"
+	default:
+		// Every path that can leave a visible message behind is classified
+		// above (unknown outcome, pending projection, durable job). What is
+		// left is a definite failure, such as an exhausted flood wait, a
+		// rejected part or a local read error, so a fresh upload cannot
+		// publish a duplicate.
+		failure.Retryable = true
 	}
 	return failure
 }

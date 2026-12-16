@@ -16,7 +16,7 @@ import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
 import { urlImportModal } from '../ui/modals/url-import-modal-store';
-import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
+import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, isUnconfirmedUploadFailure, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
 import { dismissNotification, notify } from './notifications';
@@ -2693,17 +2693,23 @@ export function closeFailedUploads(): void {
     failedUploadsModal.close();
 }
 
-export async function retryFailedUploads(): Promise<void> {
+export async function retryFailedUploads(options: { includeUnconfirmed?: boolean } = {}): Promise<void> {
     await withUploadSelection(async () => {
         const view = get(failedUploadsModal.state);
-        const payload = view.payload;
-        if (!view.open || view.busy || !payload) return;
+        const shown = view.payload;
+        if (!view.open || view.busy || !shown) return;
+        // A reopened review shows a copy; consumption is tracked on the report itself.
+        const payload = reviewSources.get(shown) ?? shown;
         if (payload.driveId === null || state.activeChannel?.id !== payload.driveId) {
             failedUploadsModal.setError(`Open ${payload.driveTitle} before retrying these files.`);
             return;
         }
-        if (consumedFailedUploadBatches.has(payload)) return;
-        const indexes = payload.failures.filter((failure) => failure.retryable).map((failure) => failure.index);
+        const retryable = !consumedFailedUploadBatches.has(payload);
+        // Unconfirmed sends go again only when asked: Telegram may already have them.
+        const unconfirmed = options.includeUnconfirmed === true && !consumedUnconfirmedUploadBatches.has(payload);
+        const indexes = payload.failures
+            .filter((failure) => (retryable && failure.retryable) || (unconfirmed && isUnconfirmedUploadFailure(failure)))
+            .map((failure) => failure.index);
         const paths = indexes.map((index) => payload.paths[index]);
         const originalFiles = payload.importFiles;
         const importFiles = originalFiles && indexes.map((index) => originalFiles[index]);
@@ -2718,21 +2724,36 @@ export async function retryFailedUploads(): Promise<void> {
             }));
             enqueueUpload(uploadActivity(destination, paths, payload.encrypt, paths.length, files), destination,
                 () => uploadPathsBatch(paths, payload.parentId, payload.encrypt, destination, importFiles),
-                (reason) => { if (reason === 'removed') consumedFailedUploadBatches.delete(payload); });
-            consumedFailedUploadBatches.add(payload);
+                (reason) => {
+                    if (reason !== 'removed') return;
+                    if (retryable) consumedFailedUploadBatches.delete(payload);
+                    if (unconfirmed) consumedUnconfirmedUploadBatches.delete(payload);
+                });
+            if (retryable) consumedFailedUploadBatches.add(payload);
+            if (unconfirmed) consumedUnconfirmedUploadBatches.add(payload);
             failedUploadsModal.close();
         } catch (error) { failedUploadsModal.setError(humanizeBackendError(error)); }
     });
 }
 
 const consumedFailedUploadBatches = new WeakSet<FailedUploadsPayload>();
+const consumedUnconfirmedUploadBatches = new WeakSet<FailedUploadsPayload>();
+const reviewSources = new WeakMap<FailedUploadsPayload, FailedUploadsPayload>();
 
 export function reviewFailedUploads(payload: FailedUploadsPayload): void {
     if (!get(failedUploadReports).includes(payload)) return;
-    failedUploadsModal.open(consumedFailedUploadBatches.has(payload) ? {
-        ...payload, failures: payload.failures.map((failure) => failure.retryable
+    const retried = consumedFailedUploadBatches.has(payload);
+    const retriedUnconfirmed = consumedUnconfirmedUploadBatches.has(payload);
+    if (!retried && !retriedUnconfirmed) {
+        failedUploadsModal.open(payload);
+        return;
+    }
+    const shown: FailedUploadsPayload = {
+        ...payload, failures: payload.failures.map((failure) => (retried && failure.retryable) || (retriedUnconfirmed && isUnconfirmedUploadFailure(failure))
             ? { ...failure, retryable: false, code: 'retry_started' } : failure),
-    } : payload);
+    };
+    reviewSources.set(shown, payload);
+    failedUploadsModal.open(shown);
 }
 
 function failedUploadBody(total: number, failed: number, reason = ''): string {

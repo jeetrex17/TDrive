@@ -95,6 +95,24 @@ func TestFolderImportDoesNotRetryUnknownAcceptance(t *testing.T) {
 	}
 }
 
+func TestFolderImportRetriesADefinitelyRejectedFile(t *testing.T) {
+	svc, db, fake, _ := newTestService(t)
+	svc.CreateFolder = testFolderCreator(db)
+	svc.FloodWaitRetry = instantRetryPolicy()
+	svc.TG = &batchFailureClient{Fake: fake, name: "rejected.txt", err: errors.New("rpc error code 400: MEDIA_INVALID")}
+	root := filepath.Join(t.TempDir(), "Photos")
+	rejected := filepath.Join(root, "rejected.txt")
+	mkfile(t, rejected, "refused bytes")
+
+	retryFiles, err := svc.RunImportWithRetry(t.Context(), personalChannelID, []string{root}, "", false, false, "")
+	if err == nil || len(retryFiles) != 1 || len(fake.SentFiles()) != 0 {
+		t.Fatalf("retry files = %+v, error = %v, sent = %d, want the rejected file offered for retry", retryFiles, err, len(fake.SentFiles()))
+	}
+	if item := retryFiles[0]; item.Path != rejected || item.Code != "upload_failed" {
+		t.Fatalf("retry file = %+v, want the original source with its failure code", item)
+	}
+}
+
 func TestImportRetryDoesNotRetainExtractedSources(t *testing.T) {
 	svc, db, fake, _ := newTestService(t)
 	svc.CreateFolder = testFolderCreator(db)

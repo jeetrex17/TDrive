@@ -151,6 +151,10 @@ func TestUploadFailureEligibility(t *testing.T) {
 		{"caller cancellation", context.Canceled, "canceled", false},
 		{"durable job", errors.Join(errUploadResumable, tgclient.ErrInjectedTransport), "resumable_upload", false},
 		{"unknown canceled receipt", errors.Join(tgclient.ErrSendOutcomeUnknown, context.Canceled), "outcome_unknown", false},
+		{"definite rejection", errors.New("rpc error code 400: MEDIA_INVALID"), "upload_failed", true},
+		{"unknown rejection", errors.Join(tgclient.ErrSendOutcomeUnknown, errors.New("rpc error code 400: MEDIA_INVALID")), "outcome_unknown", false},
+		{"file too large", fmt.Errorf("movie.mkv: %w", ErrFileTooLarge), "file_too_large", false},
+		{"pending projection", fmt.Errorf("local index write failed: %w", errUploadProjection), "projection_pending", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			failure := classifyUploadFailure(t.Context(), 1, "file.txt", tc.err)
@@ -202,5 +206,22 @@ func TestUploadWithFailuresRefusesEmptyPlaintextBeforeSending(t *testing.T) {
 	}
 	if sent := fake.SentFiles(); len(sent) != 1 {
 		t.Fatalf("sent files = %d, want only the non-empty file", len(sent))
+	}
+}
+
+func TestUploadWithFailuresOffersRetryAfterADefiniteRejection(t *testing.T) {
+	svc, _, fake, _ := newTestService(t)
+	svc.FloodWaitRetry = instantRetryPolicy()
+	svc.TG = &batchFailureClient{Fake: fake, name: "rejected.txt", err: errors.New("rpc error code 400: MEDIA_INVALID")}
+	paths := []string{writeTempNamedFile(t, "rejected.txt", []byte("refused")), writeTempNamedFile(t, "kept.txt", []byte("sent"))}
+	files, failures, err := svc.UploadWithFailures(t.Context(), personalChannelID, paths, []string{"", ""}, false)
+	if err == nil || len(files) != 1 || len(failures) != 1 {
+		t.Fatalf("files=%v failures=%v error=%v, want one success and one failure", files, failures, err)
+	}
+	if f := failures[0]; f.Index != 0 || f.Code != "upload_failed" || !f.Retryable {
+		t.Fatalf("failure = %+v, want a retryable definite rejection", f)
+	}
+	if sent := fake.SentFiles(); len(sent) != 1 {
+		t.Fatalf("sent files = %d, want only the accepted file", len(sent))
 	}
 }

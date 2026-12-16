@@ -27,6 +27,19 @@ imports count and skip empty plaintext files the way they skip oversize ones, an
 a direct upload reports one as a non-retryable `empty_file` failure before any
 send. Encrypted empty files still upload, because the header gives them a body.
 
+**Failed files.** Each failed input carries a code and a `retryable` flag.
+Anything that can leave a visible message behind stays out of a fresh retry:
+an unknown send outcome (`outcome_unknown`), a pending local projection
+(`projection_pending`) and a durable resumable job (`resumable_upload`). So do
+failures a retry cannot fix (empty file, file too large, changed or missing
+source, name conflict, cancelled). Every other failure is definite, for
+example an exhausted flood wait, a rejected part or a local read error, so it
+is retryable. Picked files and folder imports both offer **Retry failed
+files** for those. A picked file whose receipt was lost is only uploaded
+again from **Upload unconfirmed files again**, after a warning that Telegram
+may already have it and a resend can create a duplicate. A folder import does
+not return such files for retry; check the folder after the next sync.
+
 The diagram below describes the ordinary upload path. Eligible unencrypted
 uploads use the durable recovery path described below instead of aborting their
 parts after an interrupted attempt.

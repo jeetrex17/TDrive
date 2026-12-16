@@ -1058,6 +1058,22 @@ describe('safe failed-file retry', () => {
         expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(2);
     });
 
+    it('uploads an unconfirmed file again only when asked, and only once', async () => {
+        await partialBatch();
+        const notice = mocks.notify.mock.calls.map(([value]) => value).find((value) => value.title === 'Upload failed');
+        const { retryFailedUploads } = await import('./transfers');
+        await retryFailedUploads();
+        expect(app.RetryUploadToDriveFS).toHaveBeenNthCalledWith(2, ['/tmp/b/same.txt'], ['folder-1'], false, 1);
+        notice.action.run();
+        await retryFailedUploads({ includeUnconfirmed: true });
+        await vi.waitFor(() => expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(3));
+        expect(app.RetryUploadToDriveFS).toHaveBeenNthCalledWith(3, ['/tmp/unsafe.txt'], ['folder-1'], false, 1);
+        notice.action.run();
+        await retryFailedUploads({ includeUnconfirmed: true });
+        await retryFailedUploads();
+        expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(3);
+    });
+
     it('invalidates retained review notifications at teardown', async () => {
         await partialBatch();
         const notice = mocks.notify.mock.calls.map(([value]) => value).find((value) => value.title === 'Upload failed');

@@ -6,13 +6,15 @@ import { failedUploadsModal } from './failed-uploads-store';
 let host: HTMLElement;
 let component: ReturnType<typeof mount>;
 const retry = vi.fn();
+const retryUnconfirmed = vi.fn();
 
 beforeEach(() => {
     retry.mockClear();
+    retryUnconfirmed.mockClear();
     host = document.createElement('div');
     host.id = 'failed-uploads-modal';
     document.body.appendChild(host);
-    component = mount(FailedUploadsModal, { target: host, props: { onClose: () => failedUploadsModal.close(), onRetry: retry } });
+    component = mount(FailedUploadsModal, { target: host, props: { onClose: () => failedUploadsModal.close(), onRetry: retry, onRetryUnconfirmed: retryUnconfirmed } });
 });
 
 afterEach(async () => {
@@ -51,5 +53,32 @@ describe('failed upload review', () => {
         ]);
         expect(host.querySelector<HTMLButtonElement>('#retry-failed-uploads')?.disabled).toBe(true);
         expect(host.textContent).toContain('Resume controls in Transfers');
+    });
+
+    it('uploads unconfirmed files again only after the duplicate warning is confirmed', () => {
+        open([
+            { index: 0, name: 'lost.txt', message: 'lost receipt', code: 'outcome_unknown', retryable: false },
+            { index: 1, name: 'movie.mkv', message: 'paused', code: 'resumable_upload', retryable: false },
+        ]);
+        const button = host.querySelector<HTMLButtonElement>('#retry-unconfirmed-uploads');
+        expect(button?.textContent).toContain('Upload unconfirmed files again (1)');
+        expect(host.textContent).not.toContain('can create duplicates');
+        button?.click();
+        flushSync();
+        expect(retryUnconfirmed).not.toHaveBeenCalled();
+        expect(host.textContent).toContain('can create duplicates in Personal');
+        expect(button?.textContent).toContain('Upload again anyway (1)');
+        button?.click();
+        expect(retryUnconfirmed).toHaveBeenCalledTimes(1);
+        expect(retry).not.toHaveBeenCalled();
+    });
+
+    it('offers no unconfirmed resend when every failure is safe or owned elsewhere', () => {
+        open([
+            { index: 0, name: 'a.txt', message: 'rejected', code: 'upload_failed', retryable: true },
+            { index: 1, name: 'movie.mkv', message: 'paused', code: 'resumable_upload', retryable: false },
+        ]);
+        expect(host.querySelector('#retry-unconfirmed-uploads')).toBeNull();
+        expect(host.querySelector<HTMLButtonElement>('#retry-failed-uploads')?.disabled).toBe(false);
     });
 });
