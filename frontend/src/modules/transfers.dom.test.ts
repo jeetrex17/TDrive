@@ -1058,6 +1058,27 @@ describe('safe failed-file retry', () => {
         expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(2);
     });
 
+    it('does not offer a file Activity saw uploaded when the upload call itself fails', async () => {
+        app.PlanImport.mockResolvedValue({ files: 2, folders: 0, archives: 0 });
+        app.SelectFiles.mockResolvedValue(['/tmp/done.txt', '/tmp/lost.txt']);
+        app.RetryUploadToDriveFS.mockImplementationOnce(async () => {
+            handlers.get('upload_start')?.(0, 'done.txt', 4, '');
+            handlers.get('upload_complete')?.(0, 'done.txt');
+            throw new Error('backend went away');
+        });
+        await uploadWithParentID('folder-1');
+        const { get } = await import('svelte/store');
+        const { failedUploadReports } = await import('../ui/modals/failed-uploads-store');
+        const report = get(failedUploadReports)[0];
+        expect(report.failures.map((failure) => [failure.index, failure.code])).toEqual([[1, 'outcome_unknown']]);
+        mocks.notify.mock.calls.map(([value]) => value).find((value) => value.title === 'Upload failed').action.run();
+        app.RetryUploadToDriveFS.mockResolvedValue({ result: { ok: true }, files: [], failures: [] });
+        const { retryFailedUploads } = await import('./transfers');
+        await retryFailedUploads({ includeUnconfirmed: true });
+        await vi.waitFor(() => expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(2));
+        expect(app.RetryUploadToDriveFS).toHaveBeenNthCalledWith(2, ['/tmp/lost.txt'], ['folder-1'], false, 1);
+    });
+
     it('uploads an unconfirmed file again only when asked, and only once', async () => {
         await partialBatch();
         const notice = mocks.notify.mock.calls.map(([value]) => value).find((value) => value.title === 'Upload failed');

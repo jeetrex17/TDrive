@@ -80,7 +80,8 @@ func (s *Service) uploadImportWindow(ctx context.Context, channelID int64, batch
 	}
 	if len(unconfirmed) > 0 {
 		*retryFiles = slices.DeleteFunc(*retryFiles, func(source ImportRetryFile) bool {
-			return importRetryWaitsForSync(source, unconfirmed)
+			// Unconfirmed sends from earlier windows stay reported.
+			return source.Code != "outcome_unknown" && importRetryWaitsForSync(source, unconfirmed)
 		})
 	}
 	*retryFiles = append(*retryFiles, unknown...)

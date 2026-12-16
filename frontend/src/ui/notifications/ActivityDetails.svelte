@@ -244,7 +244,7 @@
             {#if status}<p class="detail-status" data-tone={paused ? 'warning' : entry.status === 'Needs attention' ? 'danger' : undefined}>{status}</p>{/if}
             {#if batch.status === 'queued'}<p class="detail-note">{$desktopCopy('Keep TDrive open. Queued uploads are lost if it closes.')}</p>{/if}
             {#if importRetry && confirmingImportRetry && !running}<p class="detail-note" data-testid="retry-unconfirmed-note">{$desktopCopy('Telegram may already have some of these files. Retrying can create duplicates.')}</p>{/if}
-            {#if batch.restored && !report}<p class="detail-note">{$desktopCopy('To retry, upload these files again.')}</p>{/if}
+            {#if !report && !importRetry && (batch.restored || (batch.status === 'failed' && !running))}<p class="detail-note">{$desktopCopy('To retry, upload these files again.')}</p>{/if}
         </header>
 
         <ActivityMessage title={entry.name} message={batch.error || ''} />

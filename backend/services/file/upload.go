@@ -177,7 +177,9 @@ func (s *Service) upload(ctx context.Context, channelID int64, filePaths []strin
 			defer untrack()
 			defer func() {
 				if r := recover(); r != nil {
-					fail(uploadID, name, fmt.Errorf("upload panic: %v", r))
+					// The panic may come after Telegram accepted the file, so a retry
+					// is offered only after the duplicate warning.
+					fail(uploadID, name, fmt.Errorf("upload panic: %v: %w", r, tgclient.ErrSendOutcomeUnknown))
 				}
 			}()
 

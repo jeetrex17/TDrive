@@ -1227,7 +1227,8 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
                             index,
                             name: item.name,
                             message: humanizeBackendError(result.result.ok ? new Error('Browser import did not produce an uploaded file') : result.result.error),
-                            code: itemCanceled ? 'canceled' : 'not_sent',
+                            // No per-file report: a dropped or pasted file may have been sent.
+                            code: itemCanceled ? 'canceled' : item.sourceKind === 'url' ? 'not_sent' : 'outcome_unknown',
                             retryable: false,
                         });
                     }
@@ -1295,7 +1296,6 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
                 .filter((index) => {
                     const item = items[index];
                     if (!item) return false;
-                    if (item.sourceKind === 'url') return true;
                     if (item.sourceKind === 'data-uri' && item.size > BROWSER_DATA_RETRY_MAX_BYTES) return false;
                     return allFailures.every((failure) => failure.index !== index || !BROWSER_ITEM_NO_RETRY_CODES.has(failure.code ?? ''));
                 })
@@ -1303,9 +1303,11 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
             if (retryIndexes.length) {
                 const created = new Map([...folderIDs].filter(([path]) => path !== ''));
                 const retryItems = retryIndexes.map((index) => items[index]);
-                const unconfirmed = allFailures.some((failure) => failure.code === 'outcome_unknown'
-                    && retryIndexes.includes(failure.index)
-                    && items[failure.index]?.sourceKind !== 'url');
+                // Telegram may already have a file whose send outcome is
+                // unknown, or a dropped file cancelled while it uploaded.
+                const unconfirmed = allFailures.some((failure) => retryIndexes.includes(failure.index)
+                    && (failure.code === 'outcome_unknown'
+                        || (failure.code === 'canceled' && items[failure.index]?.sourceKind !== 'url')));
                 rememberImportRetry(activityId, {
                     items: retryItems,
                     parentID,
@@ -1426,10 +1428,13 @@ function rememberImportRetry(activityId: string, retry: ImportRetry): void {
 export function retryFailedImports(activityId: string): boolean {
     const retry = importRetries.get(activityId);
     if (!retry) return false;
+    if (!isCurrentDestination(retry.target)) return false;
     importRetries.delete(activityId);
     publishImportRetries();
-    if (!isCurrentDestination(retry.target)) return false;
-    enqueueBrowserImportItems(retry.items, retry.parentID, retry.target, retry.folders, retry.encrypt);
+    // The offer comes back if the retry never runs: the queue was full, the
+    // vault stayed locked, or the queued retry was removed.
+    const restore = () => { if (!importRetries.has(activityId)) rememberImportRetry(activityId, retry); };
+    enqueueBrowserImportItems(retry.items, retry.parentID, retry.target, retry.folders, retry.encrypt, restore);
     return true;
 }
 
@@ -1439,43 +1444,54 @@ setImportRetryHandler(retryFailedImports);
  * Queues browser and URL items. encryptChoice is the review pop-up's Encrypt
  * checkbox for this batch; without a pop-up the Settings default applies.
  */
-function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, seedFolders?: ReadonlyMap<string, string>, encryptChoice?: boolean): void {
-    if (!items.length || !isCurrentDestination(destination)) return;
+function enqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, seedFolders?: ReadonlyMap<string, string>, encryptChoice?: boolean, notQueued?: () => void): void {
+    if (!items.length || !isCurrentDestination(destination)) {
+        notQueued?.();
+        return;
+    }
     const encrypt = uploadEncryptFor(destination, encryptChoice);
     // Like file and folder uploads, an encrypted drop or link import asks for
     // the vault password first; otherwise every item would fail once the
     // backend finds the key missing.
     if (encrypt && !state.encryption.passwordRemembered) {
-        void unlockThenEnqueueBrowserImportItems(items, parentID, destination, encrypt, seedFolders);
+        void unlockThenEnqueueBrowserImportItems(items, parentID, destination, encrypt, seedFolders, notQueued);
         return;
     }
-    queueBrowserImportItems(items, parentID, destination, encrypt, seedFolders);
+    queueBrowserImportItems(items, parentID, destination, encrypt, seedFolders, notQueued);
 }
 
-async function unlockThenEnqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, encrypt: boolean, seedFolders?: ReadonlyMap<string, string>): Promise<void> {
+async function unlockThenEnqueueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, encrypt: boolean, seedFolders?: ReadonlyMap<string, string>, notQueued?: () => void): Promise<void> {
     let unlocked: boolean;
     try {
         unlocked = await requireEncryptionPassword();
     } catch (error) {
+        notQueued?.();
         if (isCurrentDestination(destination)) {
             notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
         }
         return;
     }
     if (!unlocked) {
-        for (const item of items) item.discard?.();
+        // A retry keeps its items for the next attempt; a new drop lets them go.
+        if (notQueued) notQueued();
+        else for (const item of items) item.discard?.();
         return;
     }
-    if (!isCurrentDestination(destination)) return;
-    queueBrowserImportItems(items, parentID, destination, encrypt, seedFolders);
+    if (!isCurrentDestination(destination)) {
+        notQueued?.();
+        return;
+    }
+    queueBrowserImportItems(items, parentID, destination, encrypt, seedFolders, notQueued);
 }
 
-function queueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, encrypt: boolean, seedFolders?: ReadonlyMap<string, string>): void {
+function queueBrowserImportItems(items: BrowserImportItem[], parentID: string, destination: UploadDestination, encrypt: boolean, seedFolders?: ReadonlyMap<string, string>, notQueued?: () => void): void {
     const activity = uploadActivity(destination, items.map((item) => item.name), encrypt, items.length,
         items.map((item, index) => ({ index, name: item.name, size: item.size || undefined, status: 'queued' })));
     try {
-        enqueueUpload(activity, destination, () => uploadBrowserBatch(items, parentID, encrypt, destination, activity.id, seedFolders));
+        enqueueUpload(activity, destination, () => uploadBrowserBatch(items, parentID, encrypt, destination, activity.id, seedFolders),
+            notQueued ? (reason) => { if (reason === 'removed') notQueued(); } : undefined);
     } catch (error) {
+        notQueued?.();
         if (!isCurrentDestination(destination)) return;
         if (error instanceof UploadQueueFullError) {
             notify({
@@ -2736,8 +2752,9 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
             failedUploadsModal.setError(`Open ${payload.driveTitle} before retrying these files.`);
             return;
         }
-        const retryable = !consumedFailedUploadBatches.has(payload);
-        // Unconfirmed sends go again only when asked: Telegram may already have them.
+        // Each button sends only what it counts: Retry sends the safe files,
+        // "Upload again anyway" only the unconfirmed ones Telegram may already have.
+        const retryable = options.includeUnconfirmed !== true && !consumedFailedUploadBatches.has(payload);
         const unconfirmed = options.includeUnconfirmed === true && !consumedUnconfirmedUploadBatches.has(payload);
         const indexes = payload.failures
             .filter((failure) => (retryable && failure.retryable) || (unconfirmed && isUnconfirmedUploadFailure(failure)))
@@ -2746,6 +2763,16 @@ export async function retryFailedUploads(options: { includeUnconfirmed?: boolean
         const originalFiles = payload.importFiles;
         const importFiles = originalFiles && indexes.map((index) => originalFiles[index]);
         if (!paths.length) return;
+        // Like a new upload, an encrypted retry needs the vault unlocked first;
+        // otherwise every file fails again on the missing key.
+        if (payload.encrypt && !state.encryption.passwordRemembered) {
+            failedUploadsModal.close();
+            let unlocked = false;
+            try { unlocked = await requireEncryptionPassword(); } catch (error) {
+                notify({ level: 'error', title: desktopText('Could not queue upload'), body: backendErrorNotice(error) });
+            }
+            if (!unlocked || state.activeChannel?.id !== payload.driveId) return;
+        }
         const captured = captureUploadDestination(payload.parentId);
         if (!captured) return;
         const destination = { ...captured, driveTitle: payload.driveTitle,
@@ -2876,11 +2903,16 @@ async function uploadPathsBatch(paths: string[], parentID: string, encrypt: bool
         console.error('Upload failed:', error);
         if (!state.cancelingUpload) {
             // The backend reports every failed input; only an invocation that
-            // never returned leaves the outcome unknown.
-            if (!failures.length) failures = paths.map((path, index) => ({
-                index, name: importFiles?.[index].relativePath ?? (path.split(/[/\\]/).pop() || 'Untitled'),
-                message: humanizeBackendError(error), code: 'outcome_unknown', retryable: false,
-            }));
+            // never returned leaves the outcome unknown. Files Activity already
+            // shows as uploaded are not offered again.
+            if (!failures.length) {
+                const uploaded = new Set((get(uploadActivities).find((entry) => entry.id === activityId)?.files ?? [])
+                    .filter((file) => file.status === 'done').map((file) => file.index));
+                failures = paths.flatMap((path, index) => uploaded.has(index) ? [] : [{
+                    index, name: importFiles?.[index].relativePath ?? (path.split(/[/\\]/).pop() || 'Untitled'),
+                    message: humanizeBackendError(error), code: 'outcome_unknown', retryable: false,
+                }]);
+            }
             const problems = failures.filter(needsAttention);
             if (problems.length) showFailedUploadNotice({ paths: [...paths], importFiles, failures: problems, parentId: parentID, encrypt, driveId, driveTitle, destination, activityId }, failedUploadBody(paths.length - (failures.length - problems.length), problems.length, humanizeBackendError(error)), generation);
         }
