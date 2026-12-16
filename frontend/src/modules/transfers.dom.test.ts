@@ -2250,6 +2250,56 @@ describe('browser drop and paste imports', () => {
             level: 'error', title: 'Some browser imports failed',
         }));
     });
+
+    it('offers Retry for a dropped file that never reached Telegram and sends the same file again', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const file = new File(['photo'], 'retry-me.png', { type: 'image/png' });
+        mocks.importBrowserFile.mockRejectedValueOnce(new mocks.BrowserFileImportError('staging', 'disk full'));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const { importRetryDetails, retryableImports } = await import('./import-retry-store');
+        const before = get(uploadActivities).length;
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('failed'));
+        const first = get(uploadActivities)[before];
+        expect(get(retryableImports)).toContain(first.id);
+        expect(get(importRetryDetails)[first.id]).toEqual({ files: true, unconfirmed: false });
+        const notice = mocks.notify.mock.calls
+            .map(([value]) => value as { title: NoticeText; action?: { run: () => void } })
+            .find((value) => renderNoticeText(value.title, englishCopy) === 'Some browser imports failed');
+        expect(notice?.action).toBeDefined();
+
+        notice?.action?.run();
+
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledTimes(2));
+        expect(mocks.importBrowserFile.mock.calls[1][0]).toBe(file);
+        expect(get(retryableImports)).not.toContain(first.id);
+        await vi.waitFor(() => expect(get(uploadActivities)[0]?.status).toBe('done'));
+    });
+
+    it('marks a dropped file Telegram may already have as unconfirmed and keeps it off the notice', async () => {
+        window.localStorage.setItem('tdrive.dropped-paste-mode.v1', 'immediate');
+        const file = new File(['photo'], 'maybe-sent.png', { type: 'image/png' });
+        mocks.importBrowserFile.mockRejectedValueOnce(new mocks.BrowserFileImportError('upload', 'connection reset'));
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const { importRetryDetails, retryImport, retryableImports } = await import('./import-retry-store');
+        const before = get(uploadActivities).length;
+
+        importBrowserFilesForCurrentFolder([file]);
+
+        await vi.waitFor(() => expect(get(uploadActivities)[before]?.status).toBe('failed'));
+        const first = get(uploadActivities)[before];
+        expect(get(importRetryDetails)[first.id]).toEqual({ files: true, unconfirmed: true });
+        const notice = mocks.notify.mock.calls
+            .map(([value]) => value as { title: NoticeText; action?: unknown })
+            .find((value) => renderNoticeText(value.title, englishCopy) === 'Some browser imports failed');
+        expect(notice?.action).toBeUndefined();
+
+        expect(retryImport(first.id)).toBe(true);
+        await vi.waitFor(() => expect(mocks.importBrowserFile).toHaveBeenCalledTimes(2));
+        expect(get(retryableImports)).not.toContain(first.id);
+    });
 });
 
 describe('encrypted browser drops with a locked vault', () => {

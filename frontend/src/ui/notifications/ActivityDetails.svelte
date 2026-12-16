@@ -6,7 +6,7 @@
     import { cancelTransfersInDirection, cancelUploadFile } from '../../modules/notif-bell';
     import { cancelActivityFile, downloadRetryFor, reviewFailedUploads, setUploadsPaused } from '../../modules/transfers';
     import { switchActiveChannel } from '../../modules/channels';
-    import { retryImport, retryableImports } from '../../modules/import-retry-store';
+    import { importRetryDetails, retryImport, retryableImports } from '../../modules/import-retry-store';
     import { activeCopyActions, cancelCopyOperation, isCopyCancelable, isCopyRetryable, loadCopyJobs, retryCopyOperation } from '../../modules/source-copies';
     import { formatBytes } from '../../utils';
     import { failedUploadReports } from '../modals/failed-uploads-store';
@@ -68,8 +68,20 @@
     const destinationPath = $derived(batch && batch.destination !== batch.driveTitle ? batch.destination.replace(`${batch.driveTitle} / `, '') : '');
     const paused = $derived(batch ? isBatchPaused(batch, activeDriveId) : false);
     const report = $derived(batch ? $failedUploadReports.find((candidate) => candidate.activityId === batch.id) : undefined);
-    // URL / Internet Archive batches keep their failed links for one retry.
+    // Browser, URL and Internet Archive batches keep their failed items for one retry.
     const importRetry = $derived(Boolean(batch && !batch.restored && $retryableImports.includes(batch.id)));
+    const importRetryInfo = $derived(batch ? $importRetryDetails[batch.id] : undefined);
+    // Telegram may already have an unconfirmed file: the first click explains, the second sends.
+    let confirmImportRetryFor = $state<string | null>(null);
+    const confirmingImportRetry = $derived(Boolean(batch && confirmImportRetryFor === batch.id));
+    function onRetryImport(id: string): void {
+        if (importRetryInfo?.unconfirmed && confirmImportRetryFor !== id) {
+            confirmImportRetryFor = id;
+            return;
+        }
+        confirmImportRetryFor = null;
+        retryImport(id);
+    }
     const jobDrive = $derived(entry.kind === 'upload' || entry.kind === 'download'
         ? [...$sidebarState.personal, ...$sidebarState.shared].find((drive) => drive.id === entry.job.channelId)?.title : undefined);
     const clock = readable(Date.now(), (set) => {
@@ -217,7 +229,7 @@
                         {/if}
                         {#if paused}<button type="button" class="pill accent" onclick={() => void switchActiveChannel(batch.driveId)}>{$desktopCopy('Open {drive}', { drive: batch.driveTitle })}</button>{/if}
                         {#if report}<button type="button" class="pill accent" onclick={() => reviewFailedUploads(report)}>{$desktopCopy('Review failed files')}</button>{/if}
-                        {#if importRetry && !running}<button type="button" class="pill accent" data-testid="retry-failed-imports" onclick={() => retryImport(batch.id)}>{$desktopCopy('Retry failed links')}</button>{/if}
+                        {#if importRetry && !running}<button type="button" class="pill accent" data-testid="retry-failed-imports" onclick={() => onRetryImport(batch.id)}>{confirmingImportRetry ? $desktopCopy('Retry anyway') : importRetryInfo?.files ? $desktopCopy('Retry failed files') : $desktopCopy('Retry failed links')}</button>{/if}
                         {#if batch.status === 'queued'}<button type="button" class="pill quiet" onclick={() => removeQueuedUpload(batch.id)}><XIcon size={14} aria-hidden="true" />{$desktopCopy('Remove from queue')}</button>{/if}
                     </div>
                 {/if}
@@ -231,6 +243,7 @@
             {/if}
             {#if status}<p class="detail-status" data-tone={paused ? 'warning' : entry.status === 'Needs attention' ? 'danger' : undefined}>{status}</p>{/if}
             {#if batch.status === 'queued'}<p class="detail-note">{$desktopCopy('Keep TDrive open. Queued uploads are lost if it closes.')}</p>{/if}
+            {#if importRetry && confirmingImportRetry && !running}<p class="detail-note" data-testid="retry-unconfirmed-note">{$desktopCopy('Telegram may already have some of these files. Retrying can create duplicates.')}</p>{/if}
             {#if batch.restored && !report}<p class="detail-note">{$desktopCopy('To retry, upload these files again.')}</p>{/if}
         </header>
 

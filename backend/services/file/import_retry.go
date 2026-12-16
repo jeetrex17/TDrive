@@ -34,8 +34,10 @@ type ImportRetryFile struct {
 }
 
 // RunImportWithRetry returns the original sources whose attempts finished
-// with a safely retryable failure. Extracted copies and entries the walker
-// never reached have no reusable source.
+// with a safely retryable failure, plus those whose send Telegram may have
+// accepted (Code "outcome_unknown"), which the app re-sends only after a
+// warning. Extracted copies and entries the walker never reached have no
+// reusable source.
 func (s *Service) RunImportWithRetry(ctx context.Context, channelID int64, paths []string, parentID string, encrypt, extractArchives bool, fileConflict string) ([]ImportRetryFile, error) {
 	if fileConflict != "" && fileConflict != importConflictSkip && fileConflict != importConflictKeepBoth {
 		return nil, fmt.Errorf("import: choose Skip or Keep Both for matching filenames")
@@ -48,6 +50,7 @@ func (s *Service) RunImportWithRetry(ctx context.Context, channelID int64, paths
 func (s *Service) uploadImportWindow(ctx context.Context, channelID int64, batch *importBatch, encrypt bool, options uploadOptions, retryFiles *[]ImportRetryFile) error {
 	_, failures, err := s.uploadWithFailures(ctx, channelID, batch.paths, batch.parents, encrypt, options)
 	unconfirmed := make(map[importSiblingName]struct{})
+	var unknown []ImportRetryFile
 	for _, failure := range failures {
 		i := failure.Index - options.idOffset
 		source := batch.retrySources[i]
@@ -60,18 +63,27 @@ func (s *Service) uploadImportWindow(ctx context.Context, channelID int64, batch
 				unconfirmed[sibling] = struct{}{}
 			}
 		}
-		if source.Path == "" || !failure.Retryable {
+		if source.Path == "" {
 			continue
 		}
 		source.Message = strings.ReplaceAll(failure.Message, source.Path, failure.Name)
 		source.Code = failure.Code
-		*retryFiles = append(*retryFiles, source)
+		switch {
+		case failure.Retryable:
+			*retryFiles = append(*retryFiles, source)
+		case failure.Code == "outcome_unknown":
+			// Telegram may already have this file. It is still reported, so the
+			// user can choose to send it again; the app asks first because a
+			// second copy may appear.
+			unknown = append(unknown, source)
+		}
 	}
 	if len(unconfirmed) > 0 {
 		*retryFiles = slices.DeleteFunc(*retryFiles, func(source ImportRetryFile) bool {
 			return importRetryWaitsForSync(source, unconfirmed)
 		})
 	}
+	*retryFiles = append(*retryFiles, unknown...)
 	return err
 }
 

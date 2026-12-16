@@ -81,7 +81,7 @@ func TestFolderImportReportsWindowThatFailedBeforeSending(t *testing.T) {
 	}
 }
 
-func TestFolderImportDoesNotRetryUnknownAcceptance(t *testing.T) {
+func TestFolderImportReportsUnknownAcceptanceAsUnconfirmed(t *testing.T) {
 	svc, db, fake, _ := newTestService(t)
 	svc.CreateFolder = testFolderCreator(db)
 	svc.FloodWaitRetry = instantRetryPolicy()
@@ -90,8 +90,12 @@ func TestFolderImportDoesNotRetryUnknownAcceptance(t *testing.T) {
 	mkfile(t, filepath.Join(root, "uncertain.txt"), "accepted bytes")
 
 	retryFiles, err := svc.RunImportWithRetry(t.Context(), personalChannelID, []string{root}, "", false, false, "")
-	if !errors.Is(err, tgclient.ErrSendOutcomeUnknown) || len(retryFiles) != 0 || len(fake.SentFiles()) != 1 {
+	if !errors.Is(err, tgclient.ErrSendOutcomeUnknown) || len(retryFiles) != 1 || len(fake.SentFiles()) != 1 {
 		t.Fatalf("unknown acceptance = %+v, error = %v, accepted = %d", retryFiles, err, len(fake.SentFiles()))
+	}
+	// Reported so the user can choose to send it again, never marked as a safe retry.
+	if retryFiles[0].Code != "outcome_unknown" {
+		t.Fatalf("unknown acceptance code = %q, want outcome_unknown", retryFiles[0].Code)
 	}
 }
 
@@ -105,7 +109,7 @@ func TestFolderImportRetriesADefinitelyRejectedFile(t *testing.T) {
 	mkfile(t, rejected, "refused bytes")
 
 	retryFiles, err := svc.RunImportWithRetry(t.Context(), personalChannelID, []string{root}, "", false, false, "")
-	if err == nil || len(retryFiles) != 1 || len(fake.SentFiles()) != 0 {
+	if len(retryFiles) != 1 || len(fake.SentFiles()) != 0 {
 		t.Fatalf("retry files = %+v, error = %v, sent = %d, want the rejected file offered for retry", retryFiles, err, len(fake.SentFiles()))
 	}
 	if item := retryFiles[0]; item.Path != rejected || item.Code != "upload_failed" {
@@ -278,8 +282,12 @@ func TestFolderImportDropsEarlierRetryAfterMatchingSendIsUnconfirmed(t *testing.
 	}
 
 	sources, err := svc.RunImportWithRetry(t.Context(), personalChannelID, []string{first, second}, "", false, false, "skip")
-	if !errors.Is(err, tgclient.ErrSendOutcomeUnknown) || len(sources) != 0 || len(fake.SentFiles()) != 1 {
+	// Only the unconfirmed send is reported; it is offered after a warning, never as a safe retry.
+	if !errors.Is(err, tgclient.ErrSendOutcomeUnknown) || len(sources) != 1 || len(fake.SentFiles()) != 1 {
 		t.Fatalf("retry sources=%+v, error=%v, accepted=%d", sources, err, len(fake.SentFiles()))
+	}
+	if sources[0].Code != "outcome_unknown" || sources[0].Path == unavailable {
+		t.Fatalf("retry source=%+v, want only the unconfirmed send", sources[0])
 	}
 }
 

@@ -35,10 +35,9 @@ failures a retry cannot fix (empty file, file too large, changed or missing
 source, name conflict, cancelled). Every other failure is definite, for
 example an exhausted flood wait, a rejected part or a local read error, so it
 is retryable. Picked files and folder imports both offer **Retry failed
-files** for those. A picked file whose receipt was lost is only uploaded
-again from **Upload unconfirmed files again**, after a warning that Telegram
-may already have it and a resend can create a duplicate. A folder import does
-not return such files for retry; check the folder after the next sync.
+files** for those. A picked or folder-imported file whose receipt was lost is
+only uploaded again from **Upload unconfirmed files again**, after a warning
+that Telegram may already have it and a resend can create a duplicate.
 
 The diagram below describes the ordinary upload path. Eligible unencrypted
 uploads use the durable recovery path described below instead of aborting their
@@ -177,9 +176,14 @@ listing fails, the import is queued as before.
 **Retry.** When a URL / Archive batch finishes with failed or cancelled links,
 Activity offers **Retry failed links**. It queues only those links again, into
 the same drive and folder, and reuses the folders the first attempt created,
-so a retry never makes `name (2)` copies. Browser-staged bytes were consumed
-by the first attempt and are not retried. At most 20 batches keep an offer;
-they are dropped when the dashboard closes.
+so a retry never makes `name (2)` copies. Dropped and pasted files keep their
+browser `File` (or pasted data up to 32 MiB) while TDrive is open, so their
+batch offers **Retry failed files**, also on the failure notice. Files Telegram
+already has, and failures a retry cannot fix, are left out. If Telegram may
+already have one (`outcome_unknown`), the first click explains that a retry can
+create duplicates and the button becomes **Retry anyway**; the notice offers
+no Retry then. At most 20 batches keep an offer; they are dropped when the
+dashboard closes.
 
 **Adding links.** *Load links from file…* reads a `.txt`/`.csv` list (up to
 1 MB) and adds the http(s) links it finds; separators, quotes and trailing

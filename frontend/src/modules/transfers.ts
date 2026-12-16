@@ -48,7 +48,7 @@ import {
     trackPendingImport,
 } from './import-extras';
 import { initialImportDestination, recentImportDestinations, rememberImportDestination } from './import-destination';
-import { setImportRetryHandler, setRetryableImports } from './import-retry-store';
+import { setImportRetryHandler, setRetryableImports, type ImportRetryDetails } from './import-retry-store';
 import { MAX_URL_IMPORT_ITEMS, expandPlatformItem, parseURLImportList, type URLImportItem, type URLImportPreflightResult, type URLImportPreflightState, type URLImportReviewItem, type BrowserFileReviewItem } from './url-import-model';
 import { normalizeURLImportFailures } from './url-import-outcomes';
 import { encryptUploads, setEncryptUploads } from './upload-preferences';
@@ -1287,18 +1287,33 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
 
         const failuresCount = allFailures.filter((failure) => failure.code !== 'canceled').length;
         if (generation === transferSurfaceGeneration) {
-            // Links can be fetched again; browser-staged bytes were consumed.
+            // Links can be fetched again. Dropped and pasted items keep their
+            // File or data while TDrive is open, so they can be sent again
+            // too, except where Telegram already has them or a retry cannot
+            // help.
             const retryIndexes = [...new Set(allFailures.map((failure) => failure.index))]
-                .filter((index) => items[index]?.sourceKind === 'url')
+                .filter((index) => {
+                    const item = items[index];
+                    if (!item) return false;
+                    if (item.sourceKind === 'url') return true;
+                    if (item.sourceKind === 'data-uri' && item.size > BROWSER_DATA_RETRY_MAX_BYTES) return false;
+                    return allFailures.every((failure) => failure.index !== index || !BROWSER_ITEM_NO_RETRY_CODES.has(failure.code ?? ''));
+                })
                 .sort((left, right) => left - right);
             if (retryIndexes.length) {
                 const created = new Map([...folderIDs].filter(([path]) => path !== ''));
+                const retryItems = retryIndexes.map((index) => items[index]);
+                const unconfirmed = allFailures.some((failure) => failure.code === 'outcome_unknown'
+                    && retryIndexes.includes(failure.index)
+                    && items[failure.index]?.sourceKind !== 'url');
                 rememberImportRetry(activityId, {
-                    items: retryIndexes.map((index) => items[index]),
+                    items: retryItems,
                     parentID,
                     target,
                     folders: created,
                     encrypt,
+                    files: retryItems.some((item) => item.sourceKind !== 'url'),
+                    unconfirmed,
                 });
             }
             finishUploadActivity(activityId, canceled ? 'canceled' : failuresCount > 0 ? 'failed' : 'done', allFailures);
@@ -1309,10 +1324,14 @@ async function uploadBrowserBatch(items: BrowserImportItem[], parentID: string, 
             invalidateTransferCaches();
             if (failuresCount > 0) {
                 const urlOnly = items.every((item) => item.sourceKind === 'url');
+                // A retry that might create a duplicate is offered in Activity,
+                // where it asks first; a safe one is offered here as well.
+                const offered = importRetries.get(activityId);
                 notify({
                     level: 'error',
                     title: desktopText(urlOnly ? 'Some URL imports failed' : 'Some browser imports failed'),
                     body: desktopText(urlOnly ? '{failed} of {total} URLs could not be imported.' : '{failed} of {total} browser items could not be imported.', { failed: failuresCount, total: items.length }),
+                    ...(offered && !offered.unconfirmed ? { action: { label: desktopText('Retry'), run: () => { retryFailedImports(activityId); } } } : {}),
                 });
             } else if (!canceled && done > 0 && target.folderPath
                 && (state.activeChannel?.id !== driveId || state.currentFolderId !== parentID || state.virtualView !== null)) {
@@ -1365,15 +1384,27 @@ interface ImportRetry {
     target: UploadDestination;
     folders: ReadonlyMap<string, string>;
     encrypt: boolean;
+    /** Dropped or pasted files are included, not only links. */
+    files?: boolean;
+    /** Telegram may already have one of the dropped or pasted files. */
+    unconfirmed?: boolean;
 }
 
-// Finished URL/Archive batches whose failed or cancelled links can be queued
-// again from Activity. Bounded; the oldest offer is dropped first.
+// Finished browser/URL/Archive batches whose failed or cancelled items can be
+// queued again from Activity. Bounded; the oldest offer is dropped first.
 const MAX_IMPORT_RETRIES = 20;
 const importRetries = new Map<string, ImportRetry>();
+// Pasted data is held as a string; keep only small ones for a retry.
+const BROWSER_DATA_RETRY_MAX_BYTES = 32 * 1024 * 1024;
+// Telegram already has the file, or sending it again cannot succeed.
+const BROWSER_ITEM_NO_RETRY_CODES: ReadonlySet<string> = new Set([
+    'projection_pending', 'name_unconfirmed', 'file_too_large', 'empty_file', 'resumable_upload', 'shared_drive_encryption_unavailable',
+]);
 
 function publishImportRetries(): void {
-    setRetryableImports([...importRetries.keys()]);
+    const details: Record<string, ImportRetryDetails> = {};
+    for (const [id, retry] of importRetries) details[id] = { files: Boolean(retry.files), unconfirmed: Boolean(retry.unconfirmed) };
+    setRetryableImports([...importRetries.keys()], details);
 }
 
 function rememberImportRetry(activityId: string, retry: ImportRetry): void {
@@ -2656,7 +2687,8 @@ async function runDesktopImport(paths: string[], parentID: string, encrypt: bool
                 importFiles: retryFiles,
                 importInterruption: currentImportInterruption(),
                 failures: retryFiles.map((file, index) => ({
-                    index, name: file.relativePath, message: file.message, code: file.code, retryable: true,
+                    // Telegram may already have an unconfirmed send; the review asks before sending it again.
+                    index, name: file.relativePath, message: file.message, code: file.code, retryable: file.code !== 'outcome_unknown',
                 })),
                 parentId: parentID, encrypt, driveId: destination.driveId, driveTitle: destination.driveTitle,
                 destination: destination.destination, activityId: activeUploadActivityId ?? undefined,
