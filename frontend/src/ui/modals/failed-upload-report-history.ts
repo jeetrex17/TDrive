@@ -1,5 +1,6 @@
 import { readonly, writable } from 'svelte/store';
 import { asRecord, boundedText } from '../../api/shared';
+import { toAppError } from '../../modules/errors';
 import type { ImportRetryFile, UploadFailure } from '../../types';
 import type { FailedUploadsPayload } from './failed-uploads-store';
 
@@ -13,6 +14,7 @@ const MAX_FILES = 10_000;
 const MAX_TEXT_LENGTH = 300;
 const MAX_PATH_LENGTH = 4096;
 const MAX_SNAPSHOT_LENGTH = 1_500_000;
+const ERROR_LOCATION = /(^|[\s"'(=])(?:[\\/]{1,2}|~\/|[a-z]:[\\/]|[a-z][a-z\d+.-]*:\/\/|(?:blob|content|file|tg):)[^\r\n]*/gi;
 
 /** One report; `failures[i].index` is `i`, so paths and importFiles run parallel to failures. */
 export interface SavedFailedUploadReport {
@@ -26,6 +28,7 @@ export interface SavedFailedUploadReport {
     driveId: number;
     driveTitle: string;
     destination: string;
+    importInterruption?: string;
 }
 
 export interface SavedFailedUploadReports {
@@ -123,6 +126,21 @@ export function clearSavedFailedUploadReports(): void {
     saved.set({ accountId: activeAccountId, reports: current });
 }
 
+/**
+ * Any logout removes the saved reports from disk, since they name local files.
+ * The reports listed in this session stay until the app quits.
+ */
+export function forgetSavedFailedUploadReportsOnDisk(): void {
+    try {
+        for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+            const key = localStorage.key(index);
+            if (key?.startsWith(STORAGE_PREFIX)) localStorage.removeItem(key);
+        }
+    } catch {
+        // A restricted webview can refuse even the storage lookup.
+    }
+}
+
 /** Explicit logout removes every account's saved reports and stops later saves. */
 export function clearAllSavedFailedUploadReports(): void {
     activeAccountId = 0;
@@ -216,9 +234,11 @@ function compactReport(payload: FailedUploadsPayload, now: number): SavedFailedU
         if (importFile) importFiles.push(importFile);
     }
     if (!paths.length || paths.length > MAX_FILES) return null;
+    const importInterruption = safeUploadError(payload.importInterruption);
     return {
         activityId: payload.activityId, createdAt: now, paths, failures,
         ...(payload.importFiles ? { importFiles } : {}),
+        ...(importInterruption ? { importInterruption } : {}),
         parentId: exact(payload.parentId), encrypt: payload.encrypt === true,
         driveId, driveTitle: text(payload.driveTitle), destination: text(payload.destination),
     };
@@ -252,8 +272,10 @@ function savedReport(value: unknown, now: number): SavedFailedUploadReport | nul
             importFiles.push(file);
         }
     }
+    const importInterruption = safeUploadError(entry.importInterruption);
     return {
         activityId, createdAt, paths, failures, ...(importFiles ? { importFiles } : {}),
+        ...(importInterruption ? { importInterruption } : {}),
         parentId: exact(entry.parentId),
         encrypt: entry.encrypt === true, driveId,
         driveTitle: text(entry.driveTitle), destination: text(entry.destination),
@@ -264,7 +286,7 @@ function savedFailure(value: unknown, index: number): UploadFailure | null {
     const failure = asRecord(value);
     const name = text(failure.name);
     if (!name || typeof failure.retryable !== 'boolean') return null;
-    return { index, name, message: text(failure.message), code: text(failure.code), retryable: failure.retryable };
+    return { index, name, message: safeUploadError(failure.message), code: text(failure.code), retryable: failure.retryable };
 }
 
 function savedImportFile(value: unknown, path: string): ImportRetryFile | null {
@@ -275,7 +297,7 @@ function savedImportFile(value: unknown, path: string): ImportRetryFile | null {
         size === undefined || typeof file.modifiedAt !== 'string') return null;
     return {
         path, parentId: exact(file.parentId), relativePath, size,
-        modifiedAt: exact(file.modifiedAt), message: text(file.message), code: text(file.code),
+        modifiedAt: exact(file.modifiedAt), message: safeUploadError(file.message), code: text(file.code),
         ...(typeof file.skipExisting === 'boolean' ? { skipExisting: file.skipExisting } : {}),
     };
 }
@@ -287,6 +309,20 @@ function exact(value: unknown): string {
 
 function sourcePath(value: unknown): string {
     return exact(value);
+}
+
+/** Error copy kept on disk loses local paths and capability URLs. */
+export function safeUploadError(value: unknown): string {
+    if (typeof value !== 'string' || !value) return '';
+    // Preserve the public wording and use the existing diagnostic redaction for secrets.
+    const message = value.replace(ERROR_LOCATION, '$1[location redacted]');
+    if (message !== value) {
+        const classified = toAppError(value, { source: 'backend' });
+        if (classified.kind !== 'unexpected') {
+            return text(classified.message.replace(ERROR_LOCATION, '$1[location redacted]'));
+        }
+    }
+    return text(toAppError(message, { source: 'backend' }).details.message);
 }
 
 function text(value: unknown): string {

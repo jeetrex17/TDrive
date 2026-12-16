@@ -11,6 +11,7 @@ import { resetRenditions } from '../renditions/runtime';
 import { resetDashboardIdentity, suspendUploadHistoryForLogout } from '../auth';
 import { showAuthView } from '../../ui/app/app-store';
 import { clearAllFailedUploadHistory } from '../../ui/notifications/failed-upload-history';
+import { forgetSavedFailedUploadReportsOnDisk } from '../../ui/modals/failed-upload-report-history';
 
 import { notify, dismissNotification } from '../notifications';
 import { backendErrorNotice } from '../errors';
@@ -33,6 +34,7 @@ export async function confirmLogout(mode: LogoutMode): Promise<void> {
     const resumeUploadHistory = mode === 'full' ? suspendUploadHistoryForLogout() : undefined;
     // The backend can quit before the promise resolves.
     if (mode === 'full') clearAllFailedUploadHistory();
+    else forgetSavedFailedUploadReportsOnDisk();
     try {
         await logout(mode);
         // Backend issues runtime.Quit on success, so this fallback only

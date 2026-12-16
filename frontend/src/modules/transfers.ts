@@ -2977,6 +2977,7 @@ function restoredFailedUploadReport(saved: SavedFailedUploadReport): FailedUploa
         failures: saved.failures.map((failure) => ({ ...failure })),
         parentId: saved.parentId, encrypt: saved.encrypt, driveId: saved.driveId,
         driveTitle: saved.driveTitle, destination: saved.destination, activityId: saved.activityId,
+        ...(saved.importInterruption ? { importInterruption: saved.importInterruption } : {}),
     };
 }
 
