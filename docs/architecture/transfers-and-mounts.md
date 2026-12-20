@@ -197,6 +197,32 @@ the start. Older finished batches give up their
 detail first when a growing import needs the session's file budget. Clearing completed display history must preserve
 pending batches, active work and backend recovery journals.
 
+## Import from link
+
+**New > Import from link** takes direct http(s) file links, one per line.
+[`DownloadLinksForUpload`](../../internal/app/link_import.go) downloads them one
+at a time into `resumable-upload-sources/source-*/<name>`, the folder phone
+picker copies already use, and registers each file as a picker source. The
+frontend then passes the paths to the same import flow as a picked selection,
+so the encryption choice, queue, Activity rows, failure report and Retry are
+unchanged.
+
+- The name comes from `Content-Disposition`, then the last URL path segment
+  after redirects, then the host. It is cleaned for every platform, and a
+  missing extension is taken from `Content-Type`.
+- A link is refused for a non-2xx status, an HTML page, an empty body, a
+  non-http(s) scheme or redirect, or a size above the 40 GiB upload limit.
+  Other links in the batch still download.
+- There is no overall time limit. A download ends only when it makes no
+  progress for 60 seconds, after connect, TLS and response-header timeouts.
+- Closing the dialog cancels the batch and removes the files already
+  downloaded. Backing out of the upload choice releases them through
+  `ReleaseUploadSources`.
+- After a file upload, copies that were sent are removed and copies that
+  failed stay for Retry. The startup sweep, which now runs on every platform,
+  removes any copy no upload journal references, including archives that went
+  through the folder import path.
+
 ## Folder import collisions
 
 The desktop import dialog defaults to creating separate folders with numbered
@@ -523,6 +549,7 @@ persisted restart continuation. Range reads for media are a separate read path.
 
 - Upload outcomes: [retry tests](../../backend/services/file/upload_retry_test.go)
   and [hidden receipt tests](../../backend/services/file/hidden_upload_recovery_test.go).
+- Link import: [download tests](../../internal/app/link_import_test.go).
 - Upload continuation: [multipart tests](../../backend/services/file/multipart_test.go)
   and [mobile source ownership tests](../../internal/app/share_test.go).
 - Download publication: [file tests](../../backend/services/file/download_file_test.go),

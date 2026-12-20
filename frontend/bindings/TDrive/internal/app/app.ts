@@ -45,6 +45,14 @@ export function CancelDownload(): $CancellablePromise<void> {
 }
 
 /**
+ * CancelLinkDownloads stops the running link download batch. Files it had
+ * already finished are removed too.
+ */
+export function CancelLinkDownloads(): $CancellablePromise<void> {
+    return $Call.ByID(433700871);
+}
+
+/**
  * CancelResumableUpload abandons a job and removes only the remote parts that
  * the backend has verified belong to that job.
  */
@@ -126,6 +134,15 @@ export function DeleteFromTrashPermanently(objectID: string): $CancellablePromis
  */
 export function DiscardResumableDownload(channelID: number, jobID: string): $CancellablePromise<$models.OperationResult> {
     return $Call.ByID(754280266, channelID, jobID);
+}
+
+/**
+ * DownloadLinksForUpload downloads direct http(s) file links. The returned
+ * paths go through the normal upload flow, which removes each copy once it
+ * has been sent. Links that fail are reported and the rest still download.
+ */
+export function DownloadLinksForUpload(links: string[] | null): $CancellablePromise<$models.LinkDownloadResult> {
+    return $Call.ByID(480761585, links);
 }
 
 /**

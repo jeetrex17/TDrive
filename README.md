@@ -116,6 +116,7 @@ Detailed daily reports expire from the live database within 72 hours after the r
 
 - A private **My Drive** plus collaborative shared drives.
 - Nested folders with rename, move, drag-and-drop, search, and delete.
+- Import files from direct download links (**New > Import from link**).
 - Files larger than 2 GB, automatically split across Telegram messages and presented as one file.
 - Recursive folder downloads with transactional publishing to the destination.
 - Light and dark themes on desktop and mobile.

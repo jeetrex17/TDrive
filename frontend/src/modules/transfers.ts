@@ -6,7 +6,7 @@
 // Completed transfers stay in the bell's "Recent" panel until cleared.
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
-import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { createFolderForDrive, downloadFile, downloadFolder, downloadLinksForUpload, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type LinkDownloadFailure, type LinkDownloadResult, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
@@ -1742,6 +1742,67 @@ async function uploadPathsBatch(paths: string[], parentID: string, encrypt: bool
 }
 
 
+
+export interface LinkImportHooks {
+    /** The links are on disk and the upload flow takes over. */
+    downloaded: () => void;
+    /** Nothing was downloaded; the message explains why. */
+    failed: (message: string) => void;
+}
+
+function linkFailureLine(failure: LinkDownloadFailure): string {
+    return `${failure.link}: ${failure.message}`;
+}
+
+function linkFailureSummary(failures: LinkDownloadFailure[]): string {
+    if (!failures.length) return desktopText('Could not download the links');
+    if (failures.length === 1) return linkFailureLine(failures[0]);
+    return `${desktopText('{count} links could not be downloaded', { count: failures.length })} ${linkFailureLine(failures[0])}`;
+}
+
+// importLinksForCurrentFolder downloads direct file links, then routes the
+// files through the same flow as a picked selection: the encryption choice,
+// the upload queue, progress, failures and retry all behave the same.
+export async function importLinksForCurrentFolder(links: string[], hooks: LinkImportHooks): Promise<void> {
+    const parentID = state.currentFolderId;
+    const destination = captureUploadDestination(parentID);
+    if (!destination) {
+        hooks.failed(desktopText('Open a drive first.'));
+        return;
+    }
+    await withUploadSelection(async () => {
+        let download: LinkDownloadResult;
+        try {
+            download = await downloadLinksForUpload(links);
+        } catch (error) {
+            hooks.failed(humanizeBackendError(error));
+            return;
+        }
+        if (!download.result.ok) {
+            if (download.result.error.code !== 'canceled') hooks.failed(download.result.error.message);
+            return;
+        }
+        if (!download.paths.length) {
+            hooks.failed(linkFailureSummary(download.failures));
+            return;
+        }
+        hooks.downloaded();
+        if (download.failures.length) {
+            notify({
+                level: 'error',
+                title: download.failures.length === 1
+                    ? noticeMessage('1 link could not be downloaded')
+                    : noticeMessage('{count} links could not be downloaded', { count: download.failures.length }),
+                body: noticeList(download.failures.map(linkFailureLine), '  ·  '),
+            });
+        }
+        if (!isCurrentDestination(destination)) {
+            await releasePickedSources(download.paths);
+            return;
+        }
+        await importSelection(parentID, download.paths, destination);
+    });
+}
 
 export function chooseFilesForCurrentFolder(): void {
     void uploadWithParentID(state.currentFolderId);
