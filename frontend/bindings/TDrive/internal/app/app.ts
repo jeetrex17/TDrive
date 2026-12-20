@@ -137,15 +137,6 @@ export function DiscardResumableDownload(channelID: number, jobID: string): $Can
 }
 
 /**
- * DownloadLinksForUpload downloads direct http(s) file links. The returned
- * paths go through the normal upload flow, which removes each copy once it
- * has been sent. Links that fail are reported and the rest still download.
- */
-export function DownloadLinksForUpload(links: string[] | null): $CancellablePromise<$models.LinkDownloadResult> {
-    return $Call.ByID(480761585, links);
-}
-
-/**
  * DownloadFile downloads from the explicitly selected drive. The channel is an
  * argument rather than a late ActiveChannelID lookup because a queued frontend
  * transfer may begin after the user has switched drives.
@@ -162,6 +153,15 @@ export function DownloadFile(channelID: number, msgID: number, TgMsgID: number, 
  */
 export function DownloadFolder(channelID: number, folderID: string, requestID: string): $CancellablePromise<$models.DownloadResult> {
     return $Call.ByID(911995584, channelID, folderID, requestID);
+}
+
+/**
+ * DownloadLinksForUpload downloads direct http(s) file links. The returned
+ * paths go through the normal upload flow, which removes each copy once it
+ * has been sent. Links that fail are reported and the rest still download.
+ */
+export function DownloadLinksForUpload(links: string[] | null): $CancellablePromise<$models.LinkDownloadResult> {
+    return $Call.ByID(480761585, links);
 }
 
 /**
