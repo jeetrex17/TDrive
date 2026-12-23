@@ -2,6 +2,7 @@ package mountdav
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"TDrive/backend/mountfs"
 )
 
 const (
@@ -421,15 +424,30 @@ func (application *readApplication) tryDeferEmptyCreate(ctx context.Context, pat
 	return true
 }
 
+// placeholderOnly reports whether nothing is committed at path, so a client
+// request against it would touch the placeholder alone. A committed state
+// that cannot be read counts as "more than a placeholder", which keeps the
+// request on the coordinator path rather than short-circuiting it.
+func (application *readApplication) placeholderOnly(ctx context.Context, path string) bool {
+	_, err := application.fs.committedEntry(ctx, path)
+	return errors.Is(err, mountfs.ErrNotFound)
+}
+
 // commitDeferredEmptyCreate performs the actual empty-file commit once the
 // grace period has elapsed without a follow-up write. It re-checks the
 // committed projection immediately before committing: the path may have been
 // created by a write this store never saw, and the empty file must never
 // overwrite that.
 func (application *readApplication) commitDeferredEmptyCreate(ctx context.Context, path string) error {
-	if _, committed := application.fs.committedEntry(ctx, path); committed {
+	_, err := application.fs.committedEntry(ctx, path)
+	switch {
+	case err == nil:
 		slog.Debug("mountdav: deferred empty create skipped, path already exists from an out-of-band write", "path", path)
 		return nil
+	case !errors.Is(err, mountfs.ErrNotFound):
+		// The committed state is unknown; an empty file must not be written
+		// over a path that may hold one. The placeholder stays in place.
+		return err
 	}
 	operationID, err := randomOperationID()
 	if err != nil {

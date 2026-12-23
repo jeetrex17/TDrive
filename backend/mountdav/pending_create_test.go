@@ -476,6 +476,9 @@ func TestServePUTDeleteSupersedesDeferredEmptyCreate(t *testing.T) {
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status = %d, want 204", recorder.Code)
 	}
+	if writer.deleteRequest.Path != "" {
+		t.Fatalf("a bare placeholder reached the coordinator's delete: %+v", writer.deleteRequest)
+	}
 	if pendingCreates.has("/Docs/photo.png") {
 		t.Fatal("pending create resurrected after DELETE superseded it")
 	}
@@ -649,5 +652,153 @@ func TestDeferredCommitOrdersAMutationBehindIt(t *testing.T) {
 	}
 	if store.has("/Docs/a.txt") {
 		t.Fatal("placeholder survived its successful commit")
+	}
+}
+
+// newPendingTestApplication wires a handler whose filesystem can be swapped
+// later, which is how these tests simulate an out-of-band commit.
+func newPendingTestApplication(t *testing.T, writer WriteCoordinator, pendingCreates *pendingCreateStore) (http.Handler, *readApplication) {
+	t.Helper()
+	fs := testFS(t, nil)
+	fs.pending = pendingCreates
+	application := &readApplication{
+		capabilityPath: testCapability,
+		fs:             fs,
+		lockSystem:     newBoundedLockSystem(defaultMaxActiveLocks),
+		writer:         writer,
+		authority:      "127.0.0.1:7331",
+		resume:         newTestResumeStore(t),
+		pendingCreates: pendingCreates,
+	}
+	handler := newProtectedHandler(protectionConfig{
+		capabilityPath:     testCapability,
+		authority:          "127.0.0.1:7331",
+		maxConcurrent:      8,
+		maxConcurrentWrite: 2,
+		writable:           true,
+	}, application)
+	return handler, application
+}
+
+// TestServeDELETEHardDeletesRealFileBehindStalePlaceholder covers a
+// placeholder that a committed file has overtaken: another client created the
+// path meanwhile, or a PUT whose outcome surfaced as an error was accepted.
+// The client sees the real file, so its DELETE has to run the durable delete
+// instead of reporting success for the placeholder alone.
+func TestServeDELETEHardDeletesRealFileBehindStalePlaceholder(t *testing.T) {
+	writer := &recordingWriteCoordinator{}
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
+	handler, application := newPendingTestApplication(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+	realFS := testFSWithSeeds(t, []byte("real"), "photo.png")
+	realFS.pending = pendingCreates
+	application.fs = realFS
+
+	request := trustedRequest(http.MethodDelete, testCapability+"/Docs/photo.png", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("DELETE status = %d, want 204", recorder.Code)
+	}
+	if writer.deleteRequest.Path != "/Docs/photo.png" {
+		t.Fatalf("coordinator delete request = %+v, want the committed file hard-deleted", writer.deleteRequest)
+	}
+	if pendingCreates.has("/Docs/photo.png") {
+		t.Fatal("stale placeholder survived the delete of the file behind it")
+	}
+}
+
+// TestServeDELETEHonoursETagConditionsOnPlaceholder pins RFC 4918 for the
+// short-circuit: a conditional DELETE is judged against the placeholder's own
+// entity tag and fails with 412 when it does not hold, exactly as it would
+// for a committed file.
+func TestServeDELETEHonoursETagConditionsOnPlaceholder(t *testing.T) {
+	writer := &recordingWriteCoordinator{}
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
+	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+	ctx := context.Background()
+
+	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+	info, err := davFS.Stat(ctx, "/Docs/photo.png")
+	if err != nil {
+		t.Fatalf("Stat of placeholder: %v", err)
+	}
+	etag, err := info.(interface {
+		ETag(context.Context) (string, error)
+	}).ETag(ctx)
+	if err != nil {
+		t.Fatalf("placeholder entity tag: %v", err)
+	}
+
+	deletePlaceholder := func(header, value string) int {
+		t.Helper()
+		request := trustedRequest(http.MethodDelete, testCapability+"/Docs/photo.png", nil)
+		request.Header.Set(header, value)
+		return putAndReturnStatus(t, handler, request)
+	}
+
+	if code := deletePlaceholder("If-Match", `"not-the-placeholder"`); code != http.StatusPreconditionFailed {
+		t.Fatalf("DELETE with a foreign If-Match status = %d, want 412", code)
+	}
+	if code := deletePlaceholder("If-None-Match", "*"); code != http.StatusPreconditionFailed {
+		t.Fatalf("DELETE with If-None-Match: * status = %d, want 412", code)
+	}
+	if !pendingCreates.has("/Docs/photo.png") || writer.deleteRequest.Path != "" {
+		t.Fatal("a failed precondition removed the placeholder or reached the coordinator")
+	}
+
+	if code := deletePlaceholder("If-Match", etag); code != http.StatusNoContent {
+		t.Fatalf("DELETE with the placeholder's own If-Match status = %d, want 204", code)
+	}
+	if pendingCreates.has("/Docs/photo.png") {
+		t.Fatal("placeholder survived a matching conditional DELETE")
+	}
+}
+
+// TestServeMOVEClearsPlaceholderAtDestination covers a MOVE onto a path that
+// still has an armed placeholder. Without this the stale entry outlived the
+// move, hid the real delete of the moved file, and never expired.
+func TestServeMOVEClearsPlaceholderAtDestination(t *testing.T) {
+	writer := &recordingWriteCoordinator{moveResult: MutationResult{Created: true}}
+	pendingCreates := newTestPendingCreateStore(t, time.Hour, time.Now)
+	handler, _ := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/dst.bin"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+
+	request := trustedRequest("MOVE", testCapability+"/Docs/src.bin", nil)
+	request.Header.Set("Destination", testCapability+"/Docs/dst.bin")
+	if code := putAndReturnStatus(t, handler, request); code != http.StatusCreated {
+		t.Fatalf("MOVE status = %d, want 201", code)
+	}
+	if pendingCreates.has("/Docs/dst.bin") {
+		t.Fatal("placeholder survived the MOVE onto its path")
+	}
+}
+
+// TestServeDELETEDirectoryDropsPlaceholdersBelow makes sure deleting a
+// directory does not leave unreachable placeholders below it.
+func TestServeDELETEDirectoryDropsPlaceholdersBelow(t *testing.T) {
+	writer := &recordingWriteCoordinator{}
+	pendingCreates := newTestPendingCreateStore(t, time.Hour, time.Now)
+	handler, _ := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/ghost.txt"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+
+	request := trustedRequest(http.MethodDelete, testCapability+"/Docs", nil)
+	request.Header.Set("Depth", "infinity")
+	if code := putAndReturnStatus(t, handler, request); code != http.StatusNoContent {
+		t.Fatalf("DELETE directory status = %d, want 204", code)
+	}
+	if pendingCreates.has("/Docs/ghost.txt") {
+		t.Fatal("placeholder below the deleted directory is still armed")
 	}
 }

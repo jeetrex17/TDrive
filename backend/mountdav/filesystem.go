@@ -77,19 +77,20 @@ func (fs *FileSystem) lookup(ctx context.Context, operation, name string) (strin
 	return clean, entry, nil
 }
 
-// committedEntry reports clean's entry in the committed projection alone,
-// ignoring any placeholder. Callers use it where a placeholder must not hide
-// a real file: the deferred empty commit must never overwrite one, and a
-// DELETE of a path that has one must reach the coordinator.
-func (fs *FileSystem) committedEntry(ctx context.Context, clean string) (mountfs.Entry, bool) {
+// committedEntry reports name's entry in the committed projection alone,
+// ignoring any placeholder, with mountfs.ErrNotFound when nothing is
+// committed there. Callers use it where a placeholder must not hide a real
+// file: the deferred empty commit must never overwrite one, and a DELETE of
+// a path that has one must reach the coordinator.
+func (fs *FileSystem) committedEntry(ctx context.Context, name string) (mountfs.Entry, error) {
 	if fs == nil || fs.fs == nil {
-		return mountfs.Entry{}, false
+		return mountfs.Entry{}, fmt.Errorf("mountdav: filesystem not ready")
 	}
-	entry, err := fs.fs.Stat(ctx, clean)
+	clean, err := cleanWebDAVName(name)
 	if err != nil {
-		return mountfs.Entry{}, false
+		return mountfs.Entry{}, pathError("stat", name, err)
 	}
-	return entry, true
+	return fs.fs.Stat(ctx, clean)
 }
 
 // pendingEntry materializes an uncommitted empty create as a virtual

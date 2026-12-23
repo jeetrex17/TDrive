@@ -371,6 +371,12 @@ func (application *readApplication) serveMove(response http.ResponseWriter, requ
 		return
 	}
 	defer release()
+	// A deferred empty commit for either path has to finish first, so the
+	// empty file cannot land behind the move.
+	if !application.waitDeferredCommit(request.Context(), source) ||
+		!application.waitDeferredCommit(request.Context(), destination) {
+		return
+	}
 	slog.Debug("mountdav: serving MOVE", "source", source, "destination", destination, "overwrite", overwrite)
 	operationID, err := randomOperationID()
 	if err != nil {
@@ -391,6 +397,10 @@ func (application *readApplication) serveMove(response http.ResponseWriter, requ
 		return
 	}
 	slog.Debug("mountdav: MOVE committed", "source", source, "destination", destination, "created", result.Created)
+	// The destination now holds the moved resource. A placeholder armed
+	// there stood for a create the MOVE replaced, and one below a moved
+	// directory can no longer be reached.
+	application.pendingCreates.supersedeTree(destination)
 	setCommittedETag(response.Header(), result.ETag)
 	if result.Created {
 		response.WriteHeader(http.StatusCreated)
@@ -431,10 +441,29 @@ func (application *readApplication) serveDelete(response http.ResponseWriter, re
 		return
 	}
 	defer release()
-	if application.pendingCreates != nil && application.pendingCreates.take(path) {
-		slog.Debug("mountdav: DELETE removed uncommitted empty create", "path", path)
-		response.WriteHeader(http.StatusNoContent)
+	if !application.waitDeferredCommit(request.Context(), path) {
 		return
+	}
+	if application.pendingCreates != nil && application.pendingCreates.has(path) {
+		if application.placeholderOnly(request.Context(), path) {
+			// Nothing is committed at this path, so there is nothing to
+			// hard-delete: removing the placeholder is the whole delete.
+			if !application.placeholderConditionsHold(request.Context(), conditions, path) {
+				writeHTTPError(response, http.StatusPreconditionFailed)
+				return
+			}
+			if application.pendingCreates.take(path) {
+				slog.Debug("mountdav: DELETE removed uncommitted empty create", "path", path)
+				response.WriteHeader(http.StatusNoContent)
+				return
+			}
+		} else {
+			// A committed file lives at the placeholder's path: an out-of-band
+			// create, or a PUT whose outcome surfaced as an error. The client is
+			// deleting that file, so the durable delete has to run. Reporting
+			// success here would leave it in place.
+			application.pendingCreates.supersede(path)
+		}
 	}
 	slog.Debug("mountdav: serving DELETE", "path", path)
 	operationID, err := randomOperationID()
@@ -454,6 +483,8 @@ func (application *readApplication) serveDelete(response http.ResponseWriter, re
 		return
 	}
 	slog.Debug("mountdav: DELETE committed", "path", path)
+	// A deleted directory takes the placeholders below it with it.
+	application.pendingCreates.supersedeTree(path)
 	response.WriteHeader(http.StatusNoContent)
 }
 
