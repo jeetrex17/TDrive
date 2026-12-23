@@ -250,6 +250,17 @@ jobs:
         run: |
           ./scripts/package-cli-release.sh "$TDRIVE_ARTIFACT_VERSION"
 
+      # Cross-compiled on the amd64 runner. Nothing in the CLI's Linux build
+      # uses cgo, so the binary is static and needs no cross toolchain.
+      - name: Package CLI (Linux arm64)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CLI_GOOS: linux
+          CLI_GOARCH: arm64
+          CGO_ENABLED: 0
+        run: ./scripts/package-cli-release.sh "$TDRIVE_ARTIFACT_VERSION"
+
       - name: Upload Artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:

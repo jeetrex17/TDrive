@@ -512,6 +512,29 @@ jobs:
             (.[0].data.commands | any(.name == "ls"))
           '
 
+      # Cross-compiled exactly as release.yml packages it, so a change that
+      # breaks the Linux arm64 CLI fails here instead of in a release.
+      - name: Build and verify Linux arm64 CLI package
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CLI_GOOS: linux
+          CLI_GOARCH: arm64
+          CGO_ENABLED: 0
+        run: |
+          set -euo pipefail
+          package="TDrive-ci-linux-arm64-cli"
+          ./scripts/package-cli-release.sh ci
+
+          tar -tzf "dist/${package}.tar.gz" > "${RUNNER_TEMP}/tdrive-cli-entries.txt"
+          for entry in tdrive install-cli.sh uninstall-cli.sh; do
+            grep -Fxq "${package}/${entry}" "${RUNNER_TEMP}/tdrive-cli-entries.txt"
+          done
+
+          mkdir -p "${RUNNER_TEMP}/tdrive-cli-package"
+          tar -xzf "dist/${package}.tar.gz" -C "${RUNNER_TEMP}/tdrive-cli-package"
+          file "${RUNNER_TEMP}/tdrive-cli-package/${package}/tdrive" | grep -Eq 'ARM aarch64.*statically linked'
+
       - name: Build and verify Windows CLI package
         if: runner.os == 'Windows'
         shell: pwsh
