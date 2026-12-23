@@ -77,6 +77,21 @@ func (fs *FileSystem) lookup(ctx context.Context, operation, name string) (strin
 	return clean, entry, nil
 }
 
+// committedEntry reports clean's entry in the committed projection alone,
+// ignoring any placeholder. Callers use it where a placeholder must not hide
+// a real file: the deferred empty commit must never overwrite one, and a
+// DELETE of a path that has one must reach the coordinator.
+func (fs *FileSystem) committedEntry(ctx context.Context, clean string) (mountfs.Entry, bool) {
+	if fs == nil || fs.fs == nil {
+		return mountfs.Entry{}, false
+	}
+	entry, err := fs.fs.Stat(ctx, clean)
+	if err != nil {
+		return mountfs.Entry{}, false
+	}
+	return entry, true
+}
+
 // pendingEntry materializes an uncommitted empty create as a virtual
 // zero-byte file. macOS Finder creates an empty placeholder and then verifies
 // it with PROPFIND before sending the real content; without this projection

@@ -133,7 +133,7 @@ func (server *Server) Start(ctx context.Context, config StartConfig) (Status, er
 			_ = listener.Close()
 			return Status{}, resumeErr
 		}
-		pendingCreates = newPendingCreateStore(nil)
+		pendingCreates = newPendingCreateStore(defaultPendingCreateGrace, defaultPendingCreatePoll, nil)
 	}
 	filesystem.pending = pendingCreates
 	application := &readApplication{

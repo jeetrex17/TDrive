@@ -12,12 +12,14 @@ import (
 	"time"
 )
 
-// newTestPendingCreateStore builds a store with the real clock. No background
-// goroutine exists any more: placeholders never expire on their own, so tests
-// do not need an injected clock.
-func newTestPendingCreateStore(t *testing.T) *pendingCreateStore {
+// newTestPendingCreateStore builds a pendingCreateStore whose background
+// ticker is deliberately too slow to ever fire during a test (an hour), so
+// only the test's own direct reapDue calls -- driven by an injected,
+// test-controlled clock -- exercise the reap logic. This keeps the tests
+// fast and deterministic instead of waiting on real timers.
+func newTestPendingCreateStore(t *testing.T, grace time.Duration, now func() time.Time) *pendingCreateStore {
 	t.Helper()
-	store := newPendingCreateStore(time.Now)
+	store := newPendingCreateStore(grace, time.Hour, now)
 	t.Cleanup(store.Close)
 	return store
 }
@@ -54,47 +56,27 @@ func putEmpty(t *testing.T, handler http.Handler, target string) int {
 	return recorder.Code
 }
 
+func putCalls(writer *recordingWriteCoordinator) (int, PutRequest) {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	return writer.putCalls, writer.putRequest
+}
+
 // TestServePUTDefersEmptyCreateOfNewPath is the core behavior: an empty PUT
 // creating a brand-new path is accepted (matching what the client expects --
 // macOS routinely does exactly this before writing real content) but not yet
 // committed to the coordinator.
 func TestServePUTDefersEmptyCreateOfNewPath(t *testing.T) {
 	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
-	pendingCreates := newTestPendingCreateStore(t)
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
 	handler, _ := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
 
 	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
 		t.Fatalf("empty PUT status = %d, want 201", code)
 	}
-	if writer.putRequest.Path != "" {
-		t.Fatalf("coordinator was invoked immediately for a deferred empty create: %q", writer.putRequest.Path)
+	if calls, request := putCalls(writer); calls != 0 || request.Path != "" {
+		t.Fatalf("coordinator was invoked immediately for a deferred empty create: %+v", request)
 	}
-}
-
-// TestServePUTRealContentSupersedesDeferredEmptyCreate proves the actual
-// fix: when real content follows the empty placeholder -- the normal, working
-// case this session already reproduced against a real macOS mount -- only the
-// real content is ever committed, and the placeholder stops being visible.
-// blockingPutCoordinator holds a real-content PUT inside the coordinator so a
-// test can observe what the mount exposes while Telegram is still uploading.
-type blockingPutCoordinator struct {
-	*recordingWriteCoordinator
-	started chan struct{}
-	release chan struct{}
-}
-
-func (writer *blockingPutCoordinator) Put(ctx context.Context, request PutRequest, body io.Reader) (MutationResult, error) {
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return MutationResult{}, err
-	}
-	writer.mu.Lock()
-	writer.putRequest = request
-	writer.putBody = data
-	writer.mu.Unlock()
-	close(writer.started)
-	<-writer.release
-	return writer.putResult, writer.err
 }
 
 // TestServePUTExposesBufferedContentWhileUploading is the regression test for
@@ -108,7 +90,7 @@ func TestServePUTExposesBufferedContentWhileUploading(t *testing.T) {
 		started:                   make(chan struct{}),
 		release:                   make(chan struct{}),
 	}
-	pendingCreates := newTestPendingCreateStore(t)
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
 	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
 
 	if code := putEmpty(t, handler, "/Docs/video.bin"); code != http.StatusCreated {
@@ -166,12 +148,35 @@ func TestServePUTExposesBufferedContentWhileUploading(t *testing.T) {
 	}
 }
 
+// blockingPutCoordinator holds a real-content PUT inside the coordinator so a
+// test can observe what the mount exposes while Telegram is still uploading.
+type blockingPutCoordinator struct {
+	*recordingWriteCoordinator
+	started chan struct{}
+	release chan struct{}
+}
+
+func (writer *blockingPutCoordinator) Put(ctx context.Context, request PutRequest, body io.Reader) (MutationResult, error) {
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	writer.mu.Lock()
+	writer.putCalls++
+	writer.putRequest = request
+	writer.putBody = data
+	writer.mu.Unlock()
+	close(writer.started)
+	<-writer.release
+	return writer.putResult, writer.err
+}
+
 // TestServePUTFailureDoesNotAnnounceBufferedContent verifies the failure path:
 // a rejected upload keeps the placeholder (the client saw an error) but must
 // not advertise a size or serve bytes that were never committed.
 func TestServePUTFailureDoesNotAnnounceBufferedContent(t *testing.T) {
 	writer := &recordingWriteCoordinator{err: errors.New("put rejected")}
-	pendingCreates := newTestPendingCreateStore(t)
+	pendingCreates := newTestPendingCreateStore(t, time.Hour, time.Now)
 	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
 
 	if code := putEmpty(t, handler, "/Docs/video.bin"); code != http.StatusCreated {
@@ -199,7 +204,7 @@ func TestServePUTFailureDoesNotAnnounceBufferedContent(t *testing.T) {
 
 func TestServePUTRealContentRemovesPlaceholderAfterCommit(t *testing.T) {
 	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
-	pendingCreates := newTestPendingCreateStore(t)
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
 	handler, _ := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
 
 	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
@@ -207,55 +212,169 @@ func TestServePUTRealContentRemovesPlaceholderAfterCommit(t *testing.T) {
 	}
 
 	request := trustedRequest(http.MethodPut, testCapability+"/Docs/photo.png", strings.NewReader("real content"))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("real PUT status = %d, want 201", recorder.Code)
+	if code := putAndReturnStatus(t, handler, request); code != http.StatusCreated {
+		t.Fatalf("real-content PUT status = %d, want 201", code)
 	}
-	if string(writer.putBody) != "real content" {
-		t.Fatalf("coordinator received %q, want the real content", writer.putBody)
+	calls, last := putCalls(writer)
+	if calls != 1 || last.Path != "/Docs/photo.png" || string(writer.putBody) != "real content" {
+		t.Fatalf("coordinator calls = %d, request = %+v, body = %q; want exactly the real content", calls, last, writer.putBody)
+	}
+	if pendingCreates.has("/Docs/photo.png") {
+		t.Fatal("placeholder still visible after its real content was committed")
+	}
+
+	// The grace period may elapse later; the superseded empty create must
+	// never be committed over the real content.
+	pendingCreates.reapDue(context.Background())
+	if calls, _ := putCalls(writer); calls != 1 {
+		t.Fatalf("coordinator calls after reap = %d, want the real content to stand unchanged", calls)
+	}
+}
+
+// TestServePUTCommitsDeferredEmptyCreateWhenNothingFollows preserves a
+// deliberate empty-file creation (touch(1) through the mount, or a genuinely
+// abandoned macOS placeholder) on a drive that can store one: once the grace
+// period elapses with nothing superseding it, the empty file commits for
+// real and the virtual placeholder gives way to it.
+func TestServePUTCommitsDeferredEmptyCreateWhenNothingFollows(t *testing.T) {
+	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
+	now := time.Now()
+	clock := func() time.Time { return now }
+	pendingCreates := newTestPendingCreateStore(t, 3*time.Second, clock)
+	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+	if calls, request := putCalls(writer); calls != 0 || request.Path != "" {
+		t.Fatalf("coordinator invoked before grace elapsed: %+v", request)
+	}
+	if _, err := davFS.Stat(context.Background(), "/Docs/photo.png"); err != nil {
+		t.Fatalf("placeholder not visible before the grace period: %v", err)
+	}
+
+	pendingCreates.reapDue(context.Background()) // before grace: still nothing
+	if calls, _ := putCalls(writer); calls != 0 {
+		t.Fatalf("coordinator invoked before grace elapsed on early reap: %d calls", calls)
+	}
+
+	now = now.Add(3 * time.Second)
+	pendingCreates.reapDue(context.Background())
+	calls, request := putCalls(writer)
+	if calls != 1 || request.Path != "/Docs/photo.png" || request.ContentLength != 0 {
+		t.Fatalf("after grace elapsed, coordinator putRequest = %+v (%d calls), want the empty create committed", request, calls)
+	}
+	if pendingCreates.has("/Docs/photo.png") {
+		t.Fatal("virtual placeholder still armed after its empty file committed")
+	}
+}
+
+// TestServePUTKeepsPlaceholderWhenDeferredCommitFails covers a plaintext
+// drive, which cannot store an empty file at all. The failed commit must not
+// remove the placeholder the client is about to write to (Finder aborts the
+// whole copy with error -43 when its file vanishes), and it must not be
+// retried for the rest of the session.
+func TestServePUTKeepsPlaceholderWhenDeferredCommitFails(t *testing.T) {
+	writer := &recordingWriteCoordinator{err: errors.New("empty files can't be uploaded")}
+	now := time.Now()
+	clock := func() time.Time { return now }
+	pendingCreates := newTestPendingCreateStore(t, 3*time.Second, clock)
+	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+
+	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+	now = now.Add(3 * time.Second)
+	pendingCreates.reapDue(context.Background())
+	now = now.Add(time.Hour)
+	pendingCreates.reapDue(context.Background())
+
+	if calls, _ := putCalls(writer); calls != 1 {
+		t.Fatalf("coordinator calls = %d, want a single failed attempt that is never retried", calls)
+	}
+	info, err := davFS.Stat(context.Background(), "/Docs/photo.png")
+	if err != nil {
+		t.Fatalf("placeholder disappeared after its empty commit failed: %v", err)
+	}
+	if info.Size() != 0 {
+		t.Fatalf("placeholder size = %d, want 0", info.Size())
+	}
+
+	// The real content still arrives later and commits normally.
+	writer.mu.Lock()
+	writer.err = nil
+	writer.putResult = MutationResult{Created: true}
+	writer.mu.Unlock()
+	request := trustedRequest(http.MethodPut, testCapability+"/Docs/photo.png", strings.NewReader("real content"))
+	if code := putAndReturnStatus(t, handler, request); code != http.StatusCreated {
+		t.Fatalf("real-content PUT status = %d, want 201", code)
+	}
+	if calls, _ := putCalls(writer); calls != 2 {
+		t.Fatalf("coordinator calls = %d, want the failed empty commit and the real content", calls)
 	}
 	if pendingCreates.has("/Docs/photo.png") {
 		t.Fatal("placeholder still visible after its real content was committed")
 	}
 }
 
-// TestServePUTKeepsDeferredEmptyCreateVisibleWhenNothingFollows replaces the
-// old "commit after a grace period" contract. Telegram rejects zero-byte
-// uploads with FILE_PART_LENGTH_INVALID, so committing an idle placeholder
-// could only fail and remove the file the client is about to write to. The
-// placeholder must instead stay materialized as a virtual zero-byte file for
-// as long as the mount session lasts.
-func TestServePUTKeepsDeferredEmptyCreateVisibleWhenNothingFollows(t *testing.T) {
-	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
-	pendingCreates := newTestPendingCreateStore(t)
-	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
+// TestServePUTRealContentIsNotCommittedAsEmpty guards the ordering between
+// the reaper and a slow upload: while the real-content PUT for a placeholder
+// is in flight, the reaper must not commit the placeholder as an empty file,
+// which would race the real content and could land on top of it.
+func TestServePUTRealContentIsNotCommittedAsEmpty(t *testing.T) {
+	writer := &blockingPutCoordinator{
+		recordingWriteCoordinator: &recordingWriteCoordinator{putResult: MutationResult{Created: true}},
+		started:                   make(chan struct{}),
+		release:                   make(chan struct{}),
+	}
+	now := time.Now()
+	clock := func() time.Time { return now }
+	pendingCreates := newTestPendingCreateStore(t, 3*time.Second, clock)
+	handler, _ := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
 
 	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
 		t.Fatalf("empty PUT status = %d, want 201", code)
 	}
-	if writer.putRequest.Path != "" {
-		t.Fatalf("idle placeholder was committed: %+v", writer.putRequest)
+	request := trustedRequest(http.MethodPut, testCapability+"/Docs/photo.png", strings.NewReader("real content"))
+	done := make(chan int, 1)
+	go func() {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		done <- recorder.Code
+	}()
+	select {
+	case <-writer.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("coordinator never received the real PUT")
 	}
-	if !pendingCreates.has("/Docs/photo.png") {
-		t.Fatal("placeholder disappeared instead of staying visible")
+
+	now = now.Add(time.Hour)
+	pendingCreates.reapDue(context.Background())
+	if calls, last := putCalls(writer.recordingWriteCoordinator); calls != 1 || last.ContentLength != int64(len("real content")) {
+		t.Fatalf("coordinator calls during the real upload = %d, last request = %+v; want only the real content", calls, last)
 	}
-	info, err := davFS.Stat(context.Background(), "/Docs/photo.png")
-	if err != nil {
-		t.Fatalf("Stat of pending placeholder: %v", err)
+
+	close(writer.release)
+	select {
+	case code := <-done:
+		if code != http.StatusCreated {
+			t.Fatalf("real PUT status = %d, want 201", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("real PUT did not finish after release")
 	}
-	if info.Size() != 0 {
-		t.Fatalf("pending placeholder size = %d, want 0", info.Size())
+	pendingCreates.reapDue(context.Background())
+	if calls, _ := putCalls(writer.recordingWriteCoordinator); calls != 1 {
+		t.Fatalf("coordinator calls after the upload finished = %d, want no empty-file commit", calls)
 	}
 }
 
-// TestServePUTDoesNotDeferEmptyOverwriteOfExistingFile ensures the deferral
-// is scoped to brand-new paths only: an empty PUT to a path that already
-// exists is an ordinary truncating overwrite and must proceed immediately,
-// exactly as it always has.
+// TestServePUTDoesNotDeferEmptyOverwriteOfExistingFile pins the boundary: an
+// empty PUT to a path that already exists is a truncating overwrite and must
+// reach the coordinator exactly as it always has.
 func TestServePUTDoesNotDeferEmptyOverwriteOfExistingFile(t *testing.T) {
 	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: false}}
-	pendingCreates := newTestPendingCreateStore(t)
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
 	fs := testFSWithSeeds(t, []byte("original"), "existing.txt")
 	fs.pending = pendingCreates
 	locks := newBoundedLockSystem(defaultMaxActiveLocks)
@@ -279,18 +398,20 @@ func TestServePUTDoesNotDeferEmptyOverwriteOfExistingFile(t *testing.T) {
 	if code := putEmpty(t, handler, "/Docs/existing.txt"); code != http.StatusNoContent {
 		t.Fatalf("empty overwrite status = %d, want 204", code)
 	}
-	if writer.putRequest.Path != "/Docs/existing.txt" {
-		t.Fatalf("coordinator was not invoked immediately for an existing-file overwrite: %+v", writer.putRequest)
+	if calls, request := putCalls(writer); calls != 1 || request.Path != "/Docs/existing.txt" {
+		t.Fatalf("empty overwrite did not reach the coordinator: %+v", request)
 	}
 }
 
 // TestServePUTPendingPlaceholderDoesNotShadowRealFile covers the case where
 // the path appears from another client while a placeholder is still pending:
-// the real committed file must always win in lookups, and the placeholder
-// must never trigger a writer call on its own.
+// the real committed file must always win in lookups, and the deferred empty
+// commit must stand down instead of overwriting it.
 func TestServePUTPendingPlaceholderDoesNotShadowRealFile(t *testing.T) {
 	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
-	pendingCreates := newTestPendingCreateStore(t)
+	now := time.Now()
+	clock := func() time.Time { return now }
+	pendingCreates := newTestPendingCreateStore(t, 3*time.Second, clock)
 	fs := testFS(t, nil)
 	fs.pending = pendingCreates
 	locks := newBoundedLockSystem(defaultMaxActiveLocks)
@@ -327,17 +448,22 @@ func TestServePUTPendingPlaceholderDoesNotShadowRealFile(t *testing.T) {
 	if info.Size() != int64(len("real")) {
 		t.Fatalf("Stat size = %d, want the real file's %d bytes", info.Size(), len("real"))
 	}
-	if writer.putRequest.Path != "" {
-		t.Fatalf("placeholder commit was attempted: %+v", writer.putRequest)
+
+	now = now.Add(time.Hour)
+	pendingCreates.reapDue(context.Background())
+	if calls, request := putCalls(writer); calls != 0 || request.Path != "" {
+		t.Fatalf("placeholder commit was attempted over the real file: %+v", request)
 	}
 }
 
-// TestServePUTDeleteSupersedesDeferredEmptyCreate ensures a DELETE of the
-// same path cancels a still-pending empty create so it cannot resurrect the
-// file the client just explicitly removed.
+// TestServePUTDeleteSupersedesDeferredEmptyCreate pins the client-cancelled
+// placeholder: DELETE removes it, responds 204, and the deferred commit must
+// never resurrect it afterwards.
 func TestServePUTDeleteSupersedesDeferredEmptyCreate(t *testing.T) {
 	writer := &recordingWriteCoordinator{}
-	pendingCreates := newTestPendingCreateStore(t)
+	now := time.Now()
+	clock := func() time.Time { return now }
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, clock)
 	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
 
 	if code := putEmpty(t, handler, "/Docs/photo.png"); code != http.StatusCreated {
@@ -348,13 +474,19 @@ func TestServePUTDeleteSupersedesDeferredEmptyCreate(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("DELETE status = %d, want 204 (the fake coordinator's default success)", recorder.Code)
+		t.Fatalf("DELETE status = %d, want 204", recorder.Code)
 	}
 	if pendingCreates.has("/Docs/photo.png") {
 		t.Fatal("pending create resurrected after DELETE superseded it")
 	}
 	if _, err := davFS.Stat(context.Background(), "/Docs/photo.png"); err == nil {
 		t.Fatal("deleted placeholder is still visible through Stat")
+	}
+
+	now = now.Add(time.Hour)
+	pendingCreates.reapDue(context.Background())
+	if calls, request := putCalls(writer); calls != 0 || request.Path != "" {
+		t.Fatalf("deferred empty create resurrected after DELETE: %+v", request)
 	}
 }
 
@@ -366,7 +498,7 @@ func TestServePUTDeleteSupersedesDeferredEmptyCreate(t *testing.T) {
 // own real content afterwards.
 func TestServePUTSecondItemPlaceholderSurvivesFirstItemCommit(t *testing.T) {
 	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
-	pendingCreates := newTestPendingCreateStore(t)
+	pendingCreates := newTestPendingCreateStore(t, time.Minute, time.Now)
 	handler, davFS := newWritableTestHandlerWithPendingCreates(t, writer, pendingCreates)
 
 	if code := putEmpty(t, handler, "/Docs/one.bin"); code != http.StatusCreated {
@@ -379,10 +511,8 @@ func TestServePUTSecondItemPlaceholderSurvivesFirstItemCommit(t *testing.T) {
 	// The first item's real content commits. In production this step can take
 	// minutes while Telegram uploads the previous item's bytes.
 	first := trustedRequest(http.MethodPut, testCapability+"/Docs/one.bin", strings.NewReader("first item"))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, first)
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("real PUT one.bin status = %d, want 201", recorder.Code)
+	if code := putAndReturnStatus(t, handler, first); code != http.StatusCreated {
+		t.Fatalf("real PUT one.bin status = %d, want 201", code)
 	}
 	if string(writer.putBody) != "first item" {
 		t.Fatalf("coordinator received %q, want the first item", writer.putBody)
@@ -399,15 +529,125 @@ func TestServePUTSecondItemPlaceholderSurvivesFirstItemCommit(t *testing.T) {
 
 	// Only now does Finder start the second item's data PUT.
 	second := trustedRequest(http.MethodPut, testCapability+"/Docs/two.bin", strings.NewReader("second item"))
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, second)
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("real PUT two.bin status = %d, want 201", recorder.Code)
+	if code := putAndReturnStatus(t, handler, second); code != http.StatusCreated {
+		t.Fatalf("real PUT two.bin status = %d, want 201", code)
 	}
 	if string(writer.putBody) != "second item" {
 		t.Fatalf("coordinator received %q, want the second item", writer.putBody)
 	}
 	if pendingCreates.has("/Docs/two.bin") {
 		t.Fatal("second placeholder still visible after its real content was committed")
+	}
+}
+
+func putAndReturnStatus(t *testing.T, handler http.Handler, request *http.Request) int {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder.Code
+}
+
+// TestReapDueSkipsPlaceholderWhileRealPutIsInFlight drives the store directly:
+// a placeholder whose real-content PUT is running is never committed as an
+// empty file, and once that PUT is gone the grace window starts over.
+func TestReapDueSkipsPlaceholderWhileRealPutIsInFlight(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	clock := func() time.Time { return now }
+	store := newPendingCreateStore(time.Second, time.Hour, clock)
+	t.Cleanup(store.Close)
+
+	commits := 0
+	store.arm("/Docs/a.txt", func(context.Context) error { commits++; return nil })
+	store.beginWrite("/Docs/a.txt")
+
+	now = now.Add(time.Hour)
+	store.reapDue(context.Background())
+	if commits != 0 || !store.has("/Docs/a.txt") {
+		t.Fatalf("reaper touched an uploading placeholder: commits = %d, present = %v", commits, store.has("/Docs/a.txt"))
+	}
+
+	store.endWrite("/Docs/a.txt")
+	store.reapDue(context.Background())
+	if commits != 0 {
+		t.Fatalf("reaper committed right after the PUT ended, before a fresh grace window: commits = %d", commits)
+	}
+	now = now.Add(2 * time.Second)
+	store.reapDue(context.Background())
+	if commits != 1 || store.has("/Docs/a.txt") {
+		t.Fatalf("idle placeholder was not committed after the grace window: commits = %d, present = %v", commits, store.has("/Docs/a.txt"))
+	}
+}
+
+// TestReapDueKeepsPlaceholderWhenCommitFails pins the failure contract at the
+// store level: one attempt, the placeholder stays, and nothing is retried.
+func TestReapDueKeepsPlaceholderWhenCommitFails(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	clock := func() time.Time { return now }
+	store := newPendingCreateStore(time.Second, time.Hour, clock)
+	t.Cleanup(store.Close)
+
+	attempts := 0
+	store.arm("/Docs/empty.txt", func(context.Context) error { attempts++; return errors.New("empty files can't be uploaded") })
+	now = now.Add(time.Hour)
+	store.reapDue(context.Background())
+	store.reapDue(context.Background())
+
+	if attempts != 1 {
+		t.Fatalf("commit attempts = %d, want exactly one", attempts)
+	}
+	info, ok := store.info("/Docs/empty.txt")
+	if !ok || info.size != 0 {
+		t.Fatalf("placeholder after a failed commit = %+v, %v; want a visible zero-byte file", info, ok)
+	}
+}
+
+// TestDeferredCommitOrdersAMutationBehindIt covers the window in which the
+// empty-file commit is already under way when another mutation of the same
+// path arrives: the mutation sees the commit as in flight and is released
+// only once the entry reflects the commit's result.
+func TestDeferredCommitOrdersAMutationBehindIt(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	clock := func() time.Time { return now }
+	store := newPendingCreateStore(time.Second, time.Hour, clock)
+	t.Cleanup(store.Close)
+
+	commitStarted := make(chan struct{})
+	release := make(chan struct{})
+	store.arm("/Docs/a.txt", func(context.Context) error {
+		close(commitStarted)
+		<-release
+		return nil
+	})
+	now = now.Add(time.Hour)
+	reaped := make(chan struct{})
+	go func() {
+		store.reapDue(context.Background())
+		close(reaped)
+	}()
+	<-commitStarted
+
+	wait := store.inFlight("/Docs/a.txt")
+	if wait == nil {
+		t.Fatal("deferred commit under way was not reported as in flight")
+	}
+	select {
+	case <-wait:
+		t.Fatal("waiting mutations were released before the commit finished")
+	default:
+	}
+	store.beginWrite("/Docs/a.txt")
+
+	close(release)
+	<-reaped
+	select {
+	case <-wait:
+	default:
+		t.Fatal("waiting mutations were never released after the commit finished")
+	}
+	if store.inFlight("/Docs/a.txt") != nil {
+		t.Fatal("commit still reported as in flight after it finished")
+	}
+	if store.has("/Docs/a.txt") {
+		t.Fatal("placeholder survived its successful commit")
 	}
 }

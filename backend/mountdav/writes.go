@@ -52,6 +52,22 @@ func putResponseHeartbeat(response http.ResponseWriter, path string) (stop func(
 	}
 }
 
+// waitDeferredCommit blocks until the deferred empty commit for path, if one
+// is under way, has finished. It reports false when ctx ended first, which
+// means the client is gone and no response can be written.
+func (application *readApplication) waitDeferredCommit(ctx context.Context, path string) bool {
+	wait := application.pendingCreates.inFlight(path)
+	if wait == nil {
+		return true
+	}
+	select {
+	case <-wait:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 func (application *readApplication) servePut(response http.ResponseWriter, request *http.Request) {
 	path, status := application.requestResourcePath(request, false)
 	if status != 0 {
@@ -87,8 +103,15 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 	// PUT is in flight. macOS refreshes the parent directory during a slow
 	// upload; if the new name disappears from PROPFIND before the commit, the
 	// client purges its in-flight node and the next sequential write fails
-	// with ESTALE/EIO. The entry is removed in pendingCreateStore.complete
-	// only after writer.Put has committed the real file.
+	// with ESTALE/EIO. Marking the placeholder as written also keeps the
+	// reaper from committing it as an empty file under this upload; the entry
+	// is removed in pendingCreateStore.complete once the real file has
+	// committed.
+	if !application.waitDeferredCommit(request.Context(), path) {
+		return
+	}
+	application.pendingCreates.beginWrite(path)
+	defer application.pendingCreates.endWrite(path)
 	slog.Debug("mountdav: serving PUT", "path", path, "content_length", request.ContentLength, "has_range", hasRange)
 
 	if hasRange {
@@ -133,10 +156,8 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 		// Make the buffered body readable through the still-visible
 		// placeholder while the Telegram commit runs. Without this the client
 		// sees a zero-byte file for the whole upload and can cache it as empty.
-		if application.pendingCreates != nil {
-			application.pendingCreates.setContent(path, contentLength, buffered.Name())
-			defer application.pendingCreates.clearContent(path)
-		}
+		// endWrite drops it again once the PUT returns.
+		application.pendingCreates.setContent(path, contentLength, buffered.Name())
 	}
 
 	operationID, err := randomOperationID()
