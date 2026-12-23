@@ -49,7 +49,7 @@
     open={$view.open}
     title={$desktopCopy('Import from link')}
     titleId="link-import-title"
-    subtitle={$desktopCopy('Paste direct links to files, one per line. TDrive downloads them, then uploads them to this folder.')}
+    subtitle={$desktopCopy('Paste direct links to files or public Google Drive file links, one per line. TDrive downloads them, then uploads them to this folder.')}
     initialFocus="#link-import-links"
     restoreFocus="#file-list"
     onClose={onCancel}

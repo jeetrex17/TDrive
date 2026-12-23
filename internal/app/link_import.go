@@ -239,22 +239,40 @@ func (d *linkDownloader) download(parent context.Context, index, count int, link
 	if err != nil {
 		return "", err
 	}
+	direct, drive, err := googleDriveLink(u)
+	if err != nil {
+		return "", err
+	}
+	if drive {
+		u = direct
+	}
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	resp, err := d.get(ctx, u)
 	if err != nil {
-		return "", errLinkUnsupported
+		return "", err
 	}
-	req.Header.Set("User-Agent", "TDrive")
-	resp, err := d.client.Do(req)
-	if err != nil {
-		return "", linkTransferError(ctx, err)
+	if drive && resp.StatusCode >= 200 && resp.StatusCode <= 299 && isWebPageType(resp.Header.Get("Content-Type")) {
+		next, pageErr := googleDriveNextURL(resp, u)
+		_ = resp.Body.Close()
+		if pageErr != nil {
+			return "", pageErr
+		}
+		if resp, err = d.get(ctx, next); err != nil {
+			return "", err
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if drive && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnauthorized) {
+			return "", errLinkDrivePrivate
+		}
 		return "", fmt.Errorf("the server answered %s", resp.Status)
 	}
 	if isWebPageType(resp.Header.Get("Content-Type")) {
+		if drive {
+			return "", errLinkDrivePrivate
+		}
 		return "", errLinkWebPage
 	}
 	if resp.ContentLength > d.maxBytes {
@@ -326,6 +344,20 @@ func (d *linkDownloader) download(parent context.Context, index, count int, link
 		d.progress(report)
 	}
 	return target, nil
+}
+
+// get starts one download request. The caller closes the body.
+func (d *linkDownloader) get(ctx context.Context, u *url.URL) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, errLinkUnsupported
+	}
+	req.Header.Set("User-Agent", "TDrive")
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return nil, linkTransferError(ctx, err)
+	}
+	return resp, nil
 }
 
 type linkProgressReader struct {

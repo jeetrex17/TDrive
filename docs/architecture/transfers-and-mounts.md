@@ -213,6 +213,13 @@ unchanged.
 - A link is refused for a non-2xx status, an HTML page, an empty body, a
   non-http(s) scheme or redirect, or a size above the 40 GiB upload limit.
   Other links in the batch still download.
+- A public Google Drive file link (`/file/d/<id>`, `open?id=`, `uc?id=`,
+  with or without `/u/<n>/` and a `resourcekey`) is fetched from
+  `drive.usercontent.google.com/download` instead of the preview page
+  ([`link_import_drive.go`](../../internal/app/link_import_drive.go)). When
+  Drive answers with its virus-scan page, the page's own download form is
+  followed once, and only to Drive's hosts. The quota page, a private file and
+  a folder link each get their own message.
 - There is no overall time limit. A download ends only when it makes no
   progress for 60 seconds, after connect, TLS and response-header timeouts.
 - Closing the dialog cancels the batch and removes the files already
