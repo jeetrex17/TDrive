@@ -10,6 +10,7 @@ import (
 
 	"github.com/gotd/td/pool"
 	"github.com/gotd/td/rpc"
+	"github.com/gotd/td/tgerr"
 )
 
 // transientTransportPatterns are lowercase substrings of transport-level
@@ -23,10 +24,6 @@ import (
 // internal contexts on engine close). Retry decisions must therefore never
 // test errors.Is(err, context.Canceled); they should check the caller's
 // ctx.Err() first and then use this classifier.
-//
-// "rpc error code -503" is Telegram's Timeout reply, common while reading a
-// large document from a busy data center. It carries no definitive verdict on
-// the request, so reads (and idempotent uploads) may retry it.
 var transientTransportPatterns = []string{
 	"engine forcibly closed",
 	"engine was closed",
@@ -43,7 +40,16 @@ var transientTransportPatterns = []string{
 	"tls handshake timeout",
 	"no such host",
 	"network is unreachable",
-	"rpc error code -503",
+}
+
+// IsRPCUnavailable reports whether err is Telegram's -503 reply, common while
+// a busy data center serves a large document. The reply carries no verdict on
+// the request, so a read may retry it, but it is not a transport failure and
+// stays out of IsTransientTransport: an upload must not read it as a fresh
+// resend. The check is on the RPC code, not on the message text.
+func IsRPCUnavailable(err error) bool {
+	rpcErr, ok := tgerr.As(err)
+	return ok && rpcErr.Code == -503
 }
 
 // IsTransientTransport reports whether err looks like a transport failure that

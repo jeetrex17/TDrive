@@ -93,6 +93,10 @@ type Opener struct {
 // answers -503 Timeout in bursts after heavy uploads; retrying a block a few
 // more times with a longer cap rides those bursts out without delaying a
 // healthy read.
+//
+// The -503 reply is added for this policy alone. It is not a transport
+// failure, and the shared classifier also decides how an upload or an import
+// records an uncertain outcome, so it must not be retried from there.
 func mountRangeRetryPolicy() tgclient.FloodWaitRetryPolicy {
 	return tgclient.FloodWaitRetryPolicy{
 		MaxRetries:          5,
@@ -102,7 +106,14 @@ func mountRangeRetryPolicy() tgclient.FloodWaitRetryPolicy {
 		TransientBackoff:    500 * time.Millisecond,
 		MaxTransientBackoff: 8 * time.Second,
 		TransientJitter:     250 * time.Millisecond,
+		IsTransient:         mountReadIsTransient,
 	}
+}
+
+// mountReadIsTransient names the failures a mount read retries: the shared
+// transport set plus Telegram's -503 reply, matched on its RPC code.
+func mountReadIsTransient(err error) bool {
+	return tgclient.IsTransientTransport(err) || tgclient.IsRPCUnavailable(err)
 }
 
 // New constructs a shared content opener. Dependencies are validated here so

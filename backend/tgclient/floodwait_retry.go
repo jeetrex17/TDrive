@@ -71,6 +71,12 @@ type FloodWaitRetryPolicy struct {
 	// retries, capped by MaxTransientBackoff when that cap is set. Zero keeps
 	// deterministic backoff for tests and explicit callers.
 	TransientJitter time.Duration
+	// IsTransient optionally replaces IsTransientTransport for the transport
+	// budget. Set it only where more than a reconnect can be retried safely,
+	// such as a read that also rides out Telegram's -503 reply; nil keeps the
+	// shared classifier. Uploads must leave it unset, because their handling
+	// of an uncertain outcome depends on that classifier.
+	IsTransient func(error) bool
 }
 
 func DefaultWriteFloodWaitRetryPolicy() FloodWaitRetryPolicy {
@@ -136,6 +142,10 @@ func (p FloodWaitRetryPolicy) Do(ctx context.Context, action func() error) error
 	if sleep == nil {
 		sleep = sleepContext
 	}
+	isTransient := p.IsTransient
+	if isTransient == nil {
+		isTransient = IsTransientTransport
+	}
 	var totalWait time.Duration
 	var floodRetries, transientRetries int
 	for {
@@ -164,7 +174,7 @@ func (p FloodWaitRetryPolicy) Do(ctx context.Context, action func() error) error
 			floodRetries++
 			continue
 		}
-		if !IsTransientTransport(err) || (!p.RetryTransportUntilCanceled && transientRetries >= p.MaxTransientRetries) {
+		if !isTransient(err) || (!p.RetryTransportUntilCanceled && transientRetries >= p.MaxTransientRetries) {
 			return err
 		}
 		backoff := p.transientBackoff(transientRetries)
