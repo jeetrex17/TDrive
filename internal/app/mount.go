@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"time"
 
 	"TDrive/backend/core"
 	"TDrive/backend/mountcontroller"
@@ -57,56 +55,6 @@ func (a *App) MountDrive() MountResult {
 		a.engine.Analytics().Feature(analytics.FeatureMount)
 	}
 	return mountOperationResult(mount, err)
-}
-
-// autoMountOnStartup attaches the active drive shortly after launch. It
-// retries transient failures a few times and emits mount:state so the sidebar
-// reflects the mount without a manual refresh.
-func (a *App) autoMountOnStartup() {
-	for attempt := 1; attempt <= 3; attempt++ {
-		if a == nil {
-			return
-		}
-		if err := a.tryAutoMount(); err != nil {
-			slog.Warn("mount: automatic mount failed", "attempt", attempt, "error", err)
-			if attempt < 3 {
-				time.Sleep(5 * time.Second)
-			}
-			continue
-		}
-		a.emit("mount:state")
-		return
-	}
-}
-
-func (a *App) tryAutoMount() error {
-	ctx, cancel := a.mountMutationContext()
-	defer cancel()
-	release, err := a.acquireMountLifecycle(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	controller, err := a.requireMountController()
-	if err != nil {
-		return err
-	}
-	drive, err := a.resolveActiveMountDriveContext(ctx)
-	if err != nil {
-		return err
-	}
-	status, err := controller.Start(ctx, drive, mountStartOptions())
-	if err != nil {
-		return err
-	}
-	if !status.Mounted {
-		return fmt.Errorf("mount: drive did not attach: %s", status.Error)
-	}
-	if a.engine != nil {
-		a.engine.Analytics().Feature(analytics.FeatureMount)
-	}
-	slog.Info("mount: automatically mounted at startup", "drive_id", drive.ID, "mode", status.Mode)
-	return nil
 }
 
 func (a *App) mountDriveNative() (MountView, error) {

@@ -72,9 +72,6 @@ type App struct {
 	// erasure as one indivisible operation.
 	mountLifecycle         mountlifecycle.Gate
 	mountLifecycleTerminal bool // guarded by mountLifecycle
-	// autoMountOnce keeps the startup mount to one attempt per app process;
-	// the mount is otherwise user-initiated from the sidebar.
-	autoMountOnce sync.Once
 
 	// trashSweepStop ends the background retention sweep. The sweep is the
 	// only thing that ever destroys trashed bytes without the user asking, so
