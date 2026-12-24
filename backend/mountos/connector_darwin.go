@@ -109,7 +109,7 @@ func (c *darwinConnector) Attach(parent context.Context, config Config) (Attachm
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	target, err := c.createMountpoint()
+	target, err := c.createMountpoint(ctx)
 	if err != nil {
 		return Attachment{}, ErrAttachFailed
 	}
@@ -233,52 +233,76 @@ func (c *darwinConnector) nextID() uint64 {
 	return c.serial
 }
 
+// stableMountpointName is the mount directory single-drive sessions reuse.
+const stableMountpointName = "TDrive"
+
+// Reasons the stable mountpoint cannot be used. They only explain a fallback
+// in the log, so they carry neither a path nor a mount source.
+var (
+	errMountpointInUse    = errors.New("in use by an attachment of this process")
+	errMountpointNotPlain = errors.New("not a plain directory")
+	errMountpointForeign  = errors.New("another volume is mounted there")
+	errMountpointStale    = errors.New("the earlier TDrive mount did not unmount")
+	errMountpointHasFiles = errors.New("it holds files")
+)
+
 // stableMountpoint returns the fixed mount directory used by single-drive
-// sessions. Keeping the path stable makes Finder sidebar entries, bookmarks
-// and open windows survive remounts; a stale mount left by a previous process
-// is detached first (the process lock guarantees no other backend owns it).
-func (c *darwinConnector) stableMountpoint(mountsDir string) (string, bool) {
-	target := filepath.Join(mountsDir, "TDrive")
+// sessions, or an error naming why it cannot be used. Keeping the path stable
+// makes Finder sidebar entries, bookmarks and open windows survive remounts.
+// A stale TDrive mount left by an earlier process is detached first (the
+// process lock guarantees no other backend owns it), and files Finder writes
+// on its own may stay.
+func (c *darwinConnector) stableMountpoint(ctx context.Context, mountsDir string) (string, error) {
+	target := filepath.Join(mountsDir, stableMountpointName)
 	if _, taken := c.active[target]; taken {
-		return "", false
+		return "", errMountpointInUse
 	}
 	info, err := os.Lstat(target)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := os.Mkdir(target, 0o700); err != nil {
-			return "", false
+			return "", err
 		}
-		return target, true
+		return target, nil
 	}
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", false
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", errMountpointNotPlain
 	}
 	inspection, err := c.inspectMount(target)
 	if err != nil {
-		return "", false
+		return "", err
 	}
 	if inspection.mounted {
-		ctx, cancel := context.WithTimeout(context.Background(), detachTimeout)
-		err := c.runner.Run(ctx, darwinDetachPlan(target))
-		cancel()
-		if err != nil {
-			return "", false
+		// The source belongs to an earlier process and carries that process's
+		// capability, so it cannot be compared with the endpoint about to be
+		// mounted. Only a mount that has TDrive's shape is cleared.
+		if !darwinSourceIsTDriveMount(inspection.source) {
+			return "", errMountpointForeign
+		}
+		if err := c.runner.Run(ctx, darwinDetachPlan(target)); err != nil {
+			return "", err
 		}
 		after, err := c.inspectMount(target)
-		if err != nil || after.mounted {
-			return "", false
+		if err != nil {
+			return "", err
+		}
+		if after.mounted {
+			return "", errMountpointStale
 		}
 	}
-	entries, err := os.ReadDir(target)
-	if err != nil || len(entries) != 0 {
-		return "", false
+	state, err := inspectMountDirectory(target)
+	if err != nil {
+		return "", err
 	}
-	if err := os.Chmod(target, 0o700); err != nil {
-		return "", false
+	if state == mountDirectoryHasFiles {
+		return "", errMountpointHasFiles
 	}
-	return target, true
+	return target, nil
 }
 
-func (c *darwinConnector) createMountpoint() (string, error) {
+func (c *darwinConnector) createMountpoint(ctx context.Context) (string, error) {
 	cacheDir, err := c.userCacheDir()
 	if err != nil || !filepath.IsAbs(cacheDir) {
 		return "", ErrAttachFailed
@@ -291,10 +315,15 @@ func (c *darwinConnector) createMountpoint() (string, error) {
 	if err := ensurePrivateDirectory(mountsDir); err != nil {
 		return "", err
 	}
-	target, ok := c.stableMountpoint(mountsDir)
-	if !ok {
-		// A second concurrent attachment or an unexpected directory falls
-		// back to the historical unique path.
+	target, stableErr := c.stableMountpoint(ctx, mountsDir)
+	if stableErr != nil {
+		if errors.Is(stableErr, errMountpointInUse) {
+			slog.Debug("mountos: darwin stable mountpoint is taken", "reason", stableErr)
+		} else {
+			slog.Warn("mountos: darwin stable mountpoint unavailable", "reason", stableErr)
+		}
+		// Nothing of the user's is removed to keep the fixed path; a directory
+		// that cannot be used falls back to the historical unique path.
 		target, err = os.MkdirTemp(mountsDir, "mount-")
 		if err != nil {
 			return "", err
@@ -309,8 +338,10 @@ func (c *darwinConnector) createMountpoint() (string, error) {
 		_ = os.Remove(target)
 		return "", ErrAttachFailed
 	}
-	entries, err := os.ReadDir(target)
-	if err != nil || len(entries) != 0 {
+	// The unique path is new and empty. The stable one may hold files Finder
+	// wrote, which stay; anything else there is not ours to remove.
+	state, err := inspectMountDirectory(target)
+	if err != nil || state == mountDirectoryHasFiles {
 		_ = os.Remove(target)
 		return "", ErrAttachFailed
 	}
@@ -350,6 +381,9 @@ func ensurePrivateDirectory(path string) error {
 	return os.Chmod(path, 0o700)
 }
 
+// removeEmptyDirectory removes a mountpoint that holds nothing. Files Finder
+// wrote into it are left with the directory, which the next mount reuses, and
+// anything else fails the removal: it is not ours to delete.
 func removeEmptyDirectory(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -358,11 +392,48 @@ func removeEmptyDirectory(path string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return ErrDetachFailed
 	}
-	entries, err := os.ReadDir(path)
-	if err != nil || len(entries) != 0 {
+	switch state, err := inspectMountDirectory(path); {
+	case err != nil, state == mountDirectoryHasFiles:
 		return ErrDetachFailed
+	case state == mountDirectoryEmpty:
+		return os.Remove(path)
+	default:
+		return nil
 	}
-	return os.Remove(path)
+}
+
+// mountDirectoryState describes what a mount directory holds.
+type mountDirectoryState int
+
+const (
+	mountDirectoryEmpty mountDirectoryState = iota
+	mountDirectoryFinderFiles
+	mountDirectoryHasFiles
+)
+
+// inspectMountDirectory reports what a mount directory holds. Finder writes
+// its view settings and AppleDouble sidecars into the directory behind a
+// volume whenever it shows that directory unmounted. Those files alone do not
+// make the directory unusable, and nothing is deleted because of them.
+func inspectMountDirectory(path string) (mountDirectoryState, error) {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return mountDirectoryHasFiles, err
+	}
+	state := mountDirectoryEmpty
+	for _, entry := range entries {
+		if !isFinderMetadata(entry.Name()) {
+			return mountDirectoryHasFiles, nil
+		}
+		state = mountDirectoryFinderFiles
+	}
+	return state, nil
+}
+
+// isFinderMetadata names the files Finder writes on its own: .DS_Store holds
+// the view settings of the folder and "._<name>" the attributes of <name>.
+func isFinderMetadata(name string) bool {
+	return name == ".DS_Store" || strings.HasPrefix(name, "._")
 }
 
 func inspectDarwinMount(target string) (darwinMountInspection, error) {
@@ -391,6 +462,20 @@ func darwinSourceMatchesEndpoint(source, endpoint string) bool {
 	return len(source) == darwinLegacyMountSourceMaxBytes &&
 		len(endpoint) > len(source) &&
 		strings.HasPrefix(endpoint, source)
+}
+
+// darwinSourceIsTDriveMount reports whether a kernel-reported mount source
+// has the shape of a TDrive endpoint. macOS cuts the reported source to 89
+// bytes, so the capability is a prefix of the real one: the loopback
+// authority, the capability marker and lowercase hex are what tell a stale
+// TDrive mount from any other volume at the stable path.
+func darwinSourceIsTDriveMount(source string) bool {
+	portText, capability, ok := endpointParts(source)
+	if !ok || !validEndpointPort(portText) {
+		return false
+	}
+	capability = strings.TrimSuffix(capability, "/")
+	return len(capability) <= capabilityBytes && isLowerHex(capability)
 }
 
 func nulTerminatedString(value []byte) string {

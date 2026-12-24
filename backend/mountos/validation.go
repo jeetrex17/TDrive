@@ -59,42 +59,59 @@ func normalizeMode(mode Mode) (Mode, error) {
 // encoded path components, queries, fragments, and scheme confusion in one
 // place before any value reaches an OS command.
 func validateEndpoint(value string) (string, error) {
+	portText, capability, ok := endpointParts(value)
+	if !ok || !validEndpointPort(portText) {
+		return "", ErrInvalidEndpoint
+	}
+	if len(capability) != capabilityBytes+1 || capability[capabilityBytes] != '/' || !isLowerHex(capability[:capabilityBytes]) {
+		return "", ErrInvalidEndpoint
+	}
+	return value, nil
+}
+
+// endpointParts splits a TDrive endpoint into its port and capability. It
+// accepts the numeric loopback authority and, where the platform has one, the
+// fixed hostname, and nothing else.
+func endpointParts(value string) (portText, capability string, ok bool) {
 	prefix := capabilityPrefix
 	if !strings.HasPrefix(value, prefix) {
 		if friendlyCapabilityPrefix == "" || !strings.HasPrefix(value, friendlyCapabilityPrefix) {
-			return "", ErrInvalidEndpoint
+			return "", "", false
 		}
 		prefix = friendlyCapabilityPrefix
 	}
 	remainder := strings.TrimPrefix(value, prefix)
 	markerIndex := strings.Index(remainder, capabilityMarker)
 	if markerIndex <= 0 {
-		return "", ErrInvalidEndpoint
+		return "", "", false
 	}
-	portText := remainder[:markerIndex]
+	return remainder[:markerIndex], remainder[markerIndex+len(capabilityMarker):], true
+}
+
+// validEndpointPort reports whether portText is a canonical decimal port.
+func validEndpointPort(portText string) bool {
 	if len(portText) > 5 || portText[0] == '0' {
-		return "", ErrInvalidEndpoint
+		return false
 	}
 	for _, char := range portText {
 		if char < '0' || char > '9' {
-			return "", ErrInvalidEndpoint
+			return false
 		}
 	}
 	port, err := strconv.Atoi(portText)
-	if err != nil || port < 1 || port > 65535 {
-		return "", ErrInvalidEndpoint
-	}
+	return err == nil && port >= 1 && port <= 65535
+}
 
-	capability := remainder[markerIndex+len(capabilityMarker):]
-	if len(capability) != capabilityBytes+1 || capability[capabilityBytes] != '/' {
-		return "", ErrInvalidEndpoint
+func isLowerHex(text string) bool {
+	if text == "" {
+		return false
 	}
-	for _, char := range capability[:capabilityBytes] {
+	for _, char := range text {
 		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
-			return "", ErrInvalidEndpoint
+			return false
 		}
 	}
-	return value, nil
+	return true
 }
 
 func validateLabel(value string) (string, error) {

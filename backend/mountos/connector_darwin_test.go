@@ -432,7 +432,7 @@ func TestDarwinMountpointCreationRejectsInvalidCacheAndNonEmptyCleanup(t *testin
 	connector := newDarwinConnector(darwinDependencies{
 		userCacheDir: func() (string, error) { return "relative", nil },
 	})
-	if _, err := connector.createMountpoint(); err == nil {
+	if _, err := connector.createMountpoint(context.Background()); err == nil {
 		t.Fatal("createMountpoint() accepted a relative cache path")
 	}
 
@@ -483,5 +483,264 @@ func TestDarwinHostnameSetupFailureDoesNotMount(t *testing.T) {
 	_, err := connector.Attach(t.Context(), Config{Endpoint: strings.Replace(testEndpoint, "127.0.0.1", "TDrive.localhost", 1), Label: "Tdrive personal"})
 	if !errors.Is(err, failure) || len(runner.snapshot()) != 0 {
 		t.Fatalf("Attach = %v; commands=%d", err, len(runner.snapshot()))
+	}
+}
+
+func stableTarget(cacheDir string) string {
+	return filepath.Join(cacheDir, "TDrive", "mounts", stableMountpointName)
+}
+
+func attachReadOnly(t *testing.T, connector *darwinConnector) Attachment {
+	t.Helper()
+	attachment, err := connector.Attach(context.Background(), Config{Endpoint: testEndpoint, Label: "Tdrive personal"})
+	if err != nil {
+		t.Fatalf("Attach() error = %v", err)
+	}
+	return attachment
+}
+
+// TestDarwinAttachReusesStableMountpointAcrossProcesses pins the path Finder
+// bookmarks: one connector stands for one app process, and every process
+// finds the same directory.
+func TestDarwinAttachReusesStableMountpointAcrossProcesses(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	want := stableTarget(cache)
+	for attempt := 1; attempt <= 2; attempt++ {
+		probe := &sequenceProbe{results: []probeResult{
+			{mounted: true, readOnly: true}, // attach verification
+			{mounted: true, readOnly: true}, // detach
+			{mounted: false},                // unmounted
+		}}
+		connector := newTestDarwinConnector(cache, &recordingRunner{}, probe)
+		attachment := attachReadOnly(t, connector)
+		if attachment.Location() != want {
+			t.Fatalf("attempt %d mountpoint = %q, want the stable %q", attempt, attachment.Location(), want)
+		}
+		if err := connector.Detach(context.Background(), attachment); err != nil {
+			t.Fatalf("attempt %d Detach() error = %v", attempt, err)
+		}
+	}
+}
+
+// TestDarwinStableMountpointSurvivesFinderFiles covers the files Finder
+// writes on its own. One is already behind the volume when it mounts, and
+// another appears before it unmounts. Neither may move the mount to a unique
+// path, fail the detach or be deleted.
+func TestDarwinStableMountpointSurvivesFinderFiles(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	stable := stableTarget(cache)
+	if err := os.MkdirAll(stable, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stable, ".DS_Store"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probe := &sequenceProbe{results: []probeResult{
+		{mounted: false},                // nothing is mounted at the stable path
+		{mounted: true, readOnly: true}, // attach verification
+		{mounted: true, readOnly: true}, // detach
+		{mounted: false},                // unmounted
+	}}
+	connector := newTestDarwinConnector(cache, &recordingRunner{}, probe)
+	attachment := attachReadOnly(t, connector)
+	if attachment.Location() != stable {
+		t.Fatalf("mountpoint = %q, want the stable %q beside Finder's files", attachment.Location(), stable)
+	}
+	if err := os.WriteFile(filepath.Join(stable, "._.DS_Store"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := connector.Detach(context.Background(), attachment); err != nil {
+		t.Fatalf("Detach() error = %v; Finder's files must not fail it", err)
+	}
+	for _, name := range []string{".DS_Store", "._.DS_Store"} {
+		if _, err := os.Lstat(filepath.Join(stable, name)); err != nil {
+			t.Fatalf("detach removed Finder's %s: %v", name, err)
+		}
+	}
+}
+
+// TestDarwinStableMountpointLeavesUserFilesAlone covers a directory that
+// holds something real. It is neither emptied nor mounted over.
+func TestDarwinStableMountpointLeavesUserFilesAlone(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	stable := stableTarget(cache)
+	keep := filepath.Join(stable, "notes.txt")
+	if err := os.MkdirAll(stable, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keep, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &recordingRunner{}
+	probe := &sequenceProbe{results: []probeResult{
+		{mounted: false},                // nothing is mounted at the stable path
+		{mounted: true, readOnly: true}, // attach verification
+	}}
+	connector := newTestDarwinConnector(cache, runner, probe)
+
+	attachment := attachReadOnly(t, connector)
+	location := attachment.Location()
+	if location == stable || filepath.Dir(location) != filepath.Dir(stable) || !strings.HasPrefix(filepath.Base(location), "mount-") {
+		t.Fatalf("mountpoint = %q, want a unique path beside the stable one", location)
+	}
+	if content, err := os.ReadFile(keep); err != nil || string(content) != "kept" {
+		t.Fatalf("file in the stable directory = %q, %v; want it untouched", content, err)
+	}
+	for _, plan := range runner.snapshot() {
+		if plan.Path == "/usr/sbin/diskutil" {
+			t.Fatalf("attach unmounted something above user files: %#v", plan)
+		}
+	}
+}
+
+// TestDarwinStableMountpointClearsStaleTDriveMount covers a mount an earlier
+// process left behind, for example after a crash. The kernel reports its
+// source cut to 89 bytes, so it cannot match the endpoint about to be
+// mounted; the shape is what allows the unmount.
+func TestDarwinStableMountpointClearsStaleTDriveMount(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	stable := stableTarget(cache)
+	if err := os.MkdirAll(stable, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := "http://127.0.0.1:52341/tdrive-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
+	runner := &recordingRunner{}
+	probe := &sequenceProbe{results: []probeResult{
+		{mounted: true, readOnly: false, source: stale[:darwinLegacyMountSourceMaxBytes]}, // found at the stable path
+		{mounted: false},                // after the unmount
+		{mounted: true, readOnly: true}, // attach verification
+	}}
+	connector := newTestDarwinConnector(cache, runner, probe)
+
+	attachment := attachReadOnly(t, connector)
+	if attachment.Location() != stable {
+		t.Fatalf("mountpoint = %q, want the stable %q", attachment.Location(), stable)
+	}
+	plans := runner.snapshot()
+	if len(plans) != 2 || plans[0].Path != "/usr/sbin/diskutil" || plans[0].Args[len(plans[0].Args)-1] != stable || plans[1].Path != "/sbin/mount_webdav" {
+		t.Fatalf("commands = %#v; want the stale mount unmounted, then the new one attached", plans)
+	}
+}
+
+// TestDarwinStableMountpointNeverUnmountsAnotherVolume covers a path that
+// something else occupies. It is left as it is.
+func TestDarwinStableMountpointNeverUnmountsAnotherVolume(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	stable := stableTarget(cache)
+	if err := os.MkdirAll(stable, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner := &recordingRunner{}
+	probe := &sequenceProbe{results: []probeResult{
+		{mounted: true, source: "smb://nas.local/share"}, // found at the stable path
+		{mounted: true, readOnly: true},                  // attach verification
+	}}
+	connector := newTestDarwinConnector(cache, runner, probe)
+
+	attachment := attachReadOnly(t, connector)
+	if attachment.Location() == stable {
+		t.Fatalf("mountpoint = %q; mounted over another volume", stable)
+	}
+	if plans := runner.snapshot(); len(plans) != 1 || plans[0].Path != "/sbin/mount_webdav" {
+		t.Fatalf("commands = %#v; the other volume must not be touched", plans)
+	}
+}
+
+func TestDarwinStableMountpointFallsBackWhenStaleMountStays(t *testing.T) {
+	t.Parallel()
+
+	stale := "http://127.0.0.1:52341/tdrive-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
+	tests := []struct {
+		name   string
+		runner *recordingRunner
+		probe  []probeResult
+	}{
+		{name: "unmount fails", runner: &recordingRunner{errAt: map[int]error{0: errors.New("resource busy")}}, probe: []probeResult{
+			{mounted: true, source: stale},
+			{mounted: true, readOnly: true},
+		}},
+		{name: "still mounted afterwards", runner: &recordingRunner{}, probe: []probeResult{
+			{mounted: true, source: stale},
+			{mounted: true, source: stale},
+			{mounted: true, readOnly: true},
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			cache := t.TempDir()
+			stable := stableTarget(cache)
+			if err := os.MkdirAll(stable, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			connector := newTestDarwinConnector(cache, test.runner, &sequenceProbe{results: test.probe})
+
+			attachment := attachReadOnly(t, connector)
+			if attachment.Location() == stable || filepath.Dir(attachment.Location()) != filepath.Dir(stable) {
+				t.Fatalf("mountpoint = %q, want a unique path beside the still-mounted stable one", attachment.Location())
+			}
+		})
+	}
+}
+
+// TestDarwinSecondAttachmentGetsItsOwnMountpoint covers two live attachments
+// in one process; the fixed directory belongs to the first.
+func TestDarwinSecondAttachmentGetsItsOwnMountpoint(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	probe := &sequenceProbe{results: []probeResult{
+		{mounted: true, readOnly: true},
+		{mounted: true, readOnly: true},
+	}}
+	connector := newTestDarwinConnector(cache, &recordingRunner{}, probe)
+
+	first := attachReadOnly(t, connector)
+	second := attachReadOnly(t, connector)
+	if first.Location() != stableTarget(cache) {
+		t.Fatalf("first mountpoint = %q, want the stable one", first.Location())
+	}
+	if second.Location() == first.Location() || filepath.Dir(second.Location()) != filepath.Dir(first.Location()) {
+		t.Fatalf("second mountpoint = %q, want its own path beside %q", second.Location(), first.Location())
+	}
+}
+
+func TestDarwinSourceIsTDriveMount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{name: "complete endpoint", source: testEndpoint, want: true},
+		{name: "cut by the kernel", source: testEndpoint[:darwinLegacyMountSourceMaxBytes], want: true},
+		{name: "fixed hostname", source: strings.Replace(testEndpoint, "http://127.0.0.1:", friendlyCapabilityPrefix, 1), want: true},
+		{name: "another share", source: "smb://nas.local/share"},
+		{name: "another path on loopback", source: "http://127.0.0.1:49152/other-0123456789abcdef/"},
+		{name: "cut before the capability", source: "http://127.0.0.1:49152/"},
+		{name: "marker only", source: "http://127.0.0.1:49152/tdrive-"},
+		{name: "uppercase capability", source: "http://127.0.0.1:49152/tdrive-ABCDEF/"},
+		{name: "leading zero port", source: "http://127.0.0.1:08080/tdrive-0123456789abcdef/"},
+		{name: "empty", source: ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if got := darwinSourceIsTDriveMount(test.source); got != test.want {
+				t.Fatalf("darwinSourceIsTDriveMount(%q) = %t, want %t", test.source, got, test.want)
+			}
+		})
 	}
 }
