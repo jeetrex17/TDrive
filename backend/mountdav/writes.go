@@ -10,11 +10,24 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
 const statusInsufficientStorage = 507
+
+// macOSWebDAVClient reports whether the server serves the macOS WebDAV
+// client. The client's timeouts and crashes below were observed and tested
+// with webdavfs only, so the workarounds for them stay off for the Windows
+// and Linux clients. A package variable so tests can exercise both sides.
+var macOSWebDAVClient = runtime.GOOS == "darwin"
+
+// putHeartbeatInterval is how often a committing PUT sends an interim
+// response. A package variable so tests do not wait on the real cadence.
+var putHeartbeatInterval = 20 * time.Second
 
 // putResponseHeartbeat sends interim 1xx responses while a content PUT waits
 // for the Telegram commit. macOS's WebDAVFS agent gives up on a PUT response
@@ -22,7 +35,12 @@ const statusInsufficientStorage = 507
 // real response finally arrives (EXC_BAD_ACCESS / PAC_EXCEPTION). A 1xx
 // response is a legal interim reply; its sole purpose here is to keep the
 // client's read stream alive until the final status can be written.
+//
+// The returned stop function is safe to call more than once.
 func putResponseHeartbeat(response http.ResponseWriter, path string) (stop func()) {
+	if !macOSWebDAVClient {
+		return func() {}
+	}
 	// Test doubles and other wrappers that cannot take over the connection
 	// must not receive 1xx writes; several treat the first WriteHeader as
 	// final. A real net/http HTTP/1 response implements Hijacker.
@@ -33,7 +51,7 @@ func putResponseHeartbeat(response http.ResponseWriter, path string) (stop func(
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		ticker := time.NewTicker(20 * time.Second)
+		ticker := time.NewTicker(putHeartbeatInterval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -46,9 +64,30 @@ func putResponseHeartbeat(response http.ResponseWriter, path string) (stop func(
 			}
 		}
 	}()
+	var once sync.Once
 	return func() {
-		close(done)
-		<-finished
+		once.Do(func() {
+			close(done)
+			<-finished
+		})
+	}
+}
+
+// bufferedPutFailureStatus maps a failure to park a chunked PUT body on
+// scratch disk to the client's status. A full disk is the server running out
+// of room, not a malformed request, so it is 507 rather than 400; a body that
+// has grown to tens of gigabytes makes that outcome a realistic one.
+func bufferedPutFailureStatus(err error) int {
+	var tooLarge *http.MaxBytesError
+	switch {
+	case isBodyReadTimeout(err):
+		return http.StatusRequestTimeout
+	case errors.As(err, &tooLarge):
+		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, syscall.ENOSPC):
+		return statusInsufficientStorage
+	default:
+		return http.StatusBadRequest
 	}
 }
 
@@ -137,16 +176,7 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 		buffered, size, err := bufferUnknownLengthPUTBody(response, request.Body)
 		if err != nil {
 			slog.Warn("mountdav: failed to buffer chunked PUT body", "path", path, "error", err)
-			if isBodyReadTimeout(err) {
-				writeHTTPError(response, http.StatusRequestTimeout)
-				return
-			}
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				writeHTTPError(response, http.StatusRequestEntityTooLarge)
-				return
-			}
-			writeHTTPError(response, http.StatusBadRequest)
+			writeHTTPError(response, bufferedPutFailureStatus(err))
 			return
 		}
 		defer closeAndRemoveTempFile(buffered)
@@ -167,6 +197,9 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 		return
 	}
 	stopHeartbeat := putResponseHeartbeat(response, path)
+	// Deferred as well as called directly: a panic inside the coordinator must
+	// not leave the heartbeat writing to a dead connection.
+	defer stopHeartbeat()
 	result, err := application.writer.Put(request.Context(), PutRequest{
 		OperationID:   operationID,
 		Path:          path,
@@ -249,6 +282,7 @@ func (application *readApplication) servePutResume(
 		return
 	}
 	stopHeartbeat := putResponseHeartbeat(response, path)
+	defer stopHeartbeat()
 	result, err := application.writer.Put(request.Context(), PutRequest{
 		OperationID:   operationID,
 		Path:          path,
