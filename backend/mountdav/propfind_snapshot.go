@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"TDrive/backend/mountfs"
+	fileservice "TDrive/backend/services/file"
 
 	"golang.org/x/net/webdav"
 )
@@ -15,9 +16,10 @@ import (
 // mountQuotaAvailableBytes is the free space advertised for the mounted
 // volume. macOS reads RFC 4331 quota properties when it mounts a WebDAV
 // volume; without them Finder assumes the volume is full and refuses to copy
-// any file it considers large before a single byte reaches the server. The
-// value matches the file service's largest splittable upload (40 GiB).
-const mountQuotaAvailableBytes int64 = 40 << 30
+// any file it considers large before a single byte reaches the server. It is
+// the file service's largest upload, so Finder turns away only what the
+// drive could not have stored.
+const mountQuotaAvailableBytes int64 = fileservice.LargeFileMaxBytes
 
 // mountQuotaProps returns the RFC 4331 properties for the mount root.
 // x/net/webdav serves these as dead properties, so both allprop and explicit
