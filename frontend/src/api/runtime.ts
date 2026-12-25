@@ -56,6 +56,8 @@ export interface RuntimeEventMap {
     import_uploading: [payload: unknown];
     import_upload_progress: [payload: unknown];
     import_complete: [payload: unknown];
+    /** Link import download progress: {index, count, name, received, size}. */
+    link_download_progress: [payload: unknown];
     /** FlushEvents answering with its token once every earlier event is delivered. */
     events_flushed: [token: unknown];
     files_dropped: [payload: unknown];

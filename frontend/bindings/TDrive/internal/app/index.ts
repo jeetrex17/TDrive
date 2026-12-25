@@ -31,6 +31,8 @@ export type {
     ImportRetryResult,
     JoinDriveResult,
     JoinRequestInfo,
+    LinkDownloadFailure,
+    LinkDownloadResult,
     MountDriveLetterView,
     MountDriveView,
     MountResult,

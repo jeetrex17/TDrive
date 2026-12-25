@@ -2,10 +2,12 @@
     import FileUpIcon from '@lucide/svelte/icons/file-up';
     import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
     import FolderUpIcon from '@lucide/svelte/icons/folder-up';
+    import LinkIcon from '@lucide/svelte/icons/link';
     import PlusIcon from '@lucide/svelte/icons/plus';
     import XIcon from '@lucide/svelte/icons/x';
     import { tick } from 'svelte';
     import { isMobilePlatform } from '../../api';
+    import { desktopCopy } from '../i18n/desktop-copy';
     import { locale } from '../i18n/locale-store';
     import { workspaceText } from '../i18n/workspace-messages';
     import { prefersReducedMotion } from '../mobile/motion';
@@ -26,9 +28,11 @@
         onFolder?: () => void;
         // Only the phone menu surfaces New folder here; desktop omits it.
         onNewFolder?: () => void;
+        // Opens the Import from link dialog.
+        onLinks?: () => void;
     }
 
-    let { onFiles, onFolder, onNewFolder }: Props = $props();
+    let { onFiles, onFolder, onNewFolder, onLinks }: Props = $props();
 
     let open = $state(false);
     let buttonEl = $state<HTMLButtonElement | null>(null);
@@ -37,6 +41,7 @@
     let filesEl = $state<HTMLButtonElement | null>(null);
     let newFolderEl = $state<HTMLButtonElement | null>(null);
     let folderEl = $state<HTMLButtonElement | null>(null);
+    let linksEl = $state<HTMLButtonElement | null>(null);
 
     async function openMenu(): Promise<void> {
         // Touch activation does not consistently move DOM focus. Establish the
@@ -59,6 +64,10 @@
 
     function chooseFolder(): void {
         if (onFolder) activate(onFolder);
+    }
+
+    function chooseLinks(): void {
+        if (onLinks) activate(onLinks);
     }
 
     function chooseNewFolder(): void {
@@ -125,7 +134,7 @@
         }
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         event.preventDefault();
-        const items = [filesEl, folderEl, newFolderEl].filter(Boolean) as HTMLElement[];
+        const items = [filesEl, folderEl, linksEl, newFolderEl].filter(Boolean) as HTMLElement[];
         if (!items.length) return;
         const idx = items.indexOf(document.activeElement as HTMLElement);
         const next = event.key === 'ArrowDown' ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length;
@@ -214,6 +223,12 @@
         <button bind:this={folderEl} id="upload-menu-folder" class="upload-menu-item" type="button" role={asSheet ? undefined : 'menuitem'} onclick={chooseFolder}>
             <FolderUpIcon size={18} strokeWidth={1.8} aria-hidden="true" />
             {onNewFolder ? workspaceText('uploadFolder', displayLocale) : 'Folder'}
+        </button>
+    {/if}
+    {#if onLinks}
+        <button bind:this={linksEl} id="upload-menu-links" class="upload-menu-item" type="button" role={asSheet ? undefined : 'menuitem'} onclick={chooseLinks}>
+            <LinkIcon size={18} strokeWidth={1.8} aria-hidden="true" />
+            {$desktopCopy('Import from link')}
         </button>
     {/if}
     {#if onNewFolder}

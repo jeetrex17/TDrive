@@ -84,7 +84,8 @@ type App struct {
 	fileDropMu      sync.Mutex
 	fileDropEnabled bool
 
-	transfers transferState
+	transfers   transferState
+	linkImports linkImportState
 
 	// The domains lifted out of App into their own bound services. They are
 	// built once in initServices; see services.go for the graph and for
@@ -351,6 +352,7 @@ func (a *App) uploadToDriveFS(filePaths []string, parentIDs []string, encrypt bo
 	defer a.releaseUnreferencedUploadSources(svc, staged)
 	a.sweepOrphanParts(ctx, channelID)
 	files, failures, err := svc.UploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt)
+	a.releaseSentLinkDownloads(svc, sources, failures, err)
 	return uploadOperationResult(files, failures, err)
 }
 
@@ -895,9 +897,8 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 	}
 	a.engine = engine
 	a.Client = engine.RawClient()
-	if application.System.IsMobile() {
-		a.sweepUnreferencedUploadSources()
-	}
+	// Every platform stages link downloads here; phones also stage picker copies.
+	a.sweepUnreferencedUploadSources()
 	if err := a.initPhotoBackup(); err != nil {
 		fmt.Printf("Warning: Failed to initialize photo backup: %v\n", err)
 	}

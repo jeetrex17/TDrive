@@ -1,5 +1,6 @@
 <script lang="ts">
     import { openNewFolderModal } from '../../modules/modals/folder';
+    import { openLinkImportModal } from '../../modules/modals/link-import';
     import { chooseFilesForCurrentFolder, chooseFolderForCurrentFolder } from '../../modules/transfers';
     import UploadMenu from '../chrome/UploadMenu.svelte';
 
@@ -28,6 +29,7 @@
         <UploadMenu
             onFiles={chooseFilesForCurrentFolder}
             onFolder={chooseFolderForCurrentFolder}
+            onLinks={openLinkImportModal}
             onNewFolder={openNewFolderModal}
         />
     {/if}

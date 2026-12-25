@@ -62,6 +62,7 @@
     } from '../../modules/modals/move';
     import { submitNewDrive } from '../../modules/modals/new-drive';
     import { submitRename } from '../../modules/modals/rename';
+    import { cancelLinkImport, submitLinkImport } from '../../modules/modals/link-import';
     import {
         cancelUploadOptions,
         confirmUploadOptions,
@@ -76,6 +77,7 @@
     import JoinDriveModal from '../modals/JoinDriveModal.svelte';
     import JoinRequestsModal from '../modals/JoinRequestsModal.svelte';
     import LeaveDriveModal from '../modals/LeaveDriveModal.svelte';
+    import LinkImportModal from '../modals/LinkImportModal.svelte';
     import LogoutModal from '../modals/LogoutModal.svelte';
     import MoveModal from '../modals/MoveModal.svelte';
     import SourceCopyModal from '../modals/SourceCopyModal.svelte';
@@ -222,6 +224,9 @@
     </div>
     <div id="upload-options-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
         <UploadOptionsModal onCancel={cancelUploadOptions} onConfirm={confirmUploadOptions} />
+    </div>
+    <div id="link-import-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
+        <LinkImportModal onCancel={cancelLinkImport} onSubmit={submitLinkImport} />
     </div>
     <div id="import-options-modal" class="modal-overlay" style="display: none;" aria-hidden="true">
         <ImportOptionsModal

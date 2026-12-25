@@ -230,6 +230,25 @@ func syncUploadSourceFile(path string) error {
 	return f.Sync()
 }
 
+// isUploadSourceCopy reports whether path is a staged copy in the exact
+// two-level source-*/name shape TDrive creates, never a caller-owned file.
+func isUploadSourceCopy(path string) bool {
+	// Cheap test first, so ordinary picked files never touch the data folder.
+	if !strings.Contains(filepath.ToSlash(path), "/"+uploadSourceDir+"/") {
+		return false
+	}
+	root, err := durableUploadSourceRoot()
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	return len(parts) == 2 && strings.HasPrefix(parts[0], "source-") && parts[1] != "" && parts[1] != "." && parts[1] != ".."
+}
+
 // removeUploadSourceCopy never touches caller-owned files. The exact two-level
 // shape and non-symlink parent guard against a corrupted journal path.
 func removeUploadSourceCopy(path string) error {
@@ -292,7 +311,8 @@ func (a *App) releaseUnreferencedUploadSources(svc *fileservice.Service, paths [
 }
 
 // Startup is the only point where no staging attempt can be in progress.
-// Prune copies left between a crash and the first durable journal write.
+// Prune copies left between a crash and the first durable journal write, and
+// link downloads whose upload failed or never started.
 func (a *App) sweepUnreferencedUploadSources() {
 	root, err := durableUploadSourceRoot()
 	if err != nil {
