@@ -3,6 +3,7 @@ package mountdav
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -540,6 +541,108 @@ func TestServePUTSecondItemPlaceholderSurvivesFirstItemCommit(t *testing.T) {
 	}
 	if pendingCreates.has("/Docs/two.bin") {
 		t.Fatal("second placeholder still visible after its real content was committed")
+	}
+}
+
+// heldFirstPutCoordinator records every content PUT the mount forwards and
+// holds the first one until released, the way a long Telegram upload holds the
+// first item of a Finder copy.
+type heldFirstPutCoordinator struct {
+	*recordingWriteCoordinator
+	started chan struct{}
+	release chan struct{}
+}
+
+func (writer *heldFirstPutCoordinator) Put(ctx context.Context, request PutRequest, body io.Reader) (MutationResult, error) {
+	if _, err := io.ReadAll(body); err != nil {
+		return MutationResult{}, err
+	}
+	writer.mu.Lock()
+	writer.putCalls++
+	writer.putPaths = append(writer.putPaths, fmt.Sprintf("%s:%d", request.Path, request.ContentLength))
+	first := writer.putCalls == 1
+	writer.mu.Unlock()
+	if first {
+		close(writer.started)
+		<-writer.release
+	}
+	return writer.putResult, writer.err
+}
+
+func (writer *heldFirstPutCoordinator) forwarded() []string {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	return append([]string(nil), writer.putPaths...)
+}
+
+// TestServePUTHoldsLaterPlaceholdersWhileAnItemUploads gives Finder's
+// multi-item copy its real timing. The first item's content commits for
+// minutes, far past the grace window, while every later placeholder already
+// exists. None of them may be committed as an empty file meanwhile: each
+// later item would then overwrite an empty file instead of being created,
+// and on a plaintext drive every attempt would be a failed Telegram send.
+func TestServePUTHoldsLaterPlaceholdersWhileAnItemUploads(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	clock := func() time.Time { return now }
+	store := newTestPendingCreateStore(t, 3*time.Second, clock)
+	writer := &heldFirstPutCoordinator{
+		recordingWriteCoordinator: &recordingWriteCoordinator{putResult: MutationResult{Created: true}},
+		started:                   make(chan struct{}),
+		release:                   make(chan struct{}),
+	}
+	handler, _ := newWritableTestHandlerWithPendingCreates(t, writer, store)
+
+	for _, name := range []string{"one.bin", "two.bin", "three.bin"} {
+		if code := putEmpty(t, handler, "/Docs/"+name); code != http.StatusCreated {
+			t.Fatalf("empty PUT %s status = %d, want 201", name, code)
+		}
+	}
+
+	firstDone := make(chan int, 1)
+	go func() {
+		first := trustedRequest(http.MethodPut, testCapability+"/Docs/one.bin", strings.NewReader("first item"))
+		firstDone <- putAndReturnStatus(t, handler, first)
+	}()
+	<-writer.started
+
+	// Minutes pass while the first item uploads.
+	now = now.Add(10 * time.Minute)
+	store.reapDue(context.Background())
+	if forwarded := writer.forwarded(); len(forwarded) != 1 {
+		t.Fatalf("placeholders waiting behind an upload were committed: forwarded = %v, want only the first item", forwarded)
+	}
+	for _, name := range []string{"two.bin", "three.bin"} {
+		if !store.has("/Docs/" + name) {
+			t.Fatalf("%s lost its placeholder while another item was uploading", name)
+		}
+	}
+	close(writer.release)
+	if code := <-firstDone; code != http.StatusCreated {
+		t.Fatalf("real PUT one.bin status = %d, want 201", code)
+	}
+
+	// Finder starts the next item shortly after the previous one committed.
+	now = now.Add(2 * time.Second)
+	store.reapDue(context.Background())
+	second := trustedRequest(http.MethodPut, testCapability+"/Docs/two.bin", strings.NewReader("second item"))
+	if code := putAndReturnStatus(t, handler, second); code != http.StatusCreated {
+		t.Fatalf("real PUT two.bin status = %d, want 201", code)
+	}
+	now = now.Add(2 * time.Second)
+	store.reapDue(context.Background())
+	if forwarded := writer.forwarded(); len(forwarded) != 2 {
+		t.Fatalf("forwards between items = %v, want only the two real uploads", forwarded)
+	}
+
+	// With the copy over, a placeholder nothing ever wrote is an empty file.
+	now = now.Add(3 * time.Second)
+	store.reapDue(context.Background())
+	forwarded := writer.forwarded()
+	if len(forwarded) != 3 || forwarded[2] != "/Docs/three.bin:0" {
+		t.Fatalf("forwards after the copy = %v, want the untouched placeholder committed as empty last", forwarded)
+	}
+	if store.has("/Docs/three.bin") {
+		t.Fatal("committed empty file is still a placeholder")
 	}
 }
 

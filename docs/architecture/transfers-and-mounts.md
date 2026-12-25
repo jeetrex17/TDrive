@@ -551,10 +551,14 @@ the client drop its in-flight node and fail the next write with `EIO`. The
 - A content `PUT` to the same path keeps the placeholder visible until the
   commit removes it, and waits for a deferred empty commit already in progress
   so that no empty file lands on top of the real content.
-- When no further write arrives within three seconds, the placeholder is
-  committed as an empty file. An encrypted drive can store one. A plaintext
-  drive cannot, so there the failed commit leaves the placeholder visible
-  instead of removing it under the client, and the commit is not retried.
+- Three seconds after the last content upload started or ended, with none
+  running, each remaining placeholder is committed as an empty file. Finder
+  creates every placeholder of a multi-file copy up front and then uploads the
+  items one at a time, so the placeholders waiting behind an upload are held
+  until the copy moves on. Committing them would make each later item
+  overwrite an empty file. An encrypted drive can store one. A plaintext drive
+  cannot, so there the failed commit leaves the placeholder visible instead of
+  removing it under the client, and the commit is not retried.
 - `DELETE` of a path that holds only a placeholder returns 204 and removes it,
   after judging `If-Match` and `If-None-Match` against the placeholder's
   opaque ETag. A path where a committed file exists goes through the

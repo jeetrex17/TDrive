@@ -21,6 +21,7 @@ type recordingWriteCoordinator struct {
 	putRequest    PutRequest
 	putBody       []byte
 	putCalls      int
+	putPaths      []string
 	mkdirRequest  MkdirRequest
 	moveRequest   MoveRequest
 	deleteRequest DeleteRequest

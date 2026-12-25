@@ -69,16 +69,26 @@ type pendingCreateInfo struct {
 //
 // Once the grace window elapses without a follow-up write, the store commits
 // the empty file for real, which is how a deliberate empty file (touch(1)
-// through the mount) is stored on a drive that can hold one. Only a plaintext
-// drive cannot: Telegram rejects a zero-byte document, so the commit fails and
-// the placeholder stays visible instead of disappearing under the client. A
-// placeholder that is never written or deleted disappears on unmount, which
-// matches process-restart behavior because none of this state is durable.
+// through the mount) is stored on a drive that can hold one. The window starts
+// with the last content upload: while one runs, and for a grace window after
+// it starts or ends, nothing is committed. The placeholders still waiting
+// then belong to a copy in progress, and committing them would make every
+// later item overwrite an empty file, or cost a failed send on a drive that
+// cannot hold one. Only a plaintext drive cannot: Telegram rejects a zero-byte
+// document, so the commit fails and the placeholder stays visible instead of
+// disappearing under the client. A placeholder that is never written or
+// deleted disappears on unmount, which matches process-restart behavior
+// because none of this state is durable.
 type pendingCreateStore struct {
 	mu      sync.Mutex
 	entries map[string]*pendingCreateEntry
 	grace   time.Duration
 	now     func() time.Time
+
+	// writes counts real-content PUTs in flight on any path. It is guarded by
+	// mu and keeps the reaper from committing the placeholders they queue
+	// behind.
+	writes int
 
 	// ctx bounds the deferred commits so Close is not held up by one.
 	ctx      context.Context
@@ -167,38 +177,52 @@ func (s *pendingCreateStore) inFlight(path string) <-chan struct{} {
 }
 
 // beginWrite marks path as the target of a real-content PUT for as long as
-// that PUT runs. The reaper leaves a writing entry alone, so an idle
-// placeholder that Finder is about to fill is not committed out from under
-// it. Call endWrite when the PUT returns.
+// that PUT runs. The reaper leaves a writing entry alone, and holds every
+// other placeholder too, because the ones waiting behind an upload belong to
+// the same copy. Call endWrite when the PUT returns.
 func (s *pendingCreateStore) beginWrite(path string) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.writes++
 	if entry, ok := s.entries[path]; ok {
 		entry.writing = true
 	}
+	s.rearmIdleLocked()
 }
 
 // endWrite releases path after a real-content PUT returned. A successful PUT
 // has already removed the entry; otherwise the placeholder is armed again as
-// an idle create, without the content the client saw fail.
+// an idle create, without the content the client saw fail. The placeholders
+// still waiting start their grace window over, so the copy's next item finds
+// them in place.
 func (s *pendingCreateStore) endWrite(path string) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entry, ok := s.entries[path]
-	if !ok {
-		return
+	if s.writes > 0 {
+		s.writes--
 	}
-	entry.writing = false
-	entry.size = 0
-	entry.content = ""
-	if !entry.settled {
-		entry.armedAt = s.now()
+	if entry, ok := s.entries[path]; ok {
+		entry.writing = false
+		entry.size = 0
+		entry.content = ""
+	}
+	s.rearmIdleLocked()
+}
+
+// rearmIdleLocked restarts the grace window of every placeholder that is
+// neither being written nor settled. The caller holds s.mu.
+func (s *pendingCreateStore) rearmIdleLocked() {
+	now := s.now()
+	for _, entry := range s.entries {
+		if !entry.writing && !entry.settled {
+			entry.armedAt = now
+		}
 	}
 }
 
@@ -346,6 +370,12 @@ func (s *pendingCreateStore) reapDue(ctx context.Context) {
 	}
 	var due []duePlaceholder
 	s.mu.Lock()
+	if s.writes > 0 {
+		// A content upload is running, so the placeholders still waiting
+		// belong to a copy in progress.
+		s.mu.Unlock()
+		return
+	}
 	now := s.now()
 	for path, entry := range s.entries {
 		if entry.writing || entry.settled || entry.commit == nil || now.Sub(entry.armedAt) < s.grace {
