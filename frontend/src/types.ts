@@ -107,6 +107,15 @@ export interface PersonalDriveSetup {
     activeChannelId: string;
 }
 
+export interface AccountView {
+    userId: number;
+    displayName: string;
+    username: string;
+    photoBase64: string;
+    active: boolean;
+    hasSession: boolean;
+}
+
 export interface SelfUser {
     userId: number;
     displayName: string;

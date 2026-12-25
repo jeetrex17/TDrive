@@ -121,7 +121,7 @@ func ConnectWithOptions(options telegram.Options) (*telegram.Client, error) {
 		return nil, fmt.Errorf("API credentials are not configured")
 	}
 
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return nil, fmt.Errorf("error getting config dir for session: %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"TDrive/backend"
+	"TDrive/backend/accounts"
 	"TDrive/backend/applog"
 	"TDrive/backend/core"
 	"TDrive/backend/datadir"
@@ -40,6 +41,7 @@ type App struct {
 	// wails is the running application handle, set once main() has created
 	// it. Dialogs, events, the browser opener and Quit all go through it.
 	wails           *application.App
+	engineMu        sync.RWMutex
 	engine          *core.Engine
 	authReady       atomic.Bool
 	Client          *telegram.Client
@@ -84,7 +86,8 @@ type App struct {
 	fileDropMu      sync.Mutex
 	fileDropEnabled bool
 
-	transfers transferState
+	transfers       transferState
+	accountSwitchMu sync.Mutex
 
 	// The domains lifted out of App into their own bound services. They are
 	// built once in initServices; see services.go for the graph and for
@@ -119,6 +122,7 @@ type runtimeEventSink struct {
 func (s runtimeEventSink) Emit(name string, args ...any) {
 	if name == "login-success" {
 		s.app.markAuthenticated()
+		s.app.recordActiveAccountIdentity()
 	}
 	s.app.emit(name, args...)
 }
@@ -152,10 +156,10 @@ func (a *App) FlushEvents(token string) {
 }
 
 func (a *App) ActiveChannelID() int64 {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return 0
 	}
-	return a.engine.ActiveChannelID()
+	return a.currentEngine().ActiveChannelID()
 }
 
 // MyUserID returns the logged-in Telegram user id (cached after first
@@ -167,18 +171,18 @@ func (a *App) MyUserID() (int64, error) {
 }
 
 func (a *App) actorID(ctx context.Context) (int64, error) {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return 0, fmt.Errorf("tg client not ready")
 	}
-	return a.engine.ActorID(ctx)
+	return a.currentEngine().ActorID(ctx)
 }
 
 func (a *App) SetActiveChannel(channelID int64) error {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return fmt.Errorf("backend not ready")
 	}
 	a.stopPhotoBackup()
-	if err := a.engine.SetActiveChannel(channelID); err != nil {
+	if err := a.currentEngine().SetActiveChannel(channelID); err != nil {
 		return err
 	}
 	a.revokeGalleryImages()
@@ -520,10 +524,10 @@ func uploadMetaToBackend(f fileservice.Metadata) backend.FileMetaData {
 }
 
 func (a *App) folderService() *folderservice.Service {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return nil
 	}
-	return a.engine.FolderService()
+	return a.currentEngine().FolderService()
 }
 
 func (a *App) requireFolderService() (*folderservice.Service, error) {
@@ -534,25 +538,25 @@ func (a *App) requireFolderService() (*folderservice.Service, error) {
 }
 
 func (a *App) fileService() *fileservice.Service {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return nil
 	}
-	return a.engine.FileService()
+	return a.currentEngine().FileService()
 }
 
 func (a *App) requireFileService() (*fileservice.Service, error) {
-	return engineFileService(a.engine)
+	return engineFileService(a.currentEngine())
 }
 
 func (a *App) requireReadService() (*readservice.Service, error) {
-	return engineReadService(a.engine)
+	return engineReadService(a.currentEngine())
 }
 
 func (a *App) lifecycleService() *lifecycleservice.Service {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return nil
 	}
-	return a.engine.LifecycleService()
+	return a.currentEngine().LifecycleService()
 }
 
 func (a *App) requireLifecycleService() (*lifecycleservice.Service, error) {
@@ -563,10 +567,10 @@ func (a *App) requireLifecycleService() (*lifecycleservice.Service, error) {
 }
 
 func (a *App) userService() *userservice.Service {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return nil
 	}
-	return a.engine.UserService()
+	return a.currentEngine().UserService()
 }
 
 func (a *App) requireUserService() (*userservice.Service, error) {
@@ -577,10 +581,10 @@ func (a *App) requireUserService() (*userservice.Service, error) {
 }
 
 func (a *App) authService() *authsvc.Service {
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return authsvc.NewService(runtimeEventSink{app: a})
 	}
-	return a.engine.AuthService()
+	return a.currentEngine().AuthService()
 }
 
 func (a *App) LoginPhoneNumber(phoneNumber string) error {
@@ -805,8 +809,8 @@ func (a *App) ServiceShutdown() error {
 	a.media.closeAllNativeMedia()
 	a.closeGalleryImages()
 	a.closePhotoBackup()
-	if a.engine != nil {
-		a.engine.Close()
+	if a.currentEngine() != nil {
+		a.currentEngine().Close()
 	}
 	applog.Close()
 	if a.backendLock != nil {
@@ -866,6 +870,13 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 		return nil
 	}
 	a.backendLock = lock
+	if _, err := accounts.Initialize(); err != nil {
+		a.finishBackendStartup(fmt.Errorf("initialize accounts: %w", err))
+		_ = lock.Release()
+		a.backendLock = nil
+		a.quit()
+		return nil
+	}
 	applog.Init()
 	a.updates.initUpdater()
 
@@ -893,8 +904,7 @@ func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOpt
 		a.quit()
 		return nil
 	}
-	a.engine = engine
-	a.Client = engine.RawClient()
+	a.setEngine(engine)
 	if application.System.IsMobile() {
 		a.sweepUnreferencedUploadSources()
 	}

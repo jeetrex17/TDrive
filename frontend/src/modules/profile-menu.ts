@@ -4,6 +4,7 @@
 import { get } from 'svelte/store';
 import { getSelfUser } from '../api';
 import { profileLoaded, profileUser, type ProfileUser } from '../ui/chrome/profile-store';
+import { refreshAccounts } from './accounts';
 let selfUserPromise: Promise<ProfileUser | null> | null = null;
 
 
@@ -21,6 +22,7 @@ export async function loadSelfUser(): Promise<ProfileUser | null> {
         }
         profileUser.set(user);
         profileLoaded.set(true);
+        if (user) void refreshAccounts();
         selfUserPromise = null;
         return user;
     })();

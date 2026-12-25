@@ -15,6 +15,19 @@ import * as nativeplayer$0 from "../../backend/nativeplayer/models.js";
 import * as file$0 from "../../backend/services/file/models.js";
 
 /**
+ * AccountView is the account metadata exposed to the frontend. Slot stays
+ * internal; callers identify durable accounts by their Telegram user id.
+ */
+export interface AccountView {
+    "user_id": number;
+    "display_name": string;
+    "username"?: string;
+    "photo_base64"?: string;
+    "active": boolean;
+    "has_session": boolean;
+}
+
+/**
  * AppVersionInfo describes the running build for the About/Updates panel.
  */
 export interface AppVersionInfo {

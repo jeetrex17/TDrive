@@ -31,8 +31,8 @@ func (a *App) clearEncryptionSession() {
 	a.media.closeEncryptedNativeMedia()
 	a.revokeGalleryImages()
 	a.stopPhotoBackup()
-	if a.engine != nil {
-		a.engine.ClearEncryptionSession()
+	if a.currentEngine() != nil {
+		a.currentEngine().ClearEncryptionSession()
 	}
 	a.emit("encrypted_media_sessions_closed")
 }
@@ -82,8 +82,8 @@ func (a *App) runWithClosedMountForLogout(action func() error) error {
 	// A channel URL is an account-scoped capability. Revoke it before the
 	// optional remote logout RPC or local credential cleanup can block, while
 	// this gate prevents a concurrent OpenChannelMedia publication.
-	if a.engine != nil && a.engine.MediaService() != nil {
-		tokens := a.engine.MediaService().CloseAllExternalSessions()
+	if a.currentEngine() != nil && a.currentEngine().MediaService() != nil {
+		tokens := a.currentEngine().MediaService().CloseAllExternalSessions()
 		if a.media != nil {
 			a.media.closeExternalNativeMedia(tokens)
 		}

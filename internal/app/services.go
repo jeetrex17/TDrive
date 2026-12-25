@@ -7,6 +7,7 @@ import (
 	fileservice "TDrive/backend/services/file"
 	readservice "TDrive/backend/services/read"
 
+	"github.com/gotd/td/telegram"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -89,7 +90,7 @@ func (a *App) coreEngine() *core.Engine {
 	if a == nil {
 		return nil
 	}
-	return a.engine
+	return a.currentEngine()
 }
 
 // activeChannelID satisfies serviceHost. ActiveChannelID stays exported and
@@ -158,4 +159,33 @@ func (a *App) services() []application.Service {
 		application.NewService(a.updates),
 		application.NewService(&AnalyticsService{host: a}),
 	}
+}
+
+// currentEngine snapshots the active account engine. Account switching swaps
+// the engine only after draining transfer/copy owners; the mutex makes that
+// swap safe with respect to unrelated bridge calls that read it concurrently.
+func (a *App) currentEngine() *core.Engine {
+	if a == nil {
+		return nil
+	}
+	a.engineMu.RLock()
+	defer a.engineMu.RUnlock()
+	return a.engine
+}
+
+func (a *App) setEngine(engine *core.Engine) {
+	a.engineMu.Lock()
+	a.engine = engine
+	if engine == nil {
+		a.Client = nil
+	} else {
+		a.Client = engine.RawClient()
+	}
+	a.engineMu.Unlock()
+}
+
+func (a *App) telegramClient() *telegram.Client {
+	a.engineMu.RLock()
+	defer a.engineMu.RUnlock()
+	return a.Client
 }

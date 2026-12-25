@@ -26,7 +26,7 @@ func (a *App) WaitForBackendReady(ctx context.Context) error {
 	if a.backendStartupErr != nil {
 		return a.backendStartupErr
 	}
-	if a.engine == nil {
+	if a.currentEngine() == nil {
 		return errBackendUnavailable
 	}
 	return ctx.Err()
@@ -56,11 +56,11 @@ func (a *App) finishBackendStartup(err error) {
 func (a *App) startAuthenticatedWork() {
 	a.backendStartupMu.Lock()
 	if !a.authReady.Load() || a.backendStopped || a.backendStartupErr != nil ||
-		(a.backendStartupDone != nil && !a.backendStartupComplete) || a.engine == nil {
+		(a.backendStartupDone != nil && !a.backendStartupComplete) || a.currentEngine() == nil {
 		a.backendStartupMu.Unlock()
 		return
 	}
-	engine := a.engine
+	engine := a.currentEngine()
 	a.backendStartupMu.Unlock()
 	engine.ResumeLiveSync()
 	if runtime.GOOS != "ios" && runtime.GOOS != "android" {

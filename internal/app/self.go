@@ -1,5 +1,7 @@
 package app
 
+import "TDrive/backend/accounts"
+
 // SelfUser is a small projection of the logged-in Telegram user, shaped
 // for the frontend profile menu. Photo download is best-effort; an empty
 // PhotoBase64 means "no photo available" and the UI should fall back to
@@ -23,6 +25,7 @@ func (a *App) Me() (SelfUser, error) {
 	if err != nil {
 		return SelfUser{}, err
 	}
+	_ = accounts.RecordIdentity(me.UserID, me.DisplayName, me.Username, me.PhotoBase64)
 	return SelfUser{
 		UserID:      me.UserID,
 		DisplayName: me.DisplayName,

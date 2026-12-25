@@ -27,6 +27,7 @@ type transferRun struct {
 type transferState struct {
 	mu            sync.Mutex
 	active        [2]*transferRun
+	wg            sync.WaitGroup
 	keepAwake     bool
 	pickerSources map[string]struct{}
 }
@@ -64,10 +65,10 @@ func (s *transferState) startLocked(parent context.Context, kind transferKind) (
 	ctx, cancel := context.WithCancel(parent)
 	run := &transferRun{cancel: cancel}
 	s.active[kind] = run
+	s.wg.Add(1)
 	s.syncKeepAwakeLocked()
-	return ctx, func() {
+	return ctx, sync.OnceFunc(func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		cancel()
 		// A canceled predecessor may finish after its replacement has started.
 		// Only its own run can release the slot and the phone's awake lease.
@@ -75,7 +76,18 @@ func (s *transferState) startLocked(parent context.Context, kind transferKind) (
 			s.active[kind] = nil
 			s.syncKeepAwakeLocked()
 		}
-	}
+		s.mu.Unlock()
+		s.wg.Done()
+	})
+}
+
+// cancelAllAndWait stops both transfer directions and waits until their
+// owning bridge calls finish. Account switching uses this before replacing the
+// engine and closing the account database.
+func (s *transferState) cancelAllAndWait() {
+	s.cancel(uploadTransfer)
+	s.cancel(downloadTransfer)
+	s.wg.Wait()
 }
 
 func (s *transferState) cancel(kind transferKind) {

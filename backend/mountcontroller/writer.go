@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strconv"
 
 	"TDrive/backend"
 	"TDrive/backend/core"
+	"TDrive/backend/datadir"
 	"TDrive/backend/mountadapter"
 	"TDrive/backend/mountdav"
 	"TDrive/backend/mountfs"
@@ -79,7 +79,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 	if err != nil {
 		return nil, fmt.Errorf("%w: writable Telegram adapter is unavailable", ErrInvalidConfiguration)
 	}
-	cacheRoot, err := os.UserCacheDir()
+	cacheRoot, err := datadir.AccountCacheDir()
 	if err != nil {
 		return nil, fmt.Errorf("%w: writable cache directory is unavailable", ErrInvalidConfiguration)
 	}
@@ -118,7 +118,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 }
 
 func writerStagingRoot(cacheRoot string, driveID int64) string {
-	return filepath.Join(cacheRoot, "TDrive", "mount-staging", strconv.FormatInt(driveID, 10))
+	return filepath.Join(cacheRoot, "mount-staging", strconv.FormatInt(driveID, 10))
 }
 
 // canonicalWriteSession is implemented by mountadapter.Session. Keeping this

@@ -19,14 +19,32 @@ const (
 )
 
 func getDBPath() (string, error) {
-	appFolder, err := datadir.Dir()
+	appFolder, err := datadir.AccountDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(appFolder, "tdrive.db"), nil
 }
 
+// CloseDB closes the process-wide projection handle. It is used only by an
+// account switch after transfer, sync, mount and backup owners have drained;
+// normal process shutdown can still rely on the OS closing the file.
+func CloseDB() error {
+	db := DB
+	DB = nil
+	if db == nil {
+		return nil
+	}
+	return db.Close()
+}
+
 func InitDB() error {
+	if DB != nil {
+		if err := DB.Close(); err != nil {
+			return fmt.Errorf("close previous db: %w", err)
+		}
+		DB = nil
+	}
 	path, err := getDBPath()
 	if err != nil {
 		return err

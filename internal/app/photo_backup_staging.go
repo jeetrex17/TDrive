@@ -123,8 +123,8 @@ func validatePhotoBackupFolderRoot(root string) (string, error) {
 	if resolved, resolveErr := filepath.EvalSymlinks(absolute); resolveErr == nil {
 		absolute = resolved
 	}
-	dataRoot, _ := datadir.Dir()
-	cacheRoot, _ := datadir.CacheDir()
+	dataRoot, _ := datadir.AccountDir()
+	cacheRoot, _ := datadir.AccountCacheDir()
 	for _, owned := range []string{dataRoot, cacheRoot} {
 		if pathsOverlap(absolute, owned) {
 			return "", fmt.Errorf("photo backup: TDrive data folders cannot be backup sources")
@@ -197,7 +197,7 @@ func stagePhotoBackupFile(ctx context.Context, path string, asset photobackup.As
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(expected, opened) {
 		return "", func() {}, fmt.Errorf("photo backup: source changed before staging")
 	}
-	cache, err := datadir.CacheDir()
+	cache, err := datadir.AccountCacheDir()
 	if err != nil {
 		return "", func() {}, err
 	}
@@ -256,7 +256,7 @@ func validateNativePhotoBackupPath(path string) error {
 	if err != nil || !filepath.IsAbs(path) {
 		return fmt.Errorf("photo backup: invalid staging path")
 	}
-	cache, err := datadir.CacheDir()
+	cache, err := datadir.AccountCacheDir()
 	if err != nil {
 		return err
 	}

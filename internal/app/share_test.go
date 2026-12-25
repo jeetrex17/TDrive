@@ -192,6 +192,8 @@ func TestUnderAcceptsOnlyFilesBelowARoot(t *testing.T) {
 }
 
 func TestDownloadsDirFallsBackToTheDataDirectory(t *testing.T) {
+	_ = datadir.SetActiveAccount("")
+	t.Cleanup(func() { _ = datadir.SetActiveAccount("") })
 	root := t.TempDir()
 	datadir.Set(root)
 	t.Cleanup(func() { datadir.Set("") })
@@ -215,6 +217,8 @@ func TestDownloadsDirFallsBackToTheDataDirectory(t *testing.T) {
 }
 
 func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
+	_ = datadir.SetActiveAccount("")
+	t.Cleanup(func() { _ = datadir.SetActiveAccount("") })
 	root := t.TempDir()
 	datadir.Set(root)
 	t.Cleanup(func() { datadir.Set("") })

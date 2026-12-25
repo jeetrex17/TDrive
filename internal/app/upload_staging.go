@@ -21,7 +21,7 @@ import (
 const uploadSourceDir = "resumable-upload-sources"
 
 func durableUploadSourceRoot() (string, error) {
-	base, err := datadir.Dir()
+	base, err := datadir.AccountDir()
 	if err != nil {
 		return "", err
 	}

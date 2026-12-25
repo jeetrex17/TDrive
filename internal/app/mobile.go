@@ -54,12 +54,12 @@ func registerMobileLifecycle(a *App, wailsApp *application.App) {
 }
 
 func (a *App) mobileEnterBackground() {
-	if a == nil || a.engine == nil {
+	if a == nil || a.currentEngine() == nil {
 		return
 	}
 	a.encryption.cancelBiometricAttempt()
-	a.engine.PauseLiveSync()
-	a.engine.CloseMediaSessions()
+	a.currentEngine().PauseLiveSync()
+	a.currentEngine().CloseMediaSessions()
 	a.revokeGalleryImages()
 	if !a.enterPhotoBackupBackground(runtime.GOOS) {
 		a.stopPhotoBackup()
@@ -67,25 +67,25 @@ func (a *App) mobileEnterBackground() {
 }
 
 func (a *App) mobileEnterForeground() {
-	if a == nil || a.engine == nil {
+	if a == nil || a.currentEngine() == nil {
 		return
 	}
 	a.leavePhotoBackupBackground()
 	if !a.authReady.Load() {
 		return
 	}
-	a.engine.ResumeLiveSync()
+	a.currentEngine().ResumeLiveSync()
 	// The durable queue may have been interrupted by process suspension or an
 	// OS background deadline. A manual pause remains sticky in startPhotoBackup,
 	// so this never overrides the user's choice.
 	go func() { _ = a.startPhotoBackup() }()
-	channelID := a.engine.ActiveChannelID()
+	channelID := a.currentEngine().ActiveChannelID()
 	if channelID <= 0 {
 		return
 	}
 	// SyncChannel can block on the network, so keep it off the event dispatch.
 	go func() {
-		if err := a.engine.LifecycleService().SyncChannel(a.appContext(), channelID); err != nil {
+		if err := a.currentEngine().LifecycleService().SyncChannel(a.appContext(), channelID); err != nil {
 			fmt.Printf("Warning: mobile foreground sync failed: %v\n", err)
 		}
 	}()

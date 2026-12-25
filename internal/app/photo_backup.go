@@ -108,14 +108,14 @@ type PhotoBackupPolicy struct {
 
 func (a *App) initPhotoBackup() error {
 	// No worker exists yet; remove only this feature's private crash leftovers.
-	cache, err := datadir.CacheDir()
+	cache, err := datadir.AccountCacheDir()
 	if err != nil {
 		return err
 	}
 	if err := os.RemoveAll(filepath.Join(cache, "photo-backup-desktop")); err != nil {
 		return fmt.Errorf("photo backup: clean interrupted staging: %w", err)
 	}
-	dir, err := datadir.Dir()
+	dir, err := datadir.AccountDir()
 	if err != nil {
 		return err
 	}
@@ -701,6 +701,13 @@ func (a *App) closePhotoBackup() {
 	if db != nil {
 		_ = db.Close()
 	}
+	// Native photo libraries stage through a fixed app-private cache directory
+	// because the platform bridge owns that path. Backup work is drained above,
+	// so remove those transient originals here rather than letting them leak
+	// across an account switch.
+	if nativeCache, err := os.UserCacheDir(); err == nil {
+		_ = os.RemoveAll(filepath.Join(nativeCache, "TDrivePhotoBackup"))
+	}
 }
 
 func (a *App) photoBackupDesktopLoop(stop <-chan struct{}) {
@@ -733,7 +740,7 @@ func (a *App) discoverDesktopPhotoBackup(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	cache, _ := datadir.CacheDir()
+	cache, _ := datadir.AccountCacheDir()
 	return a.discoverDesktopSources(ctx, engine, scope, sources, cache)
 }
 

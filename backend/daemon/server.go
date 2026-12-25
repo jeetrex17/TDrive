@@ -38,6 +38,7 @@
 package daemon
 
 import (
+	"TDrive/backend/accounts"
 	"TDrive/backend/applog"
 	"TDrive/backend/core"
 	"TDrive/backend/mountlifecycle"
@@ -135,6 +136,9 @@ func Run(ctx context.Context, cfg ServerConfig) error {
 			s.warnf("daemon: release lock: %v\n", err)
 		}
 	}()
+	if _, err := accounts.Initialize(); err != nil {
+		return err
+	}
 	applog.Init()
 	defer applog.Close()
 

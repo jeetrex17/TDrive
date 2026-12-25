@@ -100,6 +100,8 @@ func run(args []string) error {
 		return runLogin(args[1:])
 	case "logout":
 		return runLogout(args[1:])
+	case "account", "accounts":
+		return runAccount(args[1:])
 	case "whoami":
 		return printWhoami()
 	case "status":
@@ -861,6 +863,7 @@ Usage:
   tdrive setup [--api-id ID --api-hash HASH|--api-hash-stdin]
   tdrive login <phone>
   tdrive logout [--soft|--full]
+  tdrive account list|add|use|remove
   tdrive whoami
   tdrive status             Alias for daemon status
   tdrive drives             List known drives

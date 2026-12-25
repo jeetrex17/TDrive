@@ -114,6 +114,46 @@ keep-awake state. Replacing a transfer cancels its predecessor, but the old
 completion can clear only its own slot. The phone stays awake until both active
 directions finish. Resuming an upload refuses to replace an existing upload.
 
+## Account slots and switching
+
+TDrive keeps one live Telegram engine per process. Multi-account support is
+therefore a persist-and-rebuild swap, not concurrent account engines. The
+backend process lock remains process-wide: the GUI and daemon are still
+alternative owners rather than independent backends.
+
+[`backend/accounts`](../../backend/accounts/accounts.go) owns the account
+registry in `accounts.json` at the application data root. Telegram API
+credentials in `imp_config.json` also remain application-level because they
+identify the TDrive application installation rather than a Telegram user.
+Everything user-scoped lives below `accounts/<slot>` in the data and cache
+roots: sessions, personal-drive configuration, projection databases, photo
+backup ledgers, CLI state, biometric state, transfer recovery state, thumbnails
+and staging caches. Owner-only directory and file permissions are preserved.
+After login records a Telegram user id, initialization converges that account's
+slot directory to `accounts/<telegram-user-id>`; a slot may temporarily use an
+opaque name between account creation and successful login.
+
+First launch after upgrade moves the legacy flat files into `accounts/legacy`
+without deleting the originals' contents or moving API credentials. Migration
+runs only after the backend process lock is acquired and before any account
+file is opened. If a destination already exists migration fails rather than
+overwriting user data.
+
+An account switch cancels and drains upload/download calls and source-copy
+operations, closes photo backup, the mount controller, media/gallery state and
+the trash sweep, closes the old engine and projection handle, and only then
+activates the new slot and constructs a fresh engine. The frontend reloads
+after the swap so account-specific UI caches cannot survive into the new
+account. Add-account uses the same boundary: it activates an empty slot and the
+ordinary phone/code/password login writes that slot's new session. Removing an
+account deletes only its data and cache slot; removing the active account swaps
+to another registered account or a fresh empty slot.
+
+CLI account mutations require the app and daemon to be stopped. The daemon
+then picks up the active registry slot on its next start. This is deliberately
+less seamless than the GUI swap but preserves the daemon's single-engine
+ownership and avoids changing active state underneath in-flight CLI streams.
+
 ## Frontend ownership and readiness
 
 The application is hybrid, with Svelte owning substantial rendered surfaces.

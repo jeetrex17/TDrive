@@ -97,6 +97,6 @@ describe('ProfileMenu without an updater', () => {
         expect(menu?.hidden).toBe(false);
         expect(menu?.getAttribute('role')).toBe('menu');
         expect(host?.querySelector('#profile-menu-updates')).toBeNull();
-        expect(host?.querySelector('#profile-menu-settings')).toBe(document.activeElement);
+        expect(menu?.querySelector('[role="menuitem"]')).toBe(document.activeElement);
     });
 });

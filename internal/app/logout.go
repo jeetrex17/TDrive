@@ -70,14 +70,15 @@ func (a *App) Logout(mode string) error {
 // out, so a network failure shouldn't keep them stuck on the dashboard —
 // the local cleanup still runs and the next launch will see no session.
 func (a *App) revokeTelegramSession() {
-	if a.Client == nil {
+	client := a.telegramClient()
+	if client == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
 	defer cancel()
 
-	err := a.Client.Run(ctx, func(ctx context.Context) error {
-		_, err := a.Client.API().AuthLogOut(ctx)
+	err := client.Run(ctx, func(ctx context.Context) error {
+		_, err := client.API().AuthLogOut(ctx)
 		return err
 	})
 	if err != nil {

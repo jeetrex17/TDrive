@@ -3,7 +3,11 @@ import {
     CheckSystemStatus as rawCheckSystemStatus,
     LoginPhoneNumber as rawLoginPhoneNumber,
     Logout as rawLogout,
+    AddAccount as rawAddAccount,
+    ListAccounts as rawListAccounts,
     Me as rawMe,
+    RemoveAccount as rawRemoveAccount,
+    SwitchAccount as rawSwitchAccount,
     MyUserID as rawMyUserId,
     ResolveUsernames as rawResolveUsernames,
     SaveSetup as rawSaveSetup,
@@ -17,7 +21,7 @@ import {
     PreparePersonalDrive as rawPreparePersonalDrive,
     SelectPersonalDrive as rawSelectPersonalDrive,
 } from "../../bindings/TDrive/internal/app/driveservice";
-import type { PersonalDriveCandidate, PersonalDriveSetup, SelfUser } from "../types";
+import type { AccountView, PersonalDriveCandidate, PersonalDriveSetup, SelfUser } from "../types";
 import { asRecord, finiteNumber } from "./shared";
 import { invokeBackend } from "./gateway";
 
@@ -108,4 +112,36 @@ export async function getSelfUser(): Promise<SelfUser> {
 export async function resolveUsernames(userIds: number[]): Promise<Record<string, string>> {
     const resolved = await invokeBackend(rawResolveUsernames, userIds);
     return Object.fromEntries(Object.entries(resolved ?? {}).map(([id, name]) => [id, String(name)]));
+}
+
+function normalizeAccountView(value: unknown): AccountView {
+    const raw = asRecord(value);
+    return {
+        userId: finiteNumber(raw.user_id),
+        displayName: String(raw.display_name ?? ""),
+        username: String(raw.username ?? ""),
+        photoBase64: String(raw.photo_base64 ?? ""),
+        active: Boolean(raw.active),
+        hasSession: Boolean(raw.has_session),
+    };
+}
+
+function normalizeAccountViews(value: unknown): AccountView[] {
+    return (Array.isArray(value) ? value : []).map(normalizeAccountView);
+}
+
+export async function listAccounts(): Promise<AccountView[]> {
+    return normalizeAccountViews(await invokeBackend(rawListAccounts));
+}
+
+export async function addAccount(): Promise<AccountView[]> {
+    return normalizeAccountViews(await invokeBackend(rawAddAccount));
+}
+
+export async function switchAccount(userId: number): Promise<AccountView[]> {
+    return normalizeAccountViews(await invokeBackend(rawSwitchAccount, userId));
+}
+
+export async function removeAccount(userId: number): Promise<void> {
+    await invokeBackend(rawRemoveAccount, userId);
 }

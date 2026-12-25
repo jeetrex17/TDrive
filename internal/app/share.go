@@ -25,7 +25,7 @@ import (
 func downloadsDir() (string, error) {
 	base := visibleStorageDir()
 	if base == "" {
-		dataDir, err := datadir.Dir()
+		dataDir, err := datadir.AccountDir()
 		if err != nil {
 			return "", err
 		}
@@ -98,7 +98,7 @@ func under(root, path string) bool {
 // Anything outside the folders it owns is refused so the webview cannot hand
 // arbitrary files to other apps. Desktop reports unsupported.
 func (a *App) ShareFile(path string) OperationResult {
-	base, err := datadir.Dir()
+	base, err := datadir.AccountDir()
 	if err != nil {
 		return operationFailure(err)
 	}
