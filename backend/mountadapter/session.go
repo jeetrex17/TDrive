@@ -14,10 +14,12 @@ import (
 	"TDrive/backend/mountfs"
 	"TDrive/backend/mountpath"
 	"TDrive/backend/mountwrite"
+	fileservice "TDrive/backend/services/file"
 )
 
 const (
-	defaultMaxObjectBytes int64 = 4 << 30
+	// The mount accepts whatever the file service can store in one upload.
+	defaultMaxObjectBytes int64 = fileservice.LargeFileMaxBytes
 	defaultTrashRetention       = 30 * 24 * time.Hour
 )
 

@@ -13,12 +13,15 @@ import (
 	"time"
 
 	"TDrive/backend/mountscratch"
+	fileservice "TDrive/backend/services/file"
 )
 
 const (
-	defaultResumeIdleTimeout       = 2 * time.Minute
-	defaultMaxResumeObjectBytes    = 8 << 30
-	defaultMaxResumeAggregateBytes = 16 << 30
+	defaultResumeIdleTimeout = 2 * time.Minute
+	// A resumed sequence ends in one upload, so it is bounded by what the
+	// file service can store. The aggregate admits one such object at a time.
+	defaultMaxResumeObjectBytes    int64 = fileservice.LargeFileMaxBytes
+	defaultMaxResumeAggregateBytes int64 = fileservice.LargeFileMaxBytes
 )
 
 var (

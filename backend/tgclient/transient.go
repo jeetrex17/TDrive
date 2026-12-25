@@ -10,6 +10,7 @@ import (
 
 	"github.com/gotd/td/pool"
 	"github.com/gotd/td/rpc"
+	"github.com/gotd/td/tgerr"
 )
 
 // transientTransportPatterns are lowercase substrings of transport-level
@@ -39,6 +40,16 @@ var transientTransportPatterns = []string{
 	"tls handshake timeout",
 	"no such host",
 	"network is unreachable",
+}
+
+// IsRPCUnavailable reports whether err is Telegram's -503 reply, common while
+// a busy data center serves a large document. The reply carries no verdict on
+// the request, so a read may retry it, but it is not a transport failure and
+// stays out of IsTransientTransport: an upload must not read it as a fresh
+// resend. The check is on the RPC code, not on the message text.
+func IsRPCUnavailable(err error) bool {
+	rpcErr, ok := tgerr.As(err)
+	return ok && rpcErr.Code == -503
 }
 
 // IsTransientTransport reports whether err looks like a transport failure that

@@ -470,15 +470,28 @@ then have an administrator remove that exact entry; the next mount will request
 setup again. Setup has a separate two-minute context so authorization does not
 consume the ordinary 30-second attachment deadline.
 
-Before the OS receives its capability URL, native `getaddrinfo` must return only
-IPv4 `127.0.0.1`, and CFNetwork proxy selection for a token-free URL at the actual
-authority must return only direct connections. Non-direct/PAC routes fail with
+Before the OS receives its capability URL, native `getaddrinfo`, asked for IPv4
+addresses only, must return only `127.0.0.1`. CFNetwork proxy selection for a
+token-free URL at the actual authority must return only direct connections.
+Asking for IPv4 matters because macOS resolves `*.localhost` to `::1` as well,
+while the WebDAV server listens on `127.0.0.1`. Non-direct/PAC routes fail with
 an instruction to bypass the hostname in system proxy settings. These checks
 require CGO on desktop macOS. The synchronous native DNS call cannot be canceled
 mid-call; cancellation is checked before and after it. Preflight does not pin
 future routes against later administrator hosts edits or system proxy changes.
-Unmount before changing those settings. The private, temporary mountpoint and
-existing endpoint/mount-source ownership verification are unchanged.
+Unmount before changing those settings.
+
+The mountpoint is fixed at `~/Library/Caches/TDrive/mounts/TDrive`, so Finder
+sidebar entries, bookmarks and open windows survive remounts. Mounting stays
+user-initiated. The [connector](../../backend/mountos/connector_darwin.go) uses
+the fixed directory only when that is safe. A mount an earlier process left
+there is unmounted when its kernel-reported source has TDrive's endpoint shape.
+Files Finder writes on its own, `.DS_Store` and `._` sidecars, are left where
+they are. A directory that holds anything else is never emptied or mounted
+over. In those cases, when the stale mount will not unmount, and for a second
+live attachment, the mount uses a unique `mount-*` directory beside the fixed
+one and logs the reason. Endpoint and mount-source ownership verification are
+unchanged.
 
 For [issue #166](https://github.com/jeetrex17/TDrive/issues/166), native validation
 on macOS 15.7.3 used the production WebDAV server and connector with synthetic
@@ -503,11 +516,15 @@ Changed totals or lock tokens discard the old sequence and require reseeding
 from committed content. Invalid syntax returns 400, an offset
 conflict 409, and size/quota rejection 413.
 
-Defaults are an 8 GiB per-object cap, 16 GiB aggregate reservations and two minutes
-of idle retention. Idle cleanup runs lazily on later access; server stop removes
-the scratch root. The entry map is process-local, so this is transient chunk
-assembly, not durable upload continuation after restart. It is also distinct
-from mount-journal recovery, which aborts unfinished precommit uploads.
+Defaults are the file service's largest upload, 40 GiB, for both the per-object
+cap and aggregate reservations, and two minutes of idle retention. The caps come
+from [`LargeFileMaxBytes`](../../backend/services/file/limits.go), as do the
+mount writer's limits, so the mount never accepts an object the file service
+would reject. One object can hold the whole aggregate. Idle cleanup runs lazily
+on later access; server stop removes the scratch root. The entry map is
+process-local, so this is transient chunk assembly, not durable upload
+continuation after restart. It is also distinct from mount-journal recovery,
+which aborts unfinished precommit uploads.
 
 Encrypted coordinator staging stores ciphertext and excludes transient master
 keys from journal JSON. However, Content-Range assembly and unknown-length PUT
@@ -518,6 +535,66 @@ Private scratch permissions do not encrypt those bytes. See
 This mechanism is independent of the large-upload journal above. Downloads and
 uploads outside that journal's eligibility retain transport retries without
 persisted restart continuation. Range reads for media are a separate read path.
+
+## Finder two-step creates
+
+Finder does not write a file in one request. It first `PUT`s zero bytes to the
+new path, checks with `PROPFIND` that the name exists, and aborts the copy with
+error -43 when that check returns 404. While the real content uploads it also
+refreshes the parent directory, and a name missing from that `PROPFIND` makes
+the client drop its in-flight node and fail the next write with `EIO`. The
+[pending-create store](../../backend/mountdav/pending_create.go) answers this:
+
+- A zero-byte `PUT` to a new path returns 201 without committing. The
+  placeholder is visible to `Stat`, `PROPFIND` and directory listings from that
+  moment.
+- A content `PUT` to the same path keeps the placeholder visible until the
+  commit removes it, and waits for a deferred empty commit already in progress
+  so that no empty file lands on top of the real content.
+- Three seconds after the last content upload started or ended, with none
+  running, each remaining placeholder is committed as an empty file. Finder
+  creates every placeholder of a multi-file copy up front and then uploads the
+  items one at a time, so the placeholders waiting behind an upload are held
+  until the copy moves on. Committing them would make each later item
+  overwrite an empty file. An encrypted drive can store one. A plaintext drive
+  cannot, so there the failed commit leaves the placeholder visible instead of
+  removing it under the client, and the commit is not retried.
+- `DELETE` of a path that holds only a placeholder returns 204 and removes it,
+  after judging `If-Match` and `If-None-Match` against the placeholder's
+  opaque ETag. A path where a committed file exists goes through the
+  hard-delete coordinator instead. `MOVE` and a directory `DELETE` also clear
+  the placeholders they would otherwise leave behind.
+
+None of this state is durable. A placeholder that is never written or deleted
+disappears when the mount stops.
+
+Finder sends the content step chunked, without `Content-Length`. An encrypted
+write needs the plaintext size before streaming, because the TDE1 header embeds
+it, so an unknown-length body is first
+[buffered](../../backend/mountdav/put_body_buffer.go) in the cache directory up
+to `LargeFileMaxBytes`. While the Telegram commit runs, the placeholder reports
+the final size and serves the buffered bytes, so the client does not cache a
+zero-byte file for the length of the upload. A body read timeout returns 408, a
+body over the cap 413, a full scratch disk 507 and any other buffering failure
+400. The buffer is plaintext, like Content-Range assembly.
+
+The macOS WebDAV agent gives up on a `PUT` after about 90 seconds and later
+crashes in `CFReadStreamClose` when the real response finally arrives. On macOS
+a committing `PUT` therefore sends
+[`102 Processing`](../../backend/mountdav/writes.go) every 20 seconds, and the
+writable server keeps idle keep-alive connections open instead of closing the
+one the agent still holds. Both are limited to the macOS client, the only one
+they were observed with.
+
+Mount [reads](../../backend/mountcontent/reader.go) ride out the `-503` bursts
+Telegram answers after heavy uploads. That reply is matched on its RPC code and
+retried by the mount read policy alone. The shared transient classifier also
+decides how an upload records an uncertain outcome, so it must not retry it.
+
+The root collection's `PROPFIND` advertises the RFC 4331 properties
+`quota-available-bytes` as `LargeFileMaxBytes` and `quota-used-bytes` as 0.
+Without them Finder treats the volume as full and refuses a large copy before
+sending any byte. Collections below the root do not carry them.
 
 ## Source and regression map
 
@@ -532,3 +609,9 @@ persisted restart continuation. Range reads for media are a separate read path.
   [recovery tests](../../backend/mountwrite/recovery_test.go),
   [hard-delete tests](../../backend/mountwrite/hard_delete_test.go) and
   [Content-Range tests](../../backend/mountdav/resume_test.go).
+- Finder two-step creates: [pending-create tests](../../backend/mountdav/pending_create_test.go),
+  [heartbeat tests](../../backend/mountdav/put_heartbeat_test.go) and
+  [quota tests](../../backend/mountdav/propfind_quota_test.go).
+- Mount read retries: [reader retry tests](../../backend/mountcontent/reader_retry_test.go)
+  and [classifier tests](../../backend/tgclient/floodwait_classifier_test.go).
+- macOS mountpoint: [connector tests](../../backend/mountos/connector_darwin_test.go).

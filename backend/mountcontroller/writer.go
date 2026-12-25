@@ -14,11 +14,15 @@ import (
 	"TDrive/backend/mountdav"
 	"TDrive/backend/mountfs"
 	"TDrive/backend/mountwrite"
+	fileservice "TDrive/backend/services/file"
 )
 
 const (
-	defaultWriterMaxObjectBytes     int64 = 4 << 30
-	defaultWriterMaxAggregateBytes  int64 = 8 << 30
+	// One object is bounded by what the file service can store, and the
+	// aggregate admits one such object at a time, which caps the scratch disk
+	// a single large copy needs.
+	defaultWriterMaxObjectBytes     int64 = fileservice.LargeFileMaxBytes
+	defaultWriterMaxAggregateBytes  int64 = fileservice.LargeFileMaxBytes
 	defaultWriterStagingConcurrency       = 3
 	defaultWriterActiveOperations         = 2
 	defaultWriterQueuedOperations         = 8

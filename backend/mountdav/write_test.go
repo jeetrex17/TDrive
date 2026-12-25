@@ -20,6 +20,8 @@ type recordingWriteCoordinator struct {
 
 	putRequest    PutRequest
 	putBody       []byte
+	putCalls      int
+	putPaths      []string
 	mkdirRequest  MkdirRequest
 	moveRequest   MoveRequest
 	deleteRequest DeleteRequest
@@ -79,6 +81,7 @@ func (writer *recordingWriteCoordinator) Put(ctx context.Context, request PutReq
 	}
 	writer.mu.Lock()
 	defer writer.mu.Unlock()
+	writer.putCalls++
 	writer.putRequest = request
 	writer.putBody = bytes.Clone(data)
 	return writer.putResult, writer.err

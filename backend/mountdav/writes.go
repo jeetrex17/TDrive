@@ -10,10 +10,102 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 )
 
 const statusInsufficientStorage = 507
+
+// macOSWebDAVClient reports whether the server serves the macOS WebDAV
+// client. The client's timeouts and crashes below were observed and tested
+// with webdavfs only, so the workarounds for them stay off for the Windows
+// and Linux clients. A package variable so tests can exercise both sides.
+var macOSWebDAVClient = runtime.GOOS == "darwin"
+
+// putHeartbeatInterval is how often a committing PUT sends an interim
+// response. A package variable so tests do not wait on the real cadence.
+var putHeartbeatInterval = 20 * time.Second
+
+// putResponseHeartbeat sends interim 1xx responses while a content PUT waits
+// for the Telegram commit. macOS's WebDAVFS agent gives up on a PUT response
+// after roughly 90 seconds and later crashes in CFReadStreamClose when the
+// real response finally arrives (EXC_BAD_ACCESS / PAC_EXCEPTION). A 1xx
+// response is a legal interim reply; its sole purpose here is to keep the
+// client's read stream alive until the final status can be written.
+//
+// The returned stop function is safe to call more than once.
+func putResponseHeartbeat(response http.ResponseWriter, path string) (stop func()) {
+	if !macOSWebDAVClient {
+		return func() {}
+	}
+	// Test doubles and other wrappers that cannot take over the connection
+	// must not receive 1xx writes; several treat the first WriteHeader as
+	// final. A real net/http HTTP/1 response implements Hijacker.
+	if _, ok := response.(http.Hijacker); !ok {
+		return func() {}
+	}
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		ticker := time.NewTicker(putHeartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				slog.Debug("mountdav: PUT still committing, sending interim response", "path", path)
+				response.WriteHeader(http.StatusProcessing)
+				slog.Debug("mountdav: interim response sent", "path", path)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			<-finished
+		})
+	}
+}
+
+// bufferedPutFailureStatus maps a failure to park a chunked PUT body on
+// scratch disk to the client's status. A full disk is the server running out
+// of room, not a malformed request, so it is 507 rather than 400; a body that
+// has grown to tens of gigabytes makes that outcome a realistic one.
+func bufferedPutFailureStatus(err error) int {
+	var tooLarge *http.MaxBytesError
+	switch {
+	case isBodyReadTimeout(err):
+		return http.StatusRequestTimeout
+	case errors.As(err, &tooLarge):
+		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, syscall.ENOSPC):
+		return statusInsufficientStorage
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+// waitDeferredCommit blocks until the deferred empty commit for path, if one
+// is under way, has finished. It reports false when ctx ended first, which
+// means the client is gone and no response can be written.
+func (application *readApplication) waitDeferredCommit(ctx context.Context, path string) bool {
+	wait := application.pendingCreates.inFlight(path)
+	if wait == nil {
+		return true
+	}
+	select {
+	case <-wait:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
 
 func (application *readApplication) servePut(response http.ResponseWriter, request *http.Request) {
 	path, status := application.requestResourcePath(request, false)
@@ -46,10 +138,19 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 	}
 	defer release()
 
-	if application.pendingCreates != nil {
-		application.pendingCreates.supersede(path)
+	// Keep any armed empty-create placeholder visible while the real content
+	// PUT is in flight. macOS refreshes the parent directory during a slow
+	// upload; if the new name disappears from PROPFIND before the commit, the
+	// client purges its in-flight node and the next sequential write fails
+	// with ESTALE/EIO. Marking the placeholder as written also keeps the
+	// reaper from committing it as an empty file under this upload; the entry
+	// is removed in pendingCreateStore.complete once the real file has
+	// committed.
+	if !application.waitDeferredCommit(request.Context(), path) {
+		return
 	}
-
+	application.pendingCreates.beginWrite(path)
+	defer application.pendingCreates.endWrite(path)
 	slog.Debug("mountdav: serving PUT", "path", path, "content_length", request.ContentLength, "has_range", hasRange)
 
 	if hasRange {
@@ -75,22 +176,18 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 		buffered, size, err := bufferUnknownLengthPUTBody(response, request.Body)
 		if err != nil {
 			slog.Warn("mountdav: failed to buffer chunked PUT body", "path", path, "error", err)
-			if isBodyReadTimeout(err) {
-				writeHTTPError(response, http.StatusRequestTimeout)
-				return
-			}
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				writeHTTPError(response, http.StatusRequestEntityTooLarge)
-				return
-			}
-			writeHTTPError(response, http.StatusBadRequest)
+			writeHTTPError(response, bufferedPutFailureStatus(err))
 			return
 		}
 		defer closeAndRemoveTempFile(buffered)
 		body = buffered
 		contentLength = size
 		slog.Debug("mountdav: buffered chunked PUT body", "path", path, "content_length", contentLength)
+		// Make the buffered body readable through the still-visible
+		// placeholder while the Telegram commit runs. Without this the client
+		// sees a zero-byte file for the whole upload and can cache it as empty.
+		// endWrite drops it again once the PUT returns.
+		application.pendingCreates.setContent(path, contentLength, buffered.Name())
 	}
 
 	operationID, err := randomOperationID()
@@ -99,6 +196,10 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 		writeHTTPError(response, http.StatusInternalServerError)
 		return
 	}
+	stopHeartbeat := putResponseHeartbeat(response, path)
+	// Deferred as well as called directly: a panic inside the coordinator must
+	// not leave the heartbeat writing to a dead connection.
+	defer stopHeartbeat()
 	result, err := application.writer.Put(request.Context(), PutRequest{
 		OperationID:   operationID,
 		Path:          path,
@@ -106,12 +207,14 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 		ContentType:   request.Header.Get("Content-Type"),
 		Conditions:    conditions,
 	}, body)
+	stopHeartbeat()
 	if err != nil {
 		slog.Warn("mountdav: PUT rejected by coordinator", "path", path, "content_length", contentLength, "error", err)
 		serveWriteError(response, err)
 		return
 	}
 	slog.Debug("mountdav: PUT committed", "path", path, "content_length", contentLength, "created", result.Created, "etag_set", result.ETag != "")
+	application.pendingCreates.complete(path)
 	setCommittedETag(response.Header(), result.ETag)
 	if result.Created {
 		response.WriteHeader(http.StatusCreated)
@@ -178,6 +281,8 @@ func (application *readApplication) servePutResume(
 		writeHTTPError(response, http.StatusInternalServerError)
 		return
 	}
+	stopHeartbeat := putResponseHeartbeat(response, path)
+	defer stopHeartbeat()
 	result, err := application.writer.Put(request.Context(), PutRequest{
 		OperationID:   operationID,
 		Path:          path,
@@ -185,12 +290,14 @@ func (application *readApplication) servePutResume(
 		ContentType:   request.Header.Get("Content-Type"),
 		Conditions:    conditions,
 	}, assembled)
+	stopHeartbeat()
 	if err != nil {
 		slog.Warn("mountdav: PUT resume assembled commit rejected by coordinator", "path", path, "total", rng.total, "error", err)
 		serveWriteError(response, err)
 		return
 	}
 	slog.Debug("mountdav: PUT resume sequence committed", "path", path, "total", rng.total, "created", result.Created)
+	application.pendingCreates.complete(path)
 	setCommittedETag(response.Header(), result.ETag)
 	if result.Created {
 		response.WriteHeader(http.StatusCreated)
@@ -298,6 +405,12 @@ func (application *readApplication) serveMove(response http.ResponseWriter, requ
 		return
 	}
 	defer release()
+	// A deferred empty commit for either path has to finish first, so the
+	// empty file cannot land behind the move.
+	if !application.waitDeferredCommit(request.Context(), source) ||
+		!application.waitDeferredCommit(request.Context(), destination) {
+		return
+	}
 	slog.Debug("mountdav: serving MOVE", "source", source, "destination", destination, "overwrite", overwrite)
 	operationID, err := randomOperationID()
 	if err != nil {
@@ -318,6 +431,10 @@ func (application *readApplication) serveMove(response http.ResponseWriter, requ
 		return
 	}
 	slog.Debug("mountdav: MOVE committed", "source", source, "destination", destination, "created", result.Created)
+	// The destination now holds the moved resource. A placeholder armed
+	// there stood for a create the MOVE replaced, and one below a moved
+	// directory can no longer be reached.
+	application.pendingCreates.supersedeTree(destination)
 	setCommittedETag(response.Header(), result.ETag)
 	if result.Created {
 		response.WriteHeader(http.StatusCreated)
@@ -358,8 +475,29 @@ func (application *readApplication) serveDelete(response http.ResponseWriter, re
 		return
 	}
 	defer release()
-	if application.pendingCreates != nil {
-		application.pendingCreates.supersede(path)
+	if !application.waitDeferredCommit(request.Context(), path) {
+		return
+	}
+	if application.pendingCreates != nil && application.pendingCreates.has(path) {
+		if application.placeholderOnly(request.Context(), path) {
+			// Nothing is committed at this path, so there is nothing to
+			// hard-delete: removing the placeholder is the whole delete.
+			if !application.placeholderConditionsHold(request.Context(), conditions, path) {
+				writeHTTPError(response, http.StatusPreconditionFailed)
+				return
+			}
+			if application.pendingCreates.take(path) {
+				slog.Debug("mountdav: DELETE removed uncommitted empty create", "path", path)
+				response.WriteHeader(http.StatusNoContent)
+				return
+			}
+		} else {
+			// A committed file lives at the placeholder's path: an out-of-band
+			// create, or a PUT whose outcome surfaced as an error. The client is
+			// deleting that file, so the durable delete has to run. Reporting
+			// success here would leave it in place.
+			application.pendingCreates.supersede(path)
+		}
 	}
 	slog.Debug("mountdav: serving DELETE", "path", path)
 	operationID, err := randomOperationID()
@@ -379,6 +517,8 @@ func (application *readApplication) serveDelete(response http.ResponseWriter, re
 		return
 	}
 	slog.Debug("mountdav: DELETE committed", "path", path)
+	// A deleted directory takes the placeholders below it with it.
+	application.pendingCreates.supersedeTree(path)
 	response.WriteHeader(http.StatusNoContent)
 }
 

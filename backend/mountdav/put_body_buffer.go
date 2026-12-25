@@ -6,16 +6,18 @@ import (
 	"os"
 
 	"TDrive/backend/datadir"
+	fileservice "TDrive/backend/services/file"
 )
 
 // maxBufferedPUTBodyBytes bounds how large an unknown-length PUT body may be
 // while its real length is being determined. Matches defaultMaxResumeObjectBytes
 // (resume.go) for consistency: both exist to learn an object's true size
-// before committing it, so both cap a single object the same way. The
-// coordinator/staging layer enforces the real, configured per-drive quota
-// independently once the length is known -- this is only a sanity ceiling on
-// how much scratch disk one buffering PUT may consume.
-const maxBufferedPUTBodyBytes = 8 << 30
+// before committing it, so both cap a single object the same way, at the
+// file service's largest upload. The coordinator/staging layer enforces the
+// real, configured per-drive quota independently once the length is known --
+// this is only a sanity ceiling on how much scratch disk one buffering PUT
+// may consume.
+const maxBufferedPUTBodyBytes = fileservice.LargeFileMaxBytes
 
 // bufferUnknownLengthPUTBody copies an unknown-length (chunked
 // Transfer-Encoding) PUT body to a bounded temp file and reports its real

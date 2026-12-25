@@ -12,6 +12,7 @@ import (
 
 	"github.com/gotd/td/pool"
 	"github.com/gotd/td/rpc"
+	"github.com/gotd/td/tgerr"
 )
 
 func TestIsTransientTransport(t *testing.T) {
@@ -51,6 +52,10 @@ func TestIsTransientTransport(t *testing.T) {
 		{"flood wait is not transient", fmt.Errorf("send media: %w", floodWaitErr), false},
 		{"plain caller cancellation is not transient", callerCtx.Err(), false},
 		{"plain deadline is not transient", context.DeadlineExceeded, false},
+		// Telegram's -503 reply is not a transport failure: an upload must not
+		// read it as a fresh resend. Mount reads opt in through their policy.
+		{"telegram 503 reply is not transient transport", tgerr.New(-503, "Timeout"), false},
+		{"wrapped telegram 503 reply", fmt.Errorf("tgclient: download block at 1048576: %w", tgerr.New(-503, "Timeout")), false},
 		{"definitive rpc error", errors.New("rpc error code 400: FILE_PARTS_INVALID"), false},
 		{"generic send failure", ErrInjectedSend, false},
 	}
@@ -58,6 +63,30 @@ func TestIsTransientTransport(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := IsTransientTransport(tt.err); got != tt.want {
 				t.Fatalf("IsTransientTransport(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsRPCUnavailable(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"typed telegram 503", tgerr.New(-503, "Timeout"), true},
+		{"wrapped typed telegram 503", fmt.Errorf("download block: %w", tgerr.New(-503, "ServiceUnavailable")), true},
+		{"definitive rpc error", tgerr.New(400, "FILE_PARTS_INVALID"), false},
+		{"flood wait", NewFloodWaitError(5 * time.Second), false},
+		// The check is on the RPC code; text alone is not a verdict.
+		{"plain text quoting the code", errors.New("rpc error code -503: Timeout"), false},
+		{"transport failure", errors.New("connection reset by peer"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsRPCUnavailable(tt.err); got != tt.want {
+				t.Fatalf("IsRPCUnavailable(%v) = %v, want %v", tt.err, got, tt.want)
 			}
 		})
 	}
