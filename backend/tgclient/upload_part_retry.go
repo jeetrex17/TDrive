@@ -14,6 +14,7 @@ type uploadPartRunner func(context.Context, func(uploader.Client) error) error
 
 type retryingUploadClient struct {
 	policy FloodWaitRetryPolicy
+	window *uploadWindow
 	run    uploadPartRunner
 }
 
@@ -33,7 +34,16 @@ func (c *retryingUploadClient) UploadSaveBigFilePart(ctx context.Context, reques
 // held for the request only, never across a retry backoff.
 func (c *retryingUploadClient) savePart(ctx context.Context, action func(uploader.Client) (bool, error)) (bool, error) {
 	var accepted bool
-	err := c.policy.Do(ctx, func() error {
+	err := c.policy.Do(ctx, func() (attemptErr error) {
+		// A throttled account must queue locally without tying up the
+		// shared slots available to other accounts.
+		if c.window != nil {
+			epoch, err := c.window.acquire(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() { c.window.finish(epoch, accepted, attemptErr) }()
+		}
 		release, err := acquireUploadPartSlot(ctx)
 		if err != nil {
 			return err

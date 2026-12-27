@@ -95,12 +95,19 @@ describe('etaSeconds', () => {
         expect(etaSeconds(transfer({ progress: 50, total: 1_000, speed: 100 }), NOW)).toBe(5);
     });
 
-    it('falls back to the pace so far when there is no byte total to divide', () => {
-        // Ten seconds to get halfway is ten seconds to finish. This is all an
-        // aggregate has: a batch does not know its own size until its last file
-        // has been read, and a number of files is not a number of bytes.
-        expect(etaSeconds(transfer({ progress: 50, total: 0, speed: 0 }), NOW)).toBe(10);
-        expect(etaSeconds(transfer({ progress: 50, total: 1_000, speed: 0 }), NOW)).toBe(10);
+    it('does not invent an upload ETA without a known size and a recent rate', () => {
+        expect(etaSeconds(transfer({ progress: 50, total: 0, speed: 10 }), NOW)).toBeNull();
+        expect(etaSeconds(transfer({ progress: 50, total: 1_000, speed: 0 }), NOW)).toBeNull();
+    });
+
+    it('keeps the elapsed pace fallback for legacy downloads', () => {
+        expect(etaSeconds(transfer({ direction: 'down', progress: 50, total: 0, speed: 0 }), NOW)).toBe(10);
+        expect(etaSeconds(transfer({ direction: 'down', progress: 50, total: 1_000, speed: 0 }), NOW)).toBe(10);
+    });
+
+    it('does not count omitted upload bytes just because every file settled', () => {
+        const batch = transfer({ progress: 100, total: 1_000, bytes: 400, itemsTotal: 2 });
+        expect(transferredBytes(batch)).toBe(400);
     });
 
     it('declines to guess before there is enough of the job to guess from', () => {
@@ -185,13 +192,13 @@ describe('transferDetail', () => {
         expect(detail).toBe('500 of 1000 MB · 2 min left · 5 MB/s');
     });
 
-    it('counts files, then says how much and how long, for a batch with no byte total', () => {
+    it('counts files and bytes without estimating from files of unknown size', () => {
         expect(transferDetail(transfer({ itemsDone: 3, itemsTotal: 12, progress: 25, bytes: 5 * 1024 * 1024 }), NOW))
-            .toBe('3 of 12 files · 5 MB so far · 30s left');
+            .toBe('3 of 12 files · 5 MB so far');
     });
 
     it('falls back to a bare percentage when nothing else is known', () => {
-        expect(transferDetail(transfer({ progress: 42 }), NOW)).toBe('42% · 14s left');
+        expect(transferDetail(transfer({ progress: 42 }), NOW)).toBe('42%');
     });
 
     it('dates a finished transfer, which the row never used to say', () => {

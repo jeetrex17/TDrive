@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
@@ -60,6 +61,11 @@ type uploadJob struct {
 	ActorID     int64
 	Status      string
 	ManifestID  int64
+
+	// Only the creating call has an open, freshly hashed source. Never
+	// reconstruct this from the journal, even if its stored mtime matches.
+	plannedSource os.FileInfo
+	scanStarted   time.Time
 }
 
 // ensureUploadJournal is called before every journal read/write. The startup
@@ -102,14 +108,17 @@ func (s *Service) ensureUploadJournal() error {
 	return s.resumeErr
 }
 
-func (s *Service) createUploadJob(ctx context.Context, path, name, parent string, size int64, channelID, actorID int64, plan uploadPartPlan, peer tgclient.InputPeer) (uploadJob, error) {
+func (s *Service) createUploadJob(ctx context.Context, source *os.File, name, parent string, size int64, channelID, actorID int64, plan uploadPartPlan, peer tgclient.InputPeer) (uploadJob, error) {
 	if actorID <= 0 || channelID == 0 {
 		return uploadJob{}, fmt.Errorf("upload account or channel is unavailable")
 	}
 	if err := s.ensureUploadJournal(); err != nil {
 		return uploadJob{}, err
 	}
-	hash, partHashes, info, err := hashUploadPlan(ctx, path, size, plan)
+	started := time.Now()
+	scanStarted := s.now()
+	hash, partHashes, info, err := hashUploadPlan(ctx, source, size, plan)
+	reportUploadTiming(ctx, "source_hash", started)
 	if err != nil {
 		return uploadJob{}, err
 	}
@@ -127,10 +136,11 @@ func (s *Service) createUploadJob(ctx context.Context, path, name, parent string
 	}
 	job := uploadJob{
 		ID: projection.NewUploadUUID(), ChannelID: channelID, Namespace: s.CacheNamespace,
-		Path: path, Name: name, Parent: parent, Size: size, Hash: hash, PartHashes: partHashes,
+		Path: source.Name(), Name: name, Parent: parent, Size: size, Hash: hash, PartHashes: partHashes,
 		ModTimeNS: info.ModTime().UnixNano(), PartSize: plan.partSize,
 		PartCount: plan.partCount, HistoryBase: base,
 		UploadTime: s.now().Unix(), ActorID: actorID, Status: resumePaused,
+		plannedSource: info, scanStarted: scanStarted,
 	}
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO resumable_uploads
 		(job_id, channel_id, account_namespace, source_path, name, parent_id, source_size,
@@ -145,12 +155,10 @@ func (s *Service) createUploadJob(ctx context.Context, path, name, parent string
 	return job, nil
 }
 
-func hashUploadPlan(ctx context.Context, path string, size int64, plan uploadPartPlan) (string, []string, os.FileInfo, error) {
-	f, err := os.Open(path)
-	if err != nil {
+func hashUploadPlan(ctx context.Context, f *os.File, size int64, plan uploadPartPlan) (string, []string, os.FileInfo, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", nil, nil, err
 	}
-	defer f.Close()
 	before, err := f.Stat()
 	if err != nil {
 		return "", nil, nil, err
@@ -181,13 +189,37 @@ func hashUploadPlan(ctx context.Context, path string, size int64, plan uploadPar
 	return hex.EncodeToString(whole.Sum(nil)), parts, before, nil
 }
 
-func hashUploadSource(ctx context.Context, path string, expectedSize int64) (string, os.FileInfo, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", nil, err
+// verifyUploadSource checks the descriptor that will be used for the send.
+// Only a new job may reuse its plan hash. Reject a path swap and fully
+// rehash resumed jobs or sources with inconclusive metadata.
+func (job uploadJob) verifyUploadSource(ctx context.Context, f *os.File) (os.FileInfo, error) {
+	if before := job.plannedSource; before != nil {
+		current, err := os.Stat(job.Path)
+		if err != nil {
+			return nil, err
+		}
+		if !os.SameFile(before, current) {
+			return nil, fmt.Errorf("source file was replaced before upload")
+		}
+		// mtime can be restored and a coarse clock can give consecutive
+		// edits the same ctime. Require a subsecond stamp that predates
+		// the start of the scan by a full second, even if hashing was slow.
+		change := uploadChangeTime(before)
+		if current.Size() == job.Size && current.ModTime().Equal(before.ModTime()) &&
+			change.Nanosecond() != 0 && job.scanStarted.Sub(change) >= time.Second && change.Equal(uploadChangeTime(current)) {
+			return current, nil
+		}
 	}
-	defer f.Close()
-	return hashOpenUploadSource(ctx, f, expectedSize)
+	started := time.Now()
+	hash, info, err := hashOpenUploadSource(ctx, f, job.Size)
+	reportUploadTiming(ctx, "source_recheck", started)
+	if err != nil {
+		return nil, err
+	}
+	if hash != job.Hash {
+		return nil, fmt.Errorf("selected source differs from the original upload")
+	}
+	return info, nil
 }
 
 func hashOpenUploadSource(ctx context.Context, f *os.File, expectedSize int64) (string, os.FileInfo, error) {

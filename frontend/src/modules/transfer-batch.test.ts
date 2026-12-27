@@ -17,6 +17,55 @@ describe('TransferBatch', () => {
         });
     });
 
+    it('weights different sized files by bytes once all their sizes are known', () => {
+        const batch = new TransferBatch(2);
+        batch.start(0, 'tiny.bin', 100);
+        batch.settle(0, 'done');
+        expect(batch.snapshot()).toMatchObject({ totalBytes: 0, bytes: 100 });
+        batch.start(1, 'huge.bin', 9_900);
+        batch.progress(1, 10);
+        expect(batch.snapshot()).toMatchObject({ progress: 10.9, totalBytes: 10_000, bytes: 1_090 });
+    });
+
+    it('uses a known selection size until the last upload supplies its actual size', () => {
+        const batch = new TransferBatch(2, 1_000);
+        batch.start(0, 'first.bin', 100);
+        batch.progress(0, 50);
+        expect(batch.snapshot()).toMatchObject({ progress: 5, totalBytes: 1_000, bytes: 50 });
+        batch.start(1, 'changed.bin', 400);
+        expect(batch.snapshot()).toMatchObject({ progress: 10, totalBytes: 500, bytes: 50 });
+    });
+
+    it('stops using the plan when the started files already fill it', () => {
+        const batch = new TransferBatch(3, 1_000);
+        batch.start(0, 'first.bin', 1_000);
+        batch.settle(0, 'done');
+        expect(batch.snapshot()).toMatchObject({ totalBytes: 0, bytes: 1_000 });
+        batch.start(1, 'next.bin', 500);
+        batch.start(2, 'last.bin', 500);
+        expect(batch.snapshot()).toMatchObject({ progress: 50, totalBytes: 2_000, bytes: 1_000 });
+    });
+
+    it('excludes unsent bytes from remaining work when a file is canceled', () => {
+        const batch = new TransferBatch(2, 1_000);
+        batch.start(0, 'huge.bin', 800);
+        batch.start(0, 'huge.bin', 800);
+        batch.progress(0, 25);
+        batch.settle(0, 'canceled');
+        batch.progress(0, 100);
+        expect(batch.snapshot()).toMatchObject({ totalBytes: 400, bytes: 200, progress: 50 });
+        batch.start(1, 'small.bin', 200);
+        expect(batch.snapshot()).toMatchObject({ totalBytes: 400, bytes: 200, progress: 50 });
+    });
+
+    it('avoids assuming an unavailable size is zero', () => {
+        const batch = new TransferBatch(2);
+        batch.start(0, 'first.bin', Number.NaN);
+        batch.start(1, 'second.bin', 200);
+        batch.progress(1, 50);
+        expect(batch.snapshot()).toMatchObject({ totalBytes: 0, bytes: 100, progress: 25 });
+    });
+
     it('ignores a percentage that goes backwards, so a bar cannot un-fill', () => {
         const batch = new TransferBatch(1);
         batch.start(0, 'a.bin', 100);

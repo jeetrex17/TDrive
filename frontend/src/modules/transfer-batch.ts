@@ -10,9 +10,10 @@
  * Its cost per event is constant and its retained state is bounded by upload
  * concurrency rather than by the size of the batch: a file is tracked only
  * between its start and its outcome, and everything a finished file contributes
- * is folded into three numbers.
+ * is folded into running totals.
  */
 
+import type { UploadFailure } from '../types';
 import { MAX_TRANSFER_ITEMS, type TransferItem } from '../ui/notifications/notif-store';
 
 export type UploadOutcome = 'done' | 'failed' | 'canceled';
@@ -24,6 +25,8 @@ export interface TransferBatchSnapshot {
     itemsTotal: number;
     /** Bytes sent, from the files that finished plus the parts of those in flight. */
     bytes: number;
+    /** Zero until there is a reliable size for the whole selection. */
+    totalBytes: number;
     items: readonly TransferItem[];
     itemsActive: number;
 }
@@ -41,9 +44,12 @@ export class TransferBatch {
     private done = 0;
     private failed = 0;
     private canceled = 0;
-    private doneBytes = 0;
+    private settledBytes = 0;
+    private startedBytes = 0;
+    private omittedBytes = 0;
+    private knownSizes = 0;
 
-    constructor(total: number) {
+    constructor(total: number, private plannedBytes = 0) {
         this.total = Math.max(0, Math.floor(total));
     }
 
@@ -64,7 +70,13 @@ export class TransferBatch {
     }
 
     start(id: number, name: string, size: number): void {
-        this.active.set(id, { name, size: Math.max(0, size), fraction: 0 });
+        if (this.active.has(id)) return;
+        const bytes = Number.isSafeInteger(size) && size > 0 ? size : 0;
+        if (bytes) {
+            this.startedBytes += bytes;
+            this.knownSizes += 1;
+        }
+        this.active.set(id, { name, size: bytes, fraction: 0 });
     }
 
     /** Per-file percent. Ignores a file that has already settled or was never started. */
@@ -77,9 +89,19 @@ export class TransferBatch {
     settle(id: number, outcome: UploadOutcome): void {
         const file = this.active.get(id);
         this.active.delete(id);
+        // A canceled body can still have acknowledged chunks. Keep those
+        // bytes in the rate without claiming the rest of the file arrived.
+        if (file?.size) {
+            const sent = outcome === 'done' ? file.size : Math.round(file.size * file.fraction);
+            this.settledBytes += sent;
+            this.omittedBytes += file.size - sent;
+        } else if (outcome !== 'done') {
+            // The size of the skipped work is unknown, so the plan can no
+            // longer say how many bytes are left.
+            this.plannedBytes = 0;
+        }
         if (outcome === 'done') {
             this.done += 1;
-            if (file) this.doneBytes += file.size;
             return;
         }
         if (outcome === 'canceled') this.canceled += 1;
@@ -93,7 +115,12 @@ export class TransferBatch {
      * on the backend one way or another; anything still open here is an event
      * that never arrived, and a row that waits for it would never finish.
      */
-    settleRemaining(outcome: UploadOutcome): void {
+    settleRemaining(outcome: UploadOutcome, failures: readonly UploadFailure[] = []): void {
+        // A structured result can know about a failure whose final event we
+        // missed. Preserve its acknowledged bytes before sweeping successes.
+        for (const { index, code } of failures) {
+            if (this.active.has(index)) this.settle(index, code === 'canceled' ? 'canceled' : 'failed');
+        }
         for (const id of [...this.active.keys()]) this.settle(id, outcome);
         const missing = Math.max(0, this.total - this.settled);
         if (outcome === 'done') this.done += missing;
@@ -117,14 +144,19 @@ export class TransferBatch {
                 items.push({ key: String(id), name: file.name, progress: file.fraction * 100, total: file.size });
             }
         }
-        const progress = this.total > 0
-            ? Math.max(0, Math.min(100, ((this.settled + fractions) / this.total) * 100))
-            : 0;
+        const bytes = Math.round(this.settledBytes + partialBytes);
+        const planned = this.plannedBytes > this.startedBytes ? this.plannedBytes : 0;
+        const size = this.knownSizes === this.total ? this.startedBytes : planned;
+        const totalBytes = Math.max(0, size - this.omittedBytes);
+        const progress = this.total > 0 && this.settled >= this.total ? 100
+            : totalBytes > 0 ? (bytes * 100) / totalBytes
+            : this.total > 0 ? ((this.settled + fractions) * 100) / this.total : 0;
         return {
             progress,
             itemsDone: this.done,
             itemsTotal: this.total,
-            bytes: Math.round(this.doneBytes + partialBytes),
+            bytes,
+            totalBytes,
             items,
             itemsActive: this.active.size,
         };

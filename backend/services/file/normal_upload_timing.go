@@ -10,12 +10,13 @@ import (
 // upper bounds; overlapping file stages are not additive wall-clock time.
 type uploadBatchTimings struct {
 	mu     sync.Mutex
-	stages [7]uploadStageTiming
+	stages [len(uploadStageNames)]uploadStageTiming
 }
 
 var uploadStageNames = [...]string{
 	"slot_wait", "source_prepare", "encrypt", "transfer",
 	"manifest_commit", "receipt_wait", "projection",
+	"source_hash", "source_recheck", "source_verify",
 }
 
 type uploadStageTiming struct {

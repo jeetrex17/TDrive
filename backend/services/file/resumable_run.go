@@ -47,7 +47,7 @@ func uploadMessageIsOwn(msg tgclient.HistoryMessage, actorID int64) bool {
 	return actorID > 0 && (msg.FromID == actorID || (msg.FromID == 0 && msg.Outgoing))
 }
 
-func (s *Service) startResumableUpload(ctx context.Context, uploadID int, sourcePath, name string, size int64, parent string, channelID int64, peer tgclient.InputPeer, observer uploadObserver) (Metadata, projection.Op, string, error) {
+func (s *Service) startResumableUpload(ctx context.Context, uploadID int, source *os.File, name string, size int64, parent string, channelID int64, peer tgclient.InputPeer, observer uploadObserver) (Metadata, projection.Op, string, error) {
 	if !supportsIdempotentSends(s.TG) {
 		return Metadata{}, projection.Op{}, "", fmt.Errorf("resumable upload requires Telegram idempotent sends")
 	}
@@ -59,12 +59,12 @@ func (s *Service) startResumableUpload(ctx context.Context, uploadID int, source
 	if err != nil {
 		return Metadata{}, projection.Op{}, "", err
 	}
-	job, err := s.createUploadJob(ctx, sourcePath, name, parent, size, channelID, actorID, plan, peer)
+	job, err := s.createUploadJob(ctx, source, name, parent, size, channelID, actorID, plan, peer)
 	if err != nil {
 		return Metadata{}, projection.Op{}, "", err
 	}
 	s.emitUploadJob(ctx, job, &uploadID)
-	meta, err := s.runResumableUpload(ctx, job, sourcePath, peer, observer, &uploadID)
+	meta, err := s.runResumableUpload(ctx, job, job.Path, source, peer, observer, &uploadID)
 	if meta.MsgID > 0 {
 		meta.resumableJobID = job.ID
 	}
@@ -144,7 +144,7 @@ func (s *Service) ResumeUpload(ctx context.Context, expectedChannelID int64, job
 	}
 	defer release()
 	s.recordTransferActivity()
-	meta, err := s.runResumableUpload(ctx, job, sourcePath, peer, detailedUploadObserver{service: s}, nil)
+	meta, err := s.runResumableUpload(ctx, job, sourcePath, nil, peer, detailedUploadObserver{service: s}, nil)
 	if meta.MsgID > 0 {
 		meta.resumableJobID = job.ID
 		s.recordUploaded(meta)
@@ -152,7 +152,7 @@ func (s *Service) ResumeUpload(ctx context.Context, expectedChannelID int64, job
 	return meta, err
 }
 
-func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourcePath string, peer tgclient.InputPeer, observer uploadObserver, uploadID *int) (Metadata, error) {
+func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourcePath string, f *os.File, peer tgclient.InputPeer, observer uploadObserver, uploadID *int) (Metadata, error) {
 	if job.ID == "" || job.ChannelID == 0 || job.ActorID <= 0 || job.Size <= 0 || job.PartSize <= 0 || job.PartCount < 2 || job.PartCount > MaxParts || job.Hash == "" || len(job.PartHashes) != job.PartCount {
 		return Metadata{}, fmt.Errorf("invalid resumable upload job")
 	}
@@ -232,12 +232,16 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 	if _, err := s.validParent(job.ChannelID, job.Parent, "parent"); err != nil {
 		return fail(resumePaused, err)
 	}
-	hash, info, err := hashUploadSource(runCtx, sourcePath, job.Size)
+	if f == nil {
+		f, err = os.Open(sourcePath)
+		if err != nil {
+			return fail(resumeNeedsFile, err)
+		}
+		defer f.Close()
+	}
+	info, err := job.verifyUploadSource(runCtx, f)
 	if err != nil {
 		return fail(resumeNeedsFile, err)
-	}
-	if hash != job.Hash {
-		return fail(resumeNeedsFile, fmt.Errorf("selected source differs from the original upload"))
 	}
 	if sourcePath != job.Path {
 		if _, err := s.DB.ExecContext(runCtx, `UPDATE resumable_uploads SET source_path = ?, source_mtime_ns = ? WHERE job_id = ?`,
@@ -246,11 +250,7 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 		}
 		job.Path = sourcePath
 	}
-	f, err := os.Open(sourcePath)
-	if err != nil {
-		return fail(resumeNeedsFile, err)
-	}
-	defer f.Close()
+	progress := uploadProgress{observer: observer, id: uploadID, size: job.Size}
 	for i := len(parts); i < job.PartCount; i++ {
 		if err := runCtx.Err(); err != nil {
 			return fail(resumePaused, err)
@@ -269,6 +269,8 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 		var sentHash string
 		var sentBytes int64
 		attempts := 0
+		onProgress := progress.part(offset, length)
+		started := time.Now()
 		err = s.retryVisibleSend(runCtx, true, func() error {
 			attempts++
 			if _, err := f.Seek(offset, io.SeekStart); err != nil {
@@ -278,16 +280,12 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 			sink := &partHashWriter{writer: h, limit: length}
 			result, err = tgclient.SendFileIdempotent(runCtx, s.TG, peer,
 				io.TeeReader(io.LimitReader(f, length), sink),
-				partAttachmentName(job.Name, i, job.PartCount), caption, length,
-				func(sent, _ int64) {
-					if uploadID != nil {
-						observer.Progress(*uploadID, float64(offset+sent)/float64(job.Size)*100)
-					}
-				}, randomID)
+				partAttachmentName(job.Name, i, job.PartCount), caption, length, onProgress, randomID)
 			sentBytes = sink.count
 			sentHash = hex.EncodeToString(h.Sum(nil))
 			return err
 		})
+		reportUploadTiming(runCtx, "transfer", started)
 		if err != nil {
 			return fail(resumeUncertain, err)
 		}
@@ -317,7 +315,9 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 	}
 	// Rehash the source before publication. A mutation during any part send
 	// must not create a manifest linking bytes from different file versions.
+	started := time.Now()
 	finalHash, _, err := hashOpenUploadSource(runCtx, f, job.Size)
+	reportUploadTiming(runCtx, "source_verify", started)
 	if err != nil || finalHash != job.Hash {
 		if err == nil {
 			err = fmt.Errorf("source changed during upload")

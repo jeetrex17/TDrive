@@ -49,8 +49,8 @@ const (
 	// sending file can be named; activeCount reports any left out.
 	maxImportUploadActiveFiles = maxUploadConcurrency
 
-	// Floor between two payloads that only report a change in *which* files are
-	// moving. Percent-driven payloads are self-limiting -- at most one per whole
+	// Floor between two sub-percent changes in active files or their bytes.
+	// Percent-driven payloads are self-limiting -- at most one per whole
 	// point, so 100 for the whole import -- but membership changes twice per
 	// file, which for a ten-thousand-file import is not a bound at all.
 	minImportUploadActiveInterval = 250 * time.Millisecond
@@ -66,8 +66,8 @@ type importUploadFile struct {
 }
 
 // importUploadObserver folds a window's concurrent file updates into at most
-// one event per whole percentage point, plus a rate-limited one when the set of
-// files in flight changes. Its active map is bounded by the import upload
+// one event per whole percentage point, plus a rate-limited one when files
+// start, advance or leave the active set. Its active map is bounded by one upload
 // window, so neither backend nor frontend state grows with the import.
 type importUploadObserver struct {
 	service *Service
@@ -78,6 +78,8 @@ type importUploadObserver struct {
 	active           map[int]*importUploadFile
 	activeProgress   float64
 	doneBytes        int64
+	totalBytes       int64
+	interruptedBytes int64 // acknowledged before a cancellation or failure
 	done             int
 	failed           int
 	conflictsSkipped int
@@ -133,6 +135,7 @@ func (o *importUploadObserver) Progress(id int, percent float64) {
 	if file, ok := o.active[id]; ok && fraction > file.fraction {
 		o.activeProgress += fraction - file.fraction
 		file.fraction = fraction
+		o.activeDirty = true
 	}
 	// A file is not complete until its Telegram receipt is projected. Deferring
 	// its final 100% update lets the aggregate counter and percentage advance in
@@ -149,6 +152,9 @@ func (o *importUploadObserver) Progress(id int, percent float64) {
 func (o *importUploadObserver) Accepted(id int) {
 	o.mu.Lock()
 	o.accepted[id] = o.removeActiveLocked(id) // nil when its start was never seen
+	if file := o.accepted[id]; file != nil {
+		file.fraction = 1
+	}
 	o.acceptedNew = append(o.acceptedNew, id)
 	payload, emit := o.progressPayloadLocked(false, true)
 	o.mu.Unlock()
@@ -183,11 +189,19 @@ func (o *importUploadObserver) Completed(id int, name string) {
 
 func (o *importUploadObserver) Failed(id int, name string, err error) {
 	o.mu.Lock()
+	file := o.settledFileLocked(id)
+	if file == nil {
+		o.totalBytes = 0 // No start event supplied the size to subtract.
+	} else {
+		acked := int64(file.fraction * float64(file.size))
+		o.interruptedBytes += acked
+		o.totalBytes = max(0, o.totalBytes-(file.size-acked))
+	}
 	if errors.Is(err, errUploadCanceled) {
-		o.settleLocked(id, name, o.settledFileLocked(id), "canceled", "")
+		o.settleLocked(id, name, file, "canceled", "")
 		o.canceled++
 	} else {
-		o.settleLocked(id, name, o.settledFileLocked(id), "failed", err.Error())
+		o.settleLocked(id, name, file, "failed", err.Error())
 		o.failed++
 		if len(o.failureReasons) < maxImportUploadFailureReasons {
 			if name == "" {
@@ -215,9 +229,10 @@ func (o *importUploadObserver) EmitInitial() {
 
 // MarkConflictsSkipped counts skipped files as settled without changing the
 // planned file total or treating skips as uploads.
-func (o *importUploadObserver) MarkConflictsSkipped(skipped int) {
+func (o *importUploadObserver) MarkConflictsSkipped(skipped int, skippedBytes int64) {
 	o.mu.Lock()
 	o.conflictsSkipped = skipped
+	o.totalBytes = max(0, o.totalBytes-skippedBytes)
 	payload, emit := o.progressPayloadLocked(false, true)
 	o.mu.Unlock()
 	if emit {
@@ -328,7 +343,7 @@ func (o *importUploadObserver) progressPayloadLocked(force, allowEmit bool) (map
 	}
 	now := o.now()
 	// Two reasons to speak, and both are bounded: the bar moved a whole point,
-	// or a different file is moving and the last payload is old enough.
+	// or an active file changed and the last payload is old enough.
 	advanced := wholePercent > o.lastPercent
 	churned := o.activeDirty && now.Sub(o.lastEmit) >= minImportUploadActiveInterval
 	if !force && (!allowEmit || (!advanced && !churned)) {
@@ -348,18 +363,30 @@ func (o *importUploadObserver) progressPayloadLocked(force, allowEmit bool) (map
 			acceptedBytes += file.size
 		}
 	}
+	bytes := o.doneBytes + acceptedBytes + int64(partialBytes)
+	// Once every source is accounted for, prefer actual stored sizes to
+	// estimates from the earlier scan (a source may have changed).
+	totalBytes := o.totalBytes
+	if o.done+o.failed+o.canceled+o.conflictsSkipped+len(o.accepted)+len(o.active) == o.total {
+		totalBytes = o.doneBytes + acceptedBytes + o.interruptedBytes
+		for _, file := range o.active {
+			totalBytes += file.size
+		}
+	}
 	return map[string]any{
-		"total":            o.total,
-		"done":             o.done,
-		"failed":           o.failed,
-		"canceled":         o.canceled,
-		"conflictsSkipped": o.conflictsSkipped,
-		"progress":         progress,
-		"bytes":            o.doneBytes + acceptedBytes + int64(partialBytes),
-		"active":           active,
-		"activeCount":      len(o.active),
-		"settled":          settled,
-		"accepted":         acceptedNew,
-		"saving":           len(o.accepted),
+		"total":             o.total,
+		"done":              o.done,
+		"failed":            o.failed,
+		"canceled":          o.canceled,
+		"conflictsSkipped":  o.conflictsSkipped,
+		"progress":          progress,
+		"bytes":             bytes,
+		"acknowledgedBytes": bytes + o.interruptedBytes,
+		"totalBytes":        totalBytes,
+		"active":            active,
+		"activeCount":       len(o.active),
+		"settled":           settled,
+		"accepted":          acceptedNew,
+		"saving":            len(o.accepted),
 	}, true
 }

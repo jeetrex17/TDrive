@@ -71,7 +71,7 @@ func (s *Service) addFileTask(srcPath, label string, info os.FileInfo, parentID 
 				return err
 			}
 			tasks.conflictsSkipped++
-			tasks.observer.MarkConflictsSkipped(tasks.conflictsSkipped)
+			tasks.observer.MarkConflictsSkipped(tasks.conflictsSkipped, stored)
 			return nil
 		}
 	}

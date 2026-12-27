@@ -57,6 +57,8 @@ type ImportPlan struct {
 	LimitExceeded bool     `json:"limitExceeded"`
 	ErrorCount    int      `json:"errorCount"`
 	Errors        []string `json:"errors"` // items that could not be scanned
+
+	storedBytes int64 // internal estimate including encryption overhead
 }
 
 type archiveExtractStats struct {
@@ -200,6 +202,7 @@ func (s *Service) planFile(size int64, encrypt bool, plan *ImportPlan) (bool, er
 	}
 	plan.Files++
 	plan.Bytes += size
+	plan.storedBytes += stored
 	return true, plan.checkItemLimit()
 }
 
@@ -524,6 +527,7 @@ func (s *Service) runImport(ctx context.Context, channelID int64, paths []string
 	s.emitEvent("import_start")
 	s.emitEvent("import_uploading", map[string]any{"files": plan.Files, "folders": plan.Folders})
 	observer := newImportUploadObserver(s, plan.Files)
+	observer.totalBytes = plan.storedBytes
 	observer.EmitInitial()
 	tasks := &importTasks{
 		batch:        newImportBatch(),

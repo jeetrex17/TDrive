@@ -71,6 +71,13 @@ describe('what the notification says', () => {
         expect(notice?.text).toContain('2 min left');
     });
 
+    it('omits the combined ETA when an active upload has no size or is stalled', () => {
+        for (const other of [transfer({ total: 0 }), transfer({ speed: 0 })]) {
+            const notice = describeTransfers([transfer({ id: 'a' }), other]);
+            expect(notice?.text).not.toContain('left');
+        }
+    });
+
     it('leaves a transfer whose size is unknown out of the totals', () => {
         const notice = describeTransfers([
             transfer({ id: 'a', total: 1000, bytes: 500, progress: 50 }),
