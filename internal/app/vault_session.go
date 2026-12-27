@@ -105,5 +105,8 @@ func (a *App) runWithClosedMountForLogout(action func() error) error {
 	// already safely closed and the key cleared, but the user may unlock and
 	// remount instead of being trapped in a half-logged-out process.
 	a.mountLifecycleTerminal = true
+	// Mobile may keep the native process alive after Quit. A reloaded
+	// webview must not use the signed-out engine or start setup again.
+	a.logoutComplete.Store(true)
 	return nil
 }

@@ -35,12 +35,13 @@ export async function confirmLogout(mode: LogoutMode): Promise<void> {
     if (mode === 'full') clearAllFailedUploadHistory();
     try {
         await logout(mode);
-        // Backend issues runtime.Quit on success, so this fallback only
-        // runs if the process somehow stays alive (e.g. dev hot-reload).
+        // Mobile hosts may survive Quit. Hide the drive immediately, then
+        // reload to discard private UI state. Startup checks the native gate.
         resetDashboardIdentity();
+        showAuthView('signed-out');
         logoutModal.close();
         dismissNotification(progressId);
-        showAuthView('phone');
+        location.reload();
     } catch (err) {
         dismissNotification(progressId);
         notify({

@@ -42,6 +42,7 @@ type App struct {
 	wails           *application.App
 	engine          *core.Engine
 	authReady       atomic.Bool
+	logoutComplete  atomic.Bool
 	Client          *telegram.Client
 	backendLock     *processlock.Lock
 	galleryImagesMu sync.Mutex
@@ -198,20 +199,6 @@ type TDriveFile struct {
 type PreviewPayload struct {
 	DataBase64 string `json:"data_base64"`
 	MimeType   string `json:"mime_type"`
-}
-
-func (a *App) CheckLoginStatus() bool {
-	if a.authReady.Load() {
-		return true
-	}
-	svc := a.authService()
-	loggedIn := svc != nil && svc.IsLoggedIn(a.ctx)
-	if loggedIn {
-		a.markAuthenticated()
-	} else {
-		a.authReady.Store(false)
-	}
-	return loggedIn
 }
 
 func (a *App) SelectFiles() ([]string, error) {
@@ -583,14 +570,6 @@ func (a *App) authService() *authsvc.Service {
 	return a.engine.AuthService()
 }
 
-func (a *App) LoginPhoneNumber(phoneNumber string) error {
-	svc := a.authService()
-	if svc == nil {
-		return fmt.Errorf("backend not ready")
-	}
-	return svc.StartLogin(a.ctx, phoneNumber)
-}
-
 func (a *App) GetFileList() []TDriveFile {
 	svc, err := a.requireReadService()
 	if err != nil {
@@ -738,6 +717,9 @@ func NewApp(version string) *App {
 }
 
 func (a *App) CheckSystemStatus() string {
+	if a.logoutComplete.Load() {
+		return "RESTART_REQUIRED"
+	}
 	return a.authService().SystemStatus()
 }
 
@@ -745,16 +727,8 @@ func (a *App) SaveSetup(apiId int, apiHash string) string {
 	return a.authService().SaveSetup(apiId, apiHash)
 }
 
-func (a *App) SubmitCode(code string) {
-	a.authService().SubmitCode(code)
-}
-
 func (a *App) SendHint(hint string) {
 	a.authService().SendHint(hint)
-}
-
-func (a *App) SubmitPassword(password string) {
-	a.authService().SubmitPassword(password)
 }
 
 func (a *App) CreateFolder(foldername string, parentID string) (backend.Folder, error) {
@@ -793,6 +767,7 @@ func (a *App) ServiceShutdown() error {
 	a.backendStopped = true
 	a.backendStartupMu.Unlock()
 	a.finishBackendStartup(context.Canceled)
+	a.stopLogin()
 	if a.drives != nil {
 		a.drives.sourceCopies.suspend()
 	}

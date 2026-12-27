@@ -10,10 +10,8 @@ import type { PersonalDriveCandidate, PersonalDriveSetup } from '../types';
 import {
     checkSystemStatus,
     saveSetup,
-    loginPhoneNumber,
-    submitCode as submitLoginCode,
-    submitPassword as submitLoginPassword,
-    checkLoginStatus,
+    checkSessionState,
+    type SessionState,
     waitForBackendReady,
     preparePersonalDrive,
     discoverPersonalDrives as fetchPersonalDrives,
@@ -23,6 +21,7 @@ import {
     syncChannel,
     onRuntimeEvent,
 } from '../api';
+import { connectLoginEvents, loginActions, retrySession, sessionUnavailable, showLogin } from './login-attempt';
 import { renderBreadcrumb } from './navigation';
 import { resetFolderHistory } from './folder-history';
 import { restorePlace } from './place-memory';
@@ -33,17 +32,12 @@ import { notify } from './notifications';
 import { appActions } from './app-actions';
 import { humanizeBackendError, toAppError } from './errors';
 import {
-    authHint,
-    authPhone,
-    authSubmission,
     beginAuthSubmission,
     failAuthSubmission,
     finishAuthSubmission,
     resetAuthSubmissions,
-    type AuthFlow,
 } from '../ui/auth/auth-store';
 import {
-    authScreen,
     showAuthView,
     showDashboardView,
     showFatalView,
@@ -301,28 +295,26 @@ export async function initializeSession(): Promise<void> {
     if (!isCurrentPersonalDriveFlow(flowVersion)) return;
     const status = await checkSystemStatus();
     if (!isCurrentPersonalDriveFlow(flowVersion)) return;
+    if (status === 'RESTART_REQUIRED') {
+        showAuthView('signed-out');
+        return;
+    }
     if (status === 'NEEDS_SETUP') {
         showAuthView('setup');
         return;
     }
 
-    const loggedIn = await checkLoginStatus();
-    if (!isCurrentPersonalDriveFlow(flowVersion)) return;
-    if (loggedIn) {
-        await preparePersonalDriveAndContinue();
+    let session: SessionState;
+    try {
+        session = await checkSessionState();
+    } catch (error) {
+        if (isCurrentPersonalDriveFlow(flowVersion)) sessionUnavailable(error);
         return;
     }
-
-    showAuthView('phone');
-}
-
-// --- screen submit handlers (wired into AuthScreens) ---
-
-function currentAuthFlow(): AuthFlow | null {
-    const screen = get(authScreen);
-    return screen === 'setup' || screen === 'phone' || screen === 'code' || screen === 'password'
-        ? screen
-        : null;
+    if (!isCurrentPersonalDriveFlow(flowVersion)) return;
+    if (session === 'authorized') await preparePersonalDriveAndContinue();
+    else if (session === 'restart_required') showAuthView('signed-out');
+    else await showLogin(session);
 }
 
 async function submitSetup(apiIdRaw: string, apiHashRaw: string): Promise<void> {
@@ -332,11 +324,11 @@ async function submitSetup(apiIdRaw: string, apiHashRaw: string): Promise<void> 
     const apiHash = apiHashRaw.trim();
     const apiId = Number(apiIdText);
     if (!/^\d+$/.test(apiIdText) || !Number.isSafeInteger(apiId) || apiId <= 0) {
-        failAuthSubmission('setup', 'Enter the numeric API ID from my.telegram.org/apps.');
+        failAuthSubmission('setup', 'Enter your numeric API ID.', 'api-id');
         return;
     }
     if (!apiHash) {
-        failAuthSubmission('setup', 'Enter the API hash from my.telegram.org/apps.');
+        failAuthSubmission('setup', 'Enter your API hash.', 'api-hash');
         return;
     }
 
@@ -353,124 +345,27 @@ async function submitSetup(apiIdRaw: string, apiHashRaw: string): Promise<void> 
     }
 }
 
-async function submitPhone(phoneRaw: string): Promise<void> {
-    if (!beginAuthSubmission('phone')) return;
-
-    const phone = phoneRaw.trim();
-    if (!phone) {
-        failAuthSubmission('phone', 'Enter the phone number for your Telegram account.');
-        return;
-    }
-
-    try {
-        await loginPhoneNumber(phone);
-        // A very fast Telegram failure can arrive before the Wails promise
-        // resolves. Do not advance over the inline error in that case.
-        if (get(authSubmission).phone.error) return;
-        finishAuthSubmission('phone');
-        finishAuthSubmission('code');
-        authPhone.set(phone);
-        showAuthView('code');
-    } catch (err) {
-        failAuthSubmission('phone', humanizeBackendError(err));
-    }
-}
-
-async function submitCode(codeRaw: string): Promise<void> {
-    if (!beginAuthSubmission('code')) return;
-
-    const code = codeRaw.trim();
-    if (!code) {
-        failAuthSubmission('code', 'Enter the login code Telegram sent you.');
-        return;
-    }
-
-    try {
-        await submitLoginCode(code);
-        // Keep this flow busy until Telegram emits success, password-required,
-        // code-invalid, or login-error. The bridge call only queues the code.
-    } catch (err) {
-        failAuthSubmission('code', humanizeBackendError(err));
-    }
-}
-
-async function submitPassword(passwordRaw: string): Promise<void> {
-    if (!beginAuthSubmission('password')) return;
-
-    const password = passwordRaw.trim();
-    if (!password) {
-        failAuthSubmission('password', 'Enter your Telegram password.');
-        return;
-    }
-
-    try {
-        await submitLoginPassword(password);
-        // As with the code, the terminal result arrives over the event stream.
-    } catch (err) {
-        failAuthSubmission('password', humanizeBackendError(err));
-    }
-}
-
-function backToPhone(): void {
-    finishAuthSubmission('code');
-    finishAuthSubmission('phone');
-    showAuthView('phone');
-}
-
 export const authScreenActions = {
+    ...loginActions,
     onSetup: submitSetup,
-    onPhone: submitPhone,
-    onCode: submitCode,
-    onPassword: submitPassword,
-    onBackToPhone: backToPhone,
+    onRetrySession: () => retrySession(initializeSession),
     onDriveSelect: selectPersonalDrive,
     onDriveCreate: createPersonalDrive,
     onDriveRetry: preparePersonalDriveAndContinue,
 };
 
 export function connectAuthEvents(): () => void {
-    const disconnectors = [
-        onRuntimeEvent('login-success', () => {
-            resetAuthSubmissions();
-            void preparePersonalDriveAndContinue();
-        }),
-        onRuntimeEvent('drive_scan_progress', (payload) => {
-            const update = parseDriveScanProgress(payload);
-            if (update) personalDriveSetup.scanProgress(update);
-        }),
-        onRuntimeEvent('login-password-required', () => {
-            finishAuthSubmission('code');
-            finishAuthSubmission('password');
-            authHint.set('');
-            showAuthView('password');
-        }),
-        onRuntimeEvent('login-error', (msg) => {
-            const message = humanizeBackendError(msg || 'Try again.');
-            const flow = currentAuthFlow();
-            if (flow) {
-                failAuthSubmission(flow, message);
-                return;
-            }
-            notify({ level: 'error', title: noticeMessage('Login failed'), body: message });
-        }),
-        // The backend keeps this login attempt alive. Keep the entered code
-        // visible so the user can correct it without requesting another code.
-        onRuntimeEvent('login-code-invalid', () => {
-            showAuthView('code');
-            failAuthSubmission('code', 'That code was incorrect. Check the Telegram message and try again.');
-        }),
-        onRuntimeEvent('gothint', (hint) => {
-            const text = (hint ?? '').toString().trim();
-            const normalized = text.replace(/^(hint\s*:?[\s\u00A0]*)+/i, '').trim();
-            authHint.set(!normalized || normalized.toLowerCase().includes('no hint') ? '' : normalized);
-        }),
-    ];
-
+    const disconnectLogin = connectLoginEvents(preparePersonalDriveAndContinue);
+    const disconnectDrive = onRuntimeEvent('drive_scan_progress', (payload) => {
+        const update = parseDriveScanProgress(payload);
+        if (update) personalDriveSetup.scanProgress(update);
+    });
     let connected = true;
     return () => {
         if (!connected) return;
         connected = false;
         startPersonalDriveFlow();
-        for (const disconnect of disconnectors) disconnect();
+        disconnectLogin();
+        disconnectDrive();
     };
 }

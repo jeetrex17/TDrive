@@ -2,14 +2,31 @@ import { expect, resolves, byFirstArg, test, bootTDrive } from './wails-mock';
 
 test.use({ viewport: { width: 390, height: 640 } });
 
+const channels = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index + 1),
+    title: `Channel ${index + 1}`,
+    created_at: 0,
+    has_activity: false,
+    recommended: false,
+}));
+
+test('small desktop windows keep drive actions visible while the channel list scrolls', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await bootTDrive(page, {
+        PreparePersonalDrive: resolves({ status: 'selection_required', active_channel_id: '' }),
+        DiscoverPersonalDrives: resolves(channels),
+    });
+    const picker = page.locator('.drive-setup');
+    const create = picker.getByRole('button', { name: 'Create New TDrive' });
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await picker.getByText('Channel 12', { exact: true }).click();
+    await expect(picker.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    await expect(picker.getByRole('heading')).toBeInViewport({ ratio: 1 });
+    await create.click();
+    await expect(picker.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+});
+
 test('phone channel picker scrolls to and selects a channel below the fold', async ({ page }) => {
-    const channels = Array.from({ length: 12 }, (_, index) => ({
-        id: String(index + 1),
-        title: `Channel ${index + 1}`,
-        created_at: 0,
-        has_activity: false,
-        recommended: false,
-    }));
     const mock = await bootTDrive(page, {
         PreparePersonalDrive: resolves({ status: 'selection_required', active_channel_id: '' }),
         DiscoverPersonalDrives: resolves(channels),

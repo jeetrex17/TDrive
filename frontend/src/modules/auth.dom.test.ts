@@ -5,10 +5,12 @@ import { get } from 'svelte/store';
 const authApi = vi.hoisted(() => ({
     checkSystemStatus: vi.fn(),
     saveSetup: vi.fn(),
+    startQRLogin: vi.fn(),
+    isMobilePlatform: vi.fn(),
     loginPhoneNumber: vi.fn(),
     submitCode: vi.fn(),
     submitPassword: vi.fn(),
-    checkLoginStatus: vi.fn(),
+    checkSessionState: vi.fn(),
     waitForBackendReady: vi.fn(),
     preparePersonalDrive: vi.fn(),
     discoverPersonalDrives: vi.fn(),
@@ -30,6 +32,7 @@ const collaborators = vi.hoisted(() => ({
 }));
 
 vi.mock('../api', () => authApi);
+vi.mock('../api/runtime', () => ({ isMobilePlatform: authApi.isMobilePlatform }));
 vi.mock('./navigation', () => ({ renderBreadcrumb: collaborators.renderBreadcrumb }));
 vi.mock('./channels', () => ({ loadChannels: collaborators.loadChannels }));
 vi.mock('./encryption', () => ({ loadEncryptionStatus: collaborators.loadEncryptionStatus }));
@@ -42,6 +45,7 @@ vi.mock('./notifications', () => ({
 }));
 
 import {
+    authScreenActions,
     createPersonalDrive,
     initializeSession,
     preparePersonalDriveAndContinue,
@@ -52,6 +56,7 @@ import { personalDriveSetup } from '../ui/auth/personal-drive-store';
 import { clearAllFailedUploadHistory, failedUploadHistory, rememberFailedUploadActivity, setFailedUploadHistoryAccount } from '../ui/notifications/failed-upload-history';
 import type { UploadActivity } from '../ui/notifications/upload-activity-store';
 import { confirmLogout } from './modals/logout';
+import { qrLogin, sessionError } from '../ui/auth/auth-store';
 import { state } from '../state';
 
 function deferred<T>() {
@@ -78,7 +83,7 @@ beforeEach(() => {
     authApi.getMyUserId.mockResolvedValue(77);
     authApi.waitForBackendReady.mockResolvedValue(undefined);
     authApi.checkSystemStatus.mockResolvedValue('READY');
-    authApi.checkLoginStatus.mockResolvedValue(true);
+    authApi.checkSessionState.mockResolvedValue('authorized');
     authApi.syncChannel.mockResolvedValue(undefined);
     collaborators.loadChannels.mockResolvedValue(undefined);
     collaborators.loadEncryptionStatus.mockResolvedValue(undefined);
@@ -88,6 +93,7 @@ beforeEach(() => {
 
 afterEach(() => {
     clearAllFailedUploadHistory();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
 });
 
@@ -118,6 +124,7 @@ describe('personal drive startup gate', () => {
     });
 
     it('clears failed upload history before full logout and ignores late failures', async () => {
+        const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
         setFailedUploadHistoryAccount(77);
         rememberFailedUploadActivity(failedBatch('Earlier upload'));
         const identity = deferred<number>();
@@ -139,6 +146,8 @@ describe('personal drive startup gate', () => {
         await loggingOut;
 
         expect(state.myUserID).toBe(0);
+        expect(reload).toHaveBeenCalledOnce();
+        expect(get(authScreen)).toBe('signed-out');
         setFailedUploadHistoryAccount(77);
         expect(get(failedUploadHistory)).toEqual([]);
     });
@@ -174,12 +183,32 @@ describe('personal drive startup gate', () => {
         await vi.waitFor(() => expect(authApi.waitForBackendReady).toHaveBeenCalledOnce());
         expect(get(appView)).toEqual({ kind: 'startup' });
         expect(authApi.checkSystemStatus).not.toHaveBeenCalled();
-        expect(authApi.checkLoginStatus).not.toHaveBeenCalled();
+        expect(authApi.checkSessionState).not.toHaveBeenCalled();
         expect(authApi.preparePersonalDrive).not.toHaveBeenCalled();
 
         readiness.resolve();
         await startup;
         expect(get(appView)).toEqual({ kind: 'dashboard' });
+        expect(authApi.startQRLogin).not.toHaveBeenCalled();
+    });
+
+    it('keeps a surviving host signed out after full logout removes the API setup', async () => {
+        authApi.checkSystemStatus.mockResolvedValueOnce('RESTART_REQUIRED');
+        await initializeSession();
+
+        expect(get(authScreen)).toBe('signed-out');
+        expect(authApi.checkSessionState).not.toHaveBeenCalled();
+        expect(authApi.startQRLogin).not.toHaveBeenCalled();
+        expect(authApi.preparePersonalDrive).not.toHaveBeenCalled();
+    });
+
+    it('does not offer sign-in when the native session closed during startup', async () => {
+        authApi.checkSessionState.mockResolvedValueOnce('restart_required');
+        await initializeSession();
+
+        expect(get(authScreen)).toBe('signed-out');
+        expect(authApi.startQRLogin).not.toHaveBeenCalled();
+        expect(authApi.preparePersonalDrive).not.toHaveBeenCalled();
     });
 
     it('shows first-time credential setup only after backend readiness', async () => {
@@ -195,7 +224,33 @@ describe('personal drive startup gate', () => {
         await startup;
 
         expect(get(authScreen)).toBe('setup');
-        expect(authApi.checkLoginStatus).not.toHaveBeenCalled();
+        expect(authApi.checkSessionState).not.toHaveBeenCalled();
+    });
+
+    it('keeps a failed saved session check separate from sign-out and retries only on request', async () => {
+        authApi.checkSessionState.mockRejectedValueOnce(new Error('network connection failed'));
+        authApi.preparePersonalDrive.mockResolvedValue({ status: 'ready', activeChannelId: '8200' });
+
+        await initializeSession();
+
+        expect(get(authScreen)).toBe('session-error');
+        expect(get(sessionError)).toBeTruthy();
+        expect(authApi.startQRLogin).not.toHaveBeenCalled();
+        expect(authApi.preparePersonalDrive).not.toHaveBeenCalled();
+        await Promise.all([authScreenActions.onRetrySession(), authScreenActions.onRetrySession()]);
+        expect(authApi.checkSessionState).toHaveBeenCalledTimes(2);
+        expect(get(appView)).toEqual({ kind: 'dashboard' });
+        expect(authApi.startQRLogin).not.toHaveBeenCalled();
+    });
+
+    it('withholds QR access from unverified legacy profiles', async () => {
+        authApi.checkSessionState.mockResolvedValue('legacy');
+        await initializeSession();
+
+        expect(get(authScreen)).toBe('phone');
+        expect(get(qrLogin).phase).toBe('legacy');
+        await authScreenActions.onStartQR();
+        expect(authApi.startQRLogin).not.toHaveBeenCalled();
     });
 
     it('waits for backend readiness before a login event opens the saved drive', async () => {
@@ -217,7 +272,7 @@ describe('personal drive startup gate', () => {
 
         await expect(initializeSession()).rejects.toThrow('database permission denied');
 
-        expect(authApi.checkLoginStatus).not.toHaveBeenCalled();
+        expect(authApi.checkSessionState).not.toHaveBeenCalled();
         expect(authApi.preparePersonalDrive).not.toHaveBeenCalled();
         expect(get(authScreen)).toBeNull();
     });

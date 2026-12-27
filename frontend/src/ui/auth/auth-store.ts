@@ -1,9 +1,23 @@
 import { writable } from 'svelte/store';
 import type { AuthScreen } from '../app/app-store';
 
-export type AuthFlow = Exclude<AuthScreen, 'drive'>;
+export type AuthFlow = Exclude<AuthScreen, 'drive' | 'qr' | 'session-error' | 'signed-out'>;
+
+export interface QRLoginState {
+    phase: 'off' | 'loading' | 'ready' | 'paused' | 'error' | 'checking' | 'legacy';
+    image: string;
+    message: string;
+    reviewCredentials?: boolean;
+    retryBlocked?: boolean;
+}
+
+// The controller only publishes a decoded PNG for the lifetime of a valid code.
+export const qrLogin = writable<QRLoginState>({ phase: 'off', image: '', message: '' });
+export const sessionError = writable('');
+export const passwordRejected = writable(0);
 
 export interface AuthSubmissionStatus {
+    field?: 'api-id' | 'api-hash';
     busy: boolean;
     error: string;
 }
@@ -53,10 +67,10 @@ export function finishAuthSubmission(flow: AuthFlow): void {
     }));
 }
 
-export function failAuthSubmission(flow: AuthFlow, error: string): void {
+export function failAuthSubmission(flow: AuthFlow, error: string, field?: AuthSubmissionStatus['field']): void {
     authSubmission.update((state) => ({
         ...state,
-        [flow]: { busy: false, error },
+        [flow]: { busy: false, error, ...(field ? { field } : {}) },
     }));
 }
 

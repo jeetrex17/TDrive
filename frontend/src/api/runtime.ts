@@ -1,6 +1,7 @@
 import { Browser, Events, System, Window } from "@wailsio/runtime";
 import {
     Haptic as rawHaptic,
+    OpenTelegramApps as rawOpenTelegramApps,
     SafeAreaInsets as rawSafeAreaInsets,
     SetImmersive as rawSetImmersive,
     SetKeyboardWatch as rawSetKeyboardWatch,
@@ -32,12 +33,14 @@ export interface RuntimeEnvironment {
  * checked at the gateway boundary.
  */
 export interface RuntimeEventMap {
-    "login-success": [];
+    "login-success": [success: unknown, attemptID: unknown];
+    "login-qr": [png: unknown, expiresAtUnixMs: unknown, attemptID: unknown];
+    "login-stage": [stage: unknown, attemptID: unknown];
+    "login-password-required": [required: unknown, attemptID: unknown];
+    "login-error": [message: unknown, attemptID: unknown];
+    "login-code-invalid": [invalid: unknown, attemptID: unknown];
+    gothint: [hint: unknown, attemptID: unknown];
     "drive_scan_progress": [payload: unknown];
-    "login-password-required": [];
-    "login-error": [message: unknown];
-    "login-code-invalid": [];
-    gothint: [hint: unknown];
     "live_sync_started": [payload: unknown];
     "live_sync_completed": [payload: unknown];
     "live_sync_failed": [payload: unknown];
@@ -150,6 +153,18 @@ export function flushRuntimeEvents(timeoutMs = 2000): Promise<void> {
         }
         invokeBackend(rawFlushEvents, token).catch(finish);
     });
+}
+
+// Wails uses desktop executables for Browser.OpenURL. Phones have their
+// own OS bridge, scoped to the public Telegram credential page.
+export const TELEGRAM_APPS_URL = "https://my.telegram.org/apps";
+
+export function openTelegramApps(): void {
+    if (isGatewayReady() && isMobilePlatform()) {
+        void invokeBackend(rawOpenTelegramApps).catch(() => openExternalUrlInBrowser(TELEGRAM_APPS_URL));
+        return;
+    }
+    openExternalUrl(TELEGRAM_APPS_URL);
 }
 
 /** Opens a URL natively when available and otherwise uses the browser fallback. */

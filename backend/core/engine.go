@@ -221,7 +221,7 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 	}
 
 	e.initAnalytics()
-	e.auth = authsvc.NewService(e.events)
+	e.auth = authsvc.NewServiceWithDatabase(e.events, backend.DB)
 	e.enc = e.newEncryptionService()
 	e.folders = e.newFolderService()
 	e.files = e.newFileService()
@@ -605,7 +605,7 @@ func isStalePeerError(err error) bool {
 
 func (e *Engine) AuthService() *authsvc.Service {
 	if e.auth == nil {
-		e.auth = authsvc.NewService(e.events)
+		e.auth = authsvc.NewServiceWithDatabase(e.events, backend.DB)
 	}
 	return e.auth
 }

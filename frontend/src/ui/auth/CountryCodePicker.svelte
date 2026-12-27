@@ -10,10 +10,11 @@
     interface Props {
         country: CountryCode | undefined;
         disabled?: boolean;
+        placeholder?: string;
         onSelect: (country: CountryCode) => void;
     }
 
-    let { country, disabled = false, onSelect }: Props = $props();
+    let { country, disabled = false, placeholder = 'Country', onSelect }: Props = $props();
     let open = $state(false);
     let query = $state('');
     const selected = $derived(countries.find((item) => item.code === country));
@@ -63,7 +64,7 @@
         <span aria-hidden="true">{selected.flag}</span>
         <span>+{selected.callingCode}</span>
     {:else}
-        <span>Country</span>
+        <span>{placeholder}</span>
     {/if}
     <ChevronDown size={16} aria-hidden="true" />
 </button>

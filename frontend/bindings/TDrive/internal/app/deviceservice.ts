@@ -39,6 +39,14 @@ export function Haptic(kind: string): $CancellablePromise<void> {
 }
 
 /**
+ * OpenTelegramApps uses the mobile browser bridge. The native host receives
+ * only Telegram's public setup address, never the values from the form.
+ */
+export function OpenTelegramApps(): $CancellablePromise<void> {
+    return $Call.ByID(2565854505);
+}
+
+/**
  * SafeAreaInsets reports those reserved edges. The frontend asks for them
  * because CSS cannot see all of them: Android's WebView fills
  * env(safe-area-inset-top) but leaves the bottom gesture area at zero.

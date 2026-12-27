@@ -89,3 +89,9 @@ func (s *DeviceService) SetImmersive(on bool) {
 	}
 	application.Mobile.SetStatusBar(string(payload))
 }
+
+// OpenTelegramApps uses the mobile browser bridge. The native host receives
+// only Telegram's public setup address, never the values from the form.
+func (*DeviceService) OpenTelegramApps() {
+	application.Mobile.OpenURL("https://my.telegram.org/apps")
+}

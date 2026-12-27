@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"TDrive/backend/auth"
+
+	"github.com/gotd/td/telegram"
 )
 
 // Logout signs the user out of TDrive.
@@ -32,6 +34,7 @@ func (a *App) Logout(mode string) error {
 	if m != auth.LogoutSoft && m != auth.LogoutFull {
 		return fmt.Errorf("logout: unknown mode %q", mode)
 	}
+	a.stopLogin()
 	a.closePhotoBackup()
 	var resumeCopies func()
 	if a.drives != nil {
@@ -62,6 +65,15 @@ func (a *App) Logout(mode string) error {
 	// Quit may synchronously invoke ServiceShutdown. The terminal lifecycle bit
 	// was set under the gate above, so shutdown observes it without re-closing
 	// the mount.
+	a.authReady.Store(false)
+	// Quit can leave the mobile host running. Stop the shared connection
+	// after successful cleanup, even if ServiceShutdown never runs.
+	if a.engine != nil {
+		a.engine.PauseLiveSync()
+		if client := a.engine.Telegram(); client != nil {
+			client.Close()
+		}
+	}
 	a.wails.Quit()
 	return nil
 }
@@ -70,17 +82,28 @@ func (a *App) Logout(mode string) error {
 // out, so a network failure shouldn't keep them stuck on the dashboard —
 // the local cleanup still runs and the next launch will see no session.
 func (a *App) revokeTelegramSession() {
-	if a.Client == nil {
+	client, err := a.logoutClient()
+	if err != nil {
+		fmt.Println("logout: Telegram client unavailable for session revocation")
 		return
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
 	defer cancel()
 
-	err := a.Client.Run(ctx, func(ctx context.Context) error {
-		_, err := a.Client.API().AuthLogOut(ctx)
+	err = client.Run(ctx, func(ctx context.Context) error {
+		_, err := client.API().AuthLogOut(ctx)
 		return err
 	})
 	if err != nil {
-		fmt.Printf("logout: revoke telegram session: %v\n", err)
+		fmt.Println("logout: could not confirm Telegram session revocation")
 	}
+}
+
+func (a *App) logoutClient() (*telegram.Client, error) {
+	if a.Client != nil {
+		return a.Client, nil
+	}
+	// First-time setup reloads the webview, leaving the original engine
+	// without a raw client. Use the newly saved credentials and session.
+	return auth.Connect()
 }

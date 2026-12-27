@@ -10,16 +10,37 @@ import (
 	"github.com/gotd/td/session"
 )
 
+// Each process uses one session file, shared by multiple Telegram clients.
+// Serialize logout with every writer. A reconnect from an old client must
+// neither recreate the deleted session nor pick up a later user's session.
+var sessionFile struct {
+	sync.Mutex
+	generation uint64
+}
+
 type privateSessionStorage struct {
-	path string
-	mu   sync.Mutex
+	path       string
+	generation uint64
+}
+
+func removeSavedSession(path string) error {
+	sessionFile.Lock()
+	defer sessionFile.Unlock()
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("auth: remove session.json: %w", err)
+	}
+	sessionFile.generation++
+	return nil
 }
 
 var _ session.Storage = (*privateSessionStorage)(nil)
 
 func (s *privateSessionStorage) LoadSession(_ context.Context) ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	sessionFile.Lock()
+	defer sessionFile.Unlock()
+	if s.generation != sessionFile.generation {
+		return nil, session.ErrNotFound
+	}
 
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -32,8 +53,11 @@ func (s *privateSessionStorage) LoadSession(_ context.Context) ([]byte, error) {
 }
 
 func (s *privateSessionStorage) StoreSession(_ context.Context, data []byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	sessionFile.Lock()
+	defer sessionFile.Unlock()
+	if s.generation != sessionFile.generation {
+		return errors.New("Telegram session closed")
+	}
 
 	return writePrivateFile(s.path, data)
 }

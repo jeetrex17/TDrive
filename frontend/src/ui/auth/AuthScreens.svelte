@@ -1,25 +1,33 @@
 <script lang="ts">
+    import AuthWelcome from './AuthWelcome.svelte';
+    import AuthRecovery from './AuthRecovery.svelte';
+    import QRLogin from './QRLogin.svelte';
+    import { installAuthBack } from './auth-back';
     import CountryCodePicker from './CountryCodePicker.svelte';
     import { normalizePhoneNumber, countryForInternationalNumber, nationalNumberForCountryChange } from './phone-number';
     import type { CountryCode } from 'libphonenumber-js/min';
     import { welcomeSeen } from './welcome-store';
     import tdriveLogo from '../../assets/images/tdrive-logo.png';
     import EyeIcon from '@lucide/svelte/icons/eye';
-    import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
-    import SendIcon from '@lucide/svelte/icons/send';
-    import ServerOffIcon from '@lucide/svelte/icons/server-off';
     import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+    import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+    import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
+    import MailIcon from '@lucide/svelte/icons/mail';
+    import QRIcon from '@lucide/svelte/icons/qr-code';
+    import PhoneIcon from '@lucide/svelte/icons/smartphone';
+    import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
     import { tick } from 'svelte';
-    import { isMobilePlatform, openExternalUrl } from '../../api';
+    import { isMobilePlatform, openTelegramApps, TELEGRAM_APPS_URL } from '../../api';
     import { authScreen } from '../app/app-store';
     import {
         failAuthSubmission,
         authHint,
         authPhone,
         authSubmission,
+        passwordRejected,
+        qrLogin,
         type AuthFlow,
     } from './auth-store';
-    import { pushSheet } from '../modals/sheet-stack';
     import { personalDriveSetup } from './personal-drive-store';
     import PersonalDriveSetup from './PersonalDriveSetup.svelte';
     import { installUpdate, openReleasePage } from '../../modules/updates';
@@ -32,6 +40,10 @@
         onCode: (code: string) => void | Promise<void>;
         onPassword: (password: string) => void | Promise<void>;
         onBackToPhone: () => void;
+        onStartQR?: () => void | Promise<void>;
+        onCancelLogin?: () => void | Promise<void>;
+        onRetrySession?: () => void | Promise<void>;
+        onReviewCredentials?: () => void | Promise<void>;
         onDriveSelect?: (channelID: string) => void;
         onDriveCreate?: () => void;
         onDriveRetry?: () => void | Promise<void>;
@@ -43,28 +55,33 @@
         onCode,
         onPassword,
         onBackToPhone,
+        onStartQR = () => undefined,
+        onCancelLogin = () => undefined,
+        onRetrySession = () => undefined,
+        onReviewCredentials = () => undefined,
         onDriveSelect = () => undefined,
         onDriveCreate = () => undefined,
         onDriveRetry = () => undefined,
     }: Props = $props();
 
-    const TELEGRAM_APPS_URL = 'https://my.telegram.org/apps';
-
-    // A first run opens on the welcome page, in front of the credentials form.
-    // Phones also get full-bleed pages.
     const mobile = isMobilePlatform();
-    const step = $derived($authScreen === 'setup' && !$welcomeSeen ? 'welcome' : $authScreen);
+    const step = $derived.by(() => {
+        if ($authScreen === 'setup' && !$welcomeSeen) return 'welcome';
+        if ($authScreen && $qrLogin.phase === 'checking') return 'checking';
+        return $authScreen;
+    });
+    const login = $derived(step && step !== 'setup' && step !== 'welcome' && step !== 'drive' && step !== 'signed-out');
+    const legacy = $derived($qrLogin.phase === 'legacy');
+    const dual = $derived(!mobile && !legacy && $qrLogin.phase !== 'off');
+    let confirmed = $state(false);
+    const phoneBlocked = $derived(
+        $authSubmission.phone.busy || $qrLogin.retryBlocked || $qrLogin.reviewCredentials || (legacy && !confirmed),
+    );
 
-    // Phone BACK steps back through sign-in the way the on-screen links do,
-    // instead of falling through to the host and leaving the app.
     $effect(() => {
-        if (!mobile) return;
-        const back = step === 'code' && !$authSubmission.code.busy ? onBackToPhone
-            : step === 'setup' ? () => welcomeSeen.set(false)
-            : null;
-        if (!back) return;
-        const sheet = pushSheet(back);
-        return () => sheet.release();
+        if (mobile && step === 'setup') return installAuthBack(mobile, () => welcomeSeen.set(false));
+        if (step === 'code' && !$authSubmission.code.busy) return installAuthBack(mobile, onBackToPhone);
+        if (step === 'qr' || step === 'password' || step === 'checking') return installAuthBack(mobile, onCancelLogin);
     });
 
     // Update discoverability for users who are stuck before login (e.g. a
@@ -85,20 +102,50 @@
 
     let apiId = $state('');
     let apiHash = $state('');
+    let revealHash = $state(false);
+    const setup = $derived($authSubmission.setup);
+
+    function maskHash(): void {
+        revealHash = false;
+    }
+
+    $effect(() => {
+        if (!revealHash) return;
+        window.addEventListener('blur', maskHash);
+        window.addEventListener('pagehide', maskHash);
+        document.addEventListener('visibilitychange', maskHash);
+        return () => {
+            window.removeEventListener('blur', maskHash);
+            window.removeEventListener('pagehide', maskHash);
+            document.removeEventListener('visibilitychange', maskHash);
+        };
+    });
+
+    async function saveCredentials(): Promise<void> {
+        maskHash();
+        await onSetup(apiId, apiHash);
+        if (step !== 'setup') return;
+        if (setup.field === 'api-id') apiIdEl?.focus();
+        if (setup.field === 'api-hash') apiHashEl?.focus();
+    }
+
     let phone = $state('');
     let country = $state<CountryCode | undefined>();
 
     function updatePhone(event: Event): void {
+        confirmed = false;
         phone = (event.currentTarget as HTMLInputElement).value;
         if (phone.trim().startsWith('+')) country = countryForInternationalNumber(phone);
     }
 
     function selectCountry(next: CountryCode): void {
+        confirmed = false;
         phone = nationalNumberForCountryChange(phone);
         country = next;
     }
 
     function sendPhone(): void | Promise<void> {
+        if (phoneBlocked) return;
         const result = normalizePhoneNumber(phone, country);
         if ('error' in result) {
             failAuthSubmission('phone', result.error);
@@ -113,30 +160,43 @@
 
     let apiIdEl = $state<HTMLInputElement | null>(null);
     let apiHashEl = $state<HTMLInputElement | null>(null);
+    let headingEl = $state<HTMLHeadingElement | null>(null);
     let phoneEl = $state<HTMLInputElement | null>(null);
     let codeEl = $state<HTMLInputElement | null>(null);
     let passwordEl = $state<HTMLInputElement | null>(null);
 
-    // A new step starts clean, while a failed request stays on the same step and
-    // therefore keeps the value the user entered.
-    let lastStep: string | null = null;
+    // Never carry credentials into a later attempt. The number and country
+    // alone survive changing methods or returning from a challenge.
     $effect(() => {
         const screen = step;
-        if (screen === lastStep) return;
-        lastStep = screen;
-        if (screen === 'code') code = '';
-        if (screen === 'password') {
-            password = '';
-            revealPassword = false;
+        if (screen !== 'setup') {
+            apiHash = '';
+            maskHash();
+        }
+        if (screen !== 'code') code = '';
+        if (screen !== 'phone') confirmed = false;
+        if (!login) {
+            phone = '';
+            country = undefined;
         }
         void tick().then(() => {
             if (step !== screen) return;
             const el = screen === 'setup' ? apiIdEl
-                : screen === 'phone' ? phoneEl
+                : screen === 'phone' ? (dual ? headingEl : phoneEl)
+                : screen === 'qr' ? headingEl
                 : screen === 'code' ? codeEl
-                : screen === 'password' ? passwordEl
                 : null;
             el?.focus();
+        });
+    });
+
+    $effect(() => {
+        const retry = $passwordRejected;
+        password = '';
+        revealPassword = false;
+        if (step !== 'password') return;
+        void tick().then(() => {
+            if (retry === $passwordRejected) passwordEl?.focus();
         });
     });
 
@@ -156,152 +216,144 @@
 
 </script>
 
-{#if $authScreen && updateFooter}
-    <div class="auth-update-footer">
-        <button type="button" onclick={() => void updateFooter.action()}>
-            TDrive <span class="auth-update-accent">{updateFooter.version}</span> · {updateFooter.label}
-        </button>
+{#snippet brand()}
+    <div class="auth-brand"><img src={tdriveLogo} alt="" />TDrive</div>
+{/snippet}
+
+{#snippet mobileBrand()}
+    {#if mobile}{@render brand()}{/if}
+{/snippet}
+
+{#snippet sessionNote()}
+    <div id="phone-session-note" class="auth-session-note">
+        <LockKeyholeIcon size={15} aria-hidden="true" /> Your Telegram session stays on this device.
     </div>
+{/snippet}
+
+{#snippet setupError()}
+    <p id="setup-error" class="auth-error" aria-live="polite" aria-atomic="true">{setup.error}</p>
+{/snippet}
+
+{#snippet storageNote()}
+    <div id="setup-storage-note" class="auth-session-note">
+        <LockKeyholeIcon size={15} aria-hidden="true" /> Credentials are saved locally.
+    </div>
+{/snippet}
+
+{#if step}
+    <div data-auth-art aria-hidden="true"></div>
+    {#if !mobile && step !== 'welcome'}{@render brand()}{/if}
 {/if}
 
 {#if step === 'welcome'}
-    <section class="auth-box auth-welcome" aria-labelledby="auth-welcome-title">
-        <div class="auth-page-body">
-            <img class="auth-mark" src={tdriveLogo} alt="" width="132" height="84" />
-            <h2 id="auth-welcome-title">Your Telegram, as a drive.</h2>
-            <p class="auth-intro">Store and open your files from your own Telegram account.</p>
-            <!-- Three facts, each one line, rather than a paragraph to read:
-                 where the files live, who is in between, and who can open them. -->
-            <ul class="welcome-points">
-                <li>
-                    <span class="welcome-icon" aria-hidden="true"><SendIcon size={18} strokeWidth={1.8} /></span>
-                    <span><strong>Kept in your Telegram</strong>Files live in a private channel on your account.</span>
-                </li>
-                <li>
-                    <span class="welcome-icon" aria-hidden="true"><ServerOffIcon size={18} strokeWidth={1.8} /></span>
-                    <span><strong>No TDrive server</strong>The app talks to Telegram directly.</span>
-                </li>
-                <li>
-                    <span class="welcome-icon" aria-hidden="true"><LockKeyholeIcon size={18} strokeWidth={1.8} /></span>
-                    <span><strong>Locked if you want</strong>Encrypt uploads with a password only you know.</span>
-                </li>
-            </ul>
-        </div>
-        <div class="auth-actions">
-            <button class="primary-btn auth-submit" type="button" onclick={() => welcomeSeen.set(true)}>
-                Continue
-            </button>
-            <p class="welcome-next">Next, connect your own Telegram API keys.</p>
-        </div>
-    </section>
+    <AuthWelcome />
 {:else if step === 'setup'}
     <form
-        class="auth-box auth-form"
+        class="auth-box auth-single auth-form auth-setup"
         aria-labelledby="auth-setup-title"
-        aria-busy={$authSubmission.setup.busy}
+        aria-describedby="setup-storage-note"
+        aria-busy={setup.busy}
         novalidate
-        onsubmit={(event) => submit(event, 'setup', () => onSetup(apiId, apiHash))}
+        onsubmit={(event) => submit(event, 'setup', saveCredentials)}
     >
         <div class="auth-page-body">
-            <img class="auth-step-mark" src={tdriveLogo} alt="" width="66" height="42" />
+            {@render mobileBrand()}
             <h2 id="auth-setup-title">Connect to Telegram</h2>
-            <p id="telegram-credentials-help" class="auth-intro">
-                Create an app at
-                <button
-                    class="auth-inline-link"
-                    type="button"
-                    onclick={() => openExternalUrl(TELEGRAM_APPS_URL)}
-                >my.telegram.org/apps</button>
-                and copy its API ID and API hash here.
-            </p>
             <div class="auth-fields">
                 <div class="auth-field">
-                    <label for="telegram-api-id">API ID</label>
-                    <div>
-                        <input
-                            bind:this={apiIdEl}
-                            bind:value={apiId}
-                            id="telegram-api-id"
-                            name="api-id"
-                            type="text"
-                            inputmode="numeric"
-                            enterkeyhint={mobile ? 'next' : undefined}
-                            autocomplete="off"
-                            pattern="[0-9]*"
-                            placeholder="12345678"
-                            required
-                            disabled={$authSubmission.setup.busy}
-                            aria-invalid={$authSubmission.setup.error ? 'true' : undefined}
-                            aria-describedby={$authSubmission.setup.error
-                                ? 'telegram-credentials-help setup-storage-note setup-error'
-                                : 'telegram-credentials-help setup-storage-note'}
-                            onkeydown={mobile ? (event) => advanceTo(event, apiHashEl) : undefined}
-                        />
+                    <div class="credential-row">
+                        <label for="telegram-api-id">API ID</label>
+                        <button
+                            class="credential-link"
+                            type="button"
+                            title={TELEGRAM_APPS_URL}
+                            disabled={setup.busy}
+                            onclick={openTelegramApps}
+                        >
+                            Get API credentials <ArrowUpRightIcon size={16} aria-hidden="true" />
+                        </button>
                     </div>
+                    <input
+                        bind:this={apiIdEl}
+                        bind:value={apiId}
+                        id="telegram-api-id"
+                        name="api-id"
+                        type="text"
+                        inputmode="numeric"
+                        enterkeyhint={mobile ? 'next' : undefined}
+                        autocomplete="off"
+                        pattern="[0-9]*"
+                        placeholder="12345678"
+                        required
+                        disabled={setup.busy}
+                        aria-invalid={setup.field === 'api-id' ? 'true' : undefined}
+                        aria-describedby={setup.field === 'api-id' ? 'setup-error' : undefined}
+                        onkeydown={mobile ? (event) => advanceTo(event, apiHashEl) : undefined}
+                    />
+                    {#if setup.field === 'api-id'}{@render setupError()}{/if}
                 </div>
                 <div class="auth-field">
                     <label for="telegram-api-hash">API hash</label>
-                    <div>
+                    <div class="input-with-action">
                         <input
                             bind:this={apiHashEl}
                             bind:value={apiHash}
                             id="telegram-api-hash"
                             name="api-hash"
-                            type="password"
-                            inputmode="text"
+                            type={revealHash ? 'text' : 'password'}
                             enterkeyhint={mobile ? 'done' : undefined}
                             autocomplete="off"
                             autocapitalize="none"
+                            autocorrect="off"
                             spellcheck="false"
-                            placeholder="Your API hash"
+                            placeholder="Paste hash"
                             required
-                            disabled={$authSubmission.setup.busy}
-                            aria-invalid={$authSubmission.setup.error ? 'true' : undefined}
-                            aria-describedby={$authSubmission.setup.error
-                                ? 'telegram-credentials-help setup-storage-note setup-error'
-                                : 'telegram-credentials-help setup-storage-note'}
+                            disabled={setup.busy}
+                            aria-invalid={setup.field === 'api-hash' ? 'true' : undefined}
+                            aria-describedby={setup.field === 'api-hash' ? 'setup-error' : undefined}
                         />
+                        <button
+                            class="input-action-btn"
+                            type="button"
+                            data-state={revealHash ? 'visible' : 'hidden'}
+                            aria-label={revealHash ? 'Hide API hash' : 'Show API hash'}
+                            title={revealHash ? 'Hide API hash' : 'Show API hash'}
+                            disabled={setup.busy}
+                            onclick={() => { revealHash = !revealHash; apiHashEl?.focus(); }}
+                        >
+                            <EyeIcon class="input-action-icon icon-eye" size={18} aria-hidden="true" />
+                            <EyeOffIcon class="input-action-icon icon-eye-off" size={18} aria-hidden="true" />
+                        </button>
                     </div>
+                    {#if setup.field !== 'api-id'}{@render setupError()}{/if}
                 </div>
             </div>
-            {#if mobile}
-                <p id="setup-storage-note" class="auth-privacy">
-                    TDrive ships without API credentials because Telegram limits keys shared across many
-                    installs. Yours stay in the app's private storage on this phone.
-                </p>
-            {:else}
-                <p id="setup-storage-note" class="auth-privacy">
-                    Credentials and your Telegram session stay in TDrive's private app-data folder on this device. TDrive has no analytics or external tracking.
-                </p>
-            {/if}
-            <p id="setup-error" class="auth-error" aria-live="polite" aria-atomic="true">
-                {$authSubmission.setup.error}
-            </p>
+            {#if mobile}{@render storageNote()}{/if}
         </div>
         <div class="auth-actions">
-            <button class="primary-btn auth-submit" type="submit" disabled={$authSubmission.setup.busy}>
-                {$authSubmission.setup.busy ? 'Saving configuration…' : 'Save configuration'}
+            <button class="primary-btn auth-submit" type="submit" disabled={setup.busy}>
+                {setup.busy ? 'Saving…' : 'Continue'}
             </button>
         </div>
     </form>
+    {#if !mobile}{@render storageNote()}{/if}
 {:else if step === 'phone'}
-    <form
-        class="auth-box auth-form"
-        aria-labelledby="auth-phone-title"
-        aria-busy={$authSubmission.phone.busy}
-        novalidate
-        onsubmit={(event) => submit(event, 'phone', sendPhone)}
-    >
-        <div class="auth-page-body">
-            <img class="auth-step-mark" src={tdriveLogo} alt="" width="66" height="42" />
-            <h2 id="auth-phone-title">Sign in with Telegram</h2>
-            <p class="auth-intro">Enter the phone number on your Telegram account. Telegram will send a login code to your app.</p>
-            <div class="auth-field">
-                <label for="telegram-phone">Phone number</label>
-                <!-- One field, as people read a phone number: the country code
-                     leads it and the number follows, inside a single frame. -->
-                <div class="phone-entry" class:is-invalid={Boolean($authSubmission.phone.error)}>
-                    <CountryCodePicker {country} disabled={$authSubmission.phone.busy} onSelect={selectCountry} />
+    <div class="auth-box auth-methods" class:dual>
+        <form
+            class="auth-form"
+            aria-labelledby="auth-phone-title"
+            aria-busy={$authSubmission.phone.busy}
+            novalidate
+            onsubmit={(event) => submit(event, 'phone', sendPhone)}
+        >
+            <div class="auth-page-body">
+                {@render mobileBrand()}
+                <div class="auth-icon-box">
+                    <LockKeyholeIcon size={32} strokeWidth={1.5} aria-hidden="true" />
+                </div>
+                <h2 id="auth-phone-title" bind:this={headingEl} tabindex="-1">Sign in with Telegram</h2>
+                <p class="auth-intro">{legacy ? 'Use your phone number to reconnect your existing drive.' : 'Telegram will send you a login code.'}</p>
+                {#snippet numberInput()}
                     <input
                         bind:this={phoneEl}
                         value={phone}
@@ -320,31 +372,91 @@
                         aria-invalid={$authSubmission.phone.error ? 'true' : undefined}
                         aria-describedby={$authSubmission.phone.error ? 'phone-session-note phone-error' : 'phone-session-note'}
                     />
-                </div>
+                {/snippet}
+                {#if mobile}
+                    <div class="auth-field">
+                        <label for="telegram-phone">Phone number</label>
+                        <div class="phone-entry" class:is-invalid={Boolean($authSubmission.phone.error)}>
+                            <CountryCodePicker {country} disabled={$authSubmission.phone.busy} onSelect={selectCountry} />
+                            {@render numberInput()}
+                        </div>
+                    </div>
+                {:else}
+                    <div class="phone-entry">
+                        <div class="auth-field">
+                            <label for="telegram-country">Country</label>
+                            <CountryCodePicker {country} placeholder="Select" disabled={$authSubmission.phone.busy} onSelect={selectCountry} />
+                        </div>
+                        <div class="auth-field">
+                            <label for="telegram-phone">Phone number</label>
+                            {@render numberInput()}
+                        </div>
+                    </div>
+                {/if}
+                {#if legacy}
+                    <label class="auth-confirm">
+                        <input type="checkbox" bind:checked={confirmed} disabled={$authSubmission.phone.busy} />
+                        This is the original Telegram account for this drive.
+                    </label>
+                {/if}
+                <p id="phone-error" class="auth-error" aria-live="polite" aria-atomic="true">
+                    {$authSubmission.phone.error || (!dual ? $qrLogin.message : '')}
+                </p>
+                {#if mobile}{@render sessionNote()}{/if}
             </div>
-            <p id="phone-session-note" class="auth-privacy">
-                Your session stays on this device. There is no TDrive server.
-            </p>
-            <p id="phone-error" class="auth-error" aria-live="polite" aria-atomic="true">
-                {$authSubmission.phone.error}
-            </p>
+            <div class="auth-actions">
+                {#if !dual && $qrLogin.reviewCredentials}
+                    <button class="primary-btn" type="button" onclick={onReviewCredentials}>Review credentials</button>
+                {:else}
+                    <button class="primary-btn auth-submit" type="submit" disabled={phoneBlocked}>
+                        {$authSubmission.phone.busy ? 'Sending code…' : 'Send code'}
+                    </button>
+                    {#if !dual && !legacy}
+                        <button
+                            class="auth-link auth-alternate" type="button"
+                            disabled={$authSubmission.phone.busy || $qrLogin.retryBlocked}
+                            onclick={() => { phoneEl?.blur(); void onStartQR(); }}
+                        >
+                            <QRIcon size={19} aria-hidden="true" /> Use QR code
+                        </button>
+                        {#if mobile}<p class="auth-qr-hint">You’ll need Telegram on another device to scan.</p>{/if}
+                    {/if}
+                {/if}
+            </div>
+        </form>
+        {#if dual}
+            <div class="auth-divider">or</div>
+            <QRLogin compact {onStartQR} {onReviewCredentials} disabled={$authSubmission.phone.busy} />
+        {/if}
+    </div>
+{:else if step === 'qr'}
+    <section class="auth-box auth-single" aria-labelledby="auth-qr-title">
+        <div class="auth-page-body">
+            {@render mobileBrand()}
+            <h2 id="auth-qr-title" bind:this={headingEl} tabindex="-1">Sign in with a QR code</h2>
+            <QRLogin {onStartQR} {onReviewCredentials} />
         </div>
         <div class="auth-actions">
-            <button class="primary-btn auth-submit" type="submit" disabled={$authSubmission.phone.busy}>
-                {$authSubmission.phone.busy ? 'Sending code…' : 'Send code'}
+            <button class="secondary-btn auth-alternate" type="button" onclick={onCancelLogin}>
+                <PhoneIcon size={19} aria-hidden="true" /> Use phone number
             </button>
         </div>
-    </form>
+    </section>
+{:else if step === 'checking' || step === 'session-error' || step === 'signed-out'}
+    <AuthRecovery mode={step} {onCancelLogin} {onRetrySession} {onReviewCredentials} {mobileBrand} />
 {:else if step === 'code'}
     <form
-        class="auth-box auth-form"
+        class="auth-box auth-form auth-single"
         aria-labelledby="auth-code-title"
         aria-busy={$authSubmission.code.busy}
         novalidate
         onsubmit={(event) => submit(event, 'code', () => onCode(code))}
     >
         <div class="auth-page-body">
-            <img class="auth-step-mark" src={tdriveLogo} alt="" width="66" height="42" />
+            {@render mobileBrand()}
+            <div class="auth-icon-box">
+                <MailIcon size={32} strokeWidth={1.5} aria-hidden="true" />
+            </div>
             <h2 id="auth-code-title">Enter the login code</h2>
             <p class="auth-intro">Telegram sends it to your Telegram app. Check there first.</p>
             {#if $authPhone}
@@ -390,14 +502,17 @@
     </form>
 {:else if step === 'password'}
     <form
-        class="auth-box auth-form"
+        class="auth-box auth-form auth-single"
         aria-labelledby="auth-password-title"
         aria-busy={$authSubmission.password.busy}
         novalidate
         onsubmit={(event) => submit(event, 'password', () => onPassword(password))}
     >
         <div class="auth-page-body">
-            <img class="auth-step-mark" src={tdriveLogo} alt="" width="66" height="42" />
+            {@render mobileBrand()}
+            <div class="auth-icon-box">
+                <KeyRoundIcon size={32} strokeWidth={1.5} aria-hidden="true" />
+            </div>
             <h2 id="auth-password-title">Two-step verification</h2>
             <p class="auth-intro">Enter your Telegram password to finish signing in.</p>
             {#if $authHint}
@@ -444,6 +559,7 @@
             <button class="primary-btn auth-submit" type="submit" disabled={$authSubmission.password.busy}>
                 {$authSubmission.password.busy ? 'Unlocking…' : 'Unlock'}
             </button>
+            <button class="auth-link auth-alternate" type="button" onclick={onCancelLogin}>Cancel sign-in</button>
         </div>
     </form>
 {:else if step === 'drive'}
@@ -461,46 +577,17 @@
     />
 {/if}
 
-<style>
-    /* The frame is the field: the code button and the number sit inside one
-       border and share one focus ring, so they read as a single phone number. */
-    .phone-entry {
-        display: flex;
-        align-items: stretch;
-        min-height: 40px;
-        margin-bottom: 0.75rem;
-        background: var(--color-surface-1);
-        border: 1px solid var(--color-border-soft);
-        border-radius: var(--radius-md);
-        transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
-    }
-    .phone-entry:focus-within { border-color: var(--color-accent); box-shadow: var(--focus-ring); }
-    .phone-entry.is-invalid { border-color: var(--danger); }
-    .phone-entry :global(.country-code-trigger) {
-        flex: 0 0 auto;
-        width: auto;
-        min-height: 0;
-        padding: 0 10px 0 12px;
-        border: 0;
-        border-right: 1px solid var(--color-border-soft);
-        border-radius: var(--radius-md) 0 0 var(--radius-md);
-        background: transparent;
-        font-variant-numeric: tabular-nums;
-    }
-    .phone-entry :global(.country-code-trigger:focus-visible) { box-shadow: none; }
-    .phone-entry input,
-    .phone-entry input:focus {
-        flex: 1 1 auto;
-        min-width: 0;
-        min-height: 0;
-        margin: 0;
-        background: transparent;
-        border: 0;
-        box-shadow: none;
-        font-variant-numeric: tabular-nums;
-    }
-    :global(html.mobile) .phone-entry { min-height: 48px; }
+{#if login && !mobile}{@render sessionNote()}{/if}
 
+{#if $authScreen && step !== 'signed-out' && updateFooter}
+    <div class="auth-update-footer">
+        <button type="button" onclick={() => void updateFooter.action()}>
+            TDrive <span class="auth-update-accent">{updateFooter.version}</span> · {updateFooter.label}
+        </button>
+    </div>
+{/if}
+
+<style>
     .auth-form {
         display: flex;
         flex-direction: column;
@@ -510,18 +597,59 @@
         margin: 0 0 1rem;
     }
 
-    .auth-privacy {
-        margin: 0 0 1rem;
-        color: var(--color-text-muted);
-        font-size: var(--type-sm);
-        line-height: 1.5;
+    .auth-setup {
         text-align: left;
+    }
+
+    .auth-setup #auth-setup-title {
+        margin-bottom: 1.625rem;
     }
 
     .auth-fields {
         display: grid;
-        gap: 0.9rem;
-        margin-bottom: 1rem;
+        gap: 1.125rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .auth-setup .input-with-action { margin: 0; }
+    .auth-setup .auth-field .auth-error { margin: 0.4rem 0 0; }
+    .auth-setup input { min-height: 48px; }
+
+    .auth-setup input::placeholder { color: var(--color-text-muted); }
+
+    .credential-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.375rem 1rem;
+        margin-bottom: 0.4rem;
+        color: var(--color-text-soft);
+        font-size: var(--type-sm);
+        font-weight: var(--weight-semibold);
+    }
+
+    .credential-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        min-height: 30px;
+        margin-block: -5px;
+        padding: 0;
+        color: var(--color-accent-text);
+        font: inherit;
+        font-weight: var(--weight-strong);
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    @media (hover: hover) {
+        .credential-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+    }
+
+    :global(html.mobile) .credential-link {
+        min-height: 44px;
     }
 
     .auth-field {
@@ -584,102 +712,6 @@
         line-height: 1.5;
     }
 
-    :global(html.mobile) .auth-welcome .auth-intro {
-        margin: 0 auto 2rem;
-        max-width: 300px;
-        text-align: center;
-    }
-
-    .welcome-points {
-        display: grid;
-        gap: 18px;
-        width: 100%;
-        max-width: 320px;
-        margin: 0 auto 32px;
-        padding: 0;
-        list-style: none;
-        text-align: left;
-    }
-    .welcome-points li {
-        display: grid;
-        grid-template-columns: 36px minmax(0, 1fr);
-        align-items: start;
-        gap: 14px;
-        color: var(--color-text-muted);
-        font-size: var(--type-sm);
-        line-height: 1.45;
-    }
-    .welcome-points strong {
-        display: block;
-        margin-bottom: 2px;
-        color: var(--color-text);
-        font-weight: var(--weight-semibold);
-    }
-    /* As tall as the bold first line, so each icon sits beside its title. */
-    .welcome-icon {
-        display: grid;
-        place-items: center;
-        width: 36px;
-        height: 1.45em;
-        color: var(--color-accent);
-    }
-    .welcome-next {
-        margin: 12px 0 0;
-        text-align: center;
-        color: var(--color-text-subtle);
-        font-size: var(--type-xs);
-    }
-    :global(html.mobile) .welcome-points li { font-size: var(--mobile-type-body); }
-
-    /* Optically centred, not mathematically. A block placed at exact centre on
-       a tall phone screen reads as having sunk, because the eye gives the upper
-       half more weight; lifting it by a tenth of the viewport puts it where it
-       looks centred. The padding is what does the lifting, so the block still
-       falls back to a true centre if the text grows enough to fill the space. */
-    :global(html.mobile) .auth-welcome .auth-page-body {
-        padding-bottom: 10vh;
-    }
-
-    /* Centred and large: on the one screen with no content to compete with,
-       the logo is the thing that says whose app this is. */
-    :global(html.mobile) .auth-mark {
-        display: block;
-        width: 96px;
-        height: auto;
-        margin: 0 auto 1.5rem;
-    }
-
-    :global(html.mobile) .auth-welcome h2 {
-        font-size: var(--type-3xl);
-        text-align: center;
-        text-wrap: balance;
-    }
-
-    .auth-inline-link {
-        padding: 0;
-        color: var(--accent);
-        font: inherit;
-        font-weight: var(--weight-semibold);
-        background: none;
-        border: 0;
-        border-radius: var(--radius-xs);
-        cursor: pointer;
-    }
-
-    .auth-inline-link:focus-visible {
-        outline: none;
-        box-shadow: var(--focus-ring);
-    }
-
-    /* Fine print follows the inline error, so an error sits right under
-       the field it belongs to. */
-    :global(html.mobile) .auth-privacy {
-        order: 1;
-        margin: 0 0 1rem;
-        font-size: var(--type-sm);
-        color: var(--color-text-muted);
-    }
-
     :global(html.mobile) .auth-fields {
         gap: 1rem;
         margin-bottom: 1.25rem;
@@ -693,7 +725,6 @@
     :global(html.mobile) .auth-field:not(.auth-fields .auth-field) {
         margin-bottom: 1.25rem;
     }
-
 
     :global(html.mobile) .auth-error {
         margin: -0.25rem 0 1rem;

@@ -82,7 +82,9 @@ This adds an exception for the app; it does not require disabling Gatekeeper. Se
 1. Install the app for your platform.
 2. Create your own Telegram **API ID** and **API hash** at [my.telegram.org/apps](https://my.telegram.org/apps). Telegram provides [setup instructions](https://core.telegram.org/api/obtaining_api_id).
 3. Enter those credentials in TDrive's setup screen.
-4. Sign in with your phone number, Telegram login code, and 2FA password if enabled.
+4. Sign in with Telegram. Enter your two-step verification password if prompted.
+   - **Phone** opens first on mobile. Enter your number and the login code from Telegram.
+   - **QR code** appears beside the phone form on desktop. On mobile, choose **Use QR code**. In Telegram on another device, go to **Settings → Devices → Link Desktop Device**, scan the code and approve the login.
 5. Choose the Telegram channel containing your existing **My Drive**, or create a new empty drive if this is your first setup.
 6. Upload a file, create a folder, open the gallery, or join a shared drive.
 
@@ -432,7 +434,7 @@ Important files include:
 
 - `imp_config.json`: Telegram API ID and hash
 - `session.json`: Telegram login session
-- `config.json`: personal-drive channel configuration
+- `config.json`: personal-drive channel configuration and verified Telegram account ID
 - `tdrive.db`: local projection, sync log, and encryption metadata
 - `photo-backup.db`: backup sources, settings, and queue
 - `cli.json`: CLI drive and working-directory state

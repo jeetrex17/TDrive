@@ -72,7 +72,7 @@ const MOCK_IMAGE_CAPABILITY = 'mock-original-image';
 const DEFAULT_METHODS: Record<string, MockPlan> = {
     AppVersion: resolves({ version: '0.0.0-test', os: 'test', arch: 'test' }),
     CheckForUpdate: resolves({ phase: 'up_to_date', current_version: '0.0.0-test' }),
-    CheckLoginStatus: resolves(true),
+    CheckSessionState: resolves('authorized'),
     CheckSystemStatus: resolves('READY'),
     WaitForBackendReady: resolves(null),
     PendingNotice: resolves(""),
@@ -276,7 +276,6 @@ export async function bootTDrive(
             '6:7', '6:13', '6:41', // Window.Fullscreen, IsFullscreen, UnFullscreen
             '6:26', // Window.SetBackgroundColour
             '8:0', '8:1', '8:2', // System.IsDarkMode, Environment, Capabilities
-            '9:0', // Browser.OpenURL
             '10:0', // CancelCall.CancelMethod
         ]);
 
@@ -300,6 +299,11 @@ export async function bootTDrive(
                 return originalFetch(input, init);
             }
 
+            if (body.object === 9 && body.method === 0) {
+                // Capture the native browser target without navigating outside the test.
+                calls.push({ method: 'Browser.OpenURL', args: [body.args?.url], state: 'fulfilled' });
+                return Promise.resolve(jsonResponse(200, {}));
+            }
             if (body.object !== 0) {
                 return ignoredRuntimeCalls.has(`${body.object}:${body.method}`)
                     ? Promise.resolve(jsonResponse(200, {}))

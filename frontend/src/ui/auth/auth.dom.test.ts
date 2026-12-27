@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+import { welcomeSeen } from './welcome-store';
 import AuthScreens from './AuthScreens.svelte';
 import { showAuthView, showStartupView } from '../app/app-store';
 import {
@@ -25,6 +26,7 @@ function codeInput(): HTMLInputElement {
 beforeEach(() => {
     showStartupView();
     authPhone.set('');
+    welcomeSeen.set(false);
     resetAuthSubmissions();
     onPhone = vi.fn();
     onCode = vi.fn(() => { void beginAuthSubmission('code'); });
@@ -51,6 +53,25 @@ afterEach(async () => {
 });
 
 describe('AuthScreens interactions', () => {
+    it('keeps the backdrop in place between sign-in steps and releases it when leaving setup', () => {
+        showAuthView('setup');
+        flushSync();
+        const backdrop = host.querySelector('[data-auth-art]');
+        expect(backdrop?.getAttribute('aria-hidden')).toBe('true');
+        host.querySelector<HTMLButtonElement>('.auth-welcome button')!.click();
+        flushSync();
+        expect(host.querySelector('#telegram-api-id')).not.toBeNull();
+        expect(host.querySelector('[data-auth-art]')).toBe(backdrop);
+        for (const screen of ['phone', 'qr', 'code', 'password', 'session-error', 'drive'] as const) {
+            showAuthView(screen);
+            flushSync();
+            expect(host.querySelector('[data-auth-art]')).toBe(backdrop);
+        }
+        showStartupView();
+        flushSync();
+        expect(host.querySelector('[data-auth-art]')).toBeNull();
+    });
+
     it('clears the code field when transitioning onto the code screen', () => {
         showAuthView('code');
         flushSync();
@@ -133,5 +154,54 @@ describe('phone entry', () => {
         send();
         expect(onPhone).not.toHaveBeenCalled();
         expect(host.querySelector('#phone-error')?.textContent).toContain('Choose a country');
+    });
+});
+
+describe('Telegram API setup', () => {
+    function setupForm() {
+        welcomeSeen.set(true);
+        showAuthView('setup');
+        flushSync();
+        const hash = host.querySelector<HTMLInputElement>('#telegram-api-hash')!;
+        const reveal = host.querySelector<HTMLButtonElement>('[aria-label="Show API hash"]')!;
+        expect(reveal).not.toBeNull();
+        hash.value = 'synthetic example';
+        hash.dispatchEvent(new Event('input', { bubbles: true }));
+        reveal.click();
+        flushSync();
+        expect(hash.type).toBe('text');
+        expect(reveal.getAttribute('aria-label')).toBe('Hide API hash');
+        return { hash, reveal };
+    }
+
+    it('keeps a revealed hash private on window blur and when leaving setup', () => {
+        const { hash, reveal } = setupForm();
+        window.dispatchEvent(new Event('blur'));
+        flushSync();
+        expect(hash.type).toBe('password');
+        expect(hash.value).toBe('synthetic example');
+        reveal.click();
+        flushSync();
+        showAuthView('phone');
+        flushSync();
+        showAuthView('setup');
+        flushSync();
+        const replacement = host.querySelector<HTMLInputElement>('#telegram-api-hash')!;
+        expect(replacement.type).toBe('password');
+        expect(replacement.value).toBe('');
+    });
+
+    it('masks the hash on submit and preserves it for a correction', () => {
+        const { hash } = setupForm();
+        hash.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        flushSync();
+        expect(hash.type).toBe('password');
+        failAuthSubmission('setup', 'Check the hash.', 'api-hash');
+        flushSync();
+        expect(hash.value).toBe('synthetic example');
+        expect(hash.getAttribute('aria-describedby')).toContain('setup-error');
+        expect(hash.getAttribute('aria-invalid')).toBe('true');
+        expect(host.querySelector('#telegram-api-id')?.hasAttribute('aria-invalid')).toBe(false);
+        expect(hash.closest('.auth-field')?.querySelector('#setup-error')?.textContent).toContain('Check the hash.');
     });
 });
