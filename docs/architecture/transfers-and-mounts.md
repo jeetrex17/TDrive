@@ -89,6 +89,27 @@ before sending still reports its eligible local files for retry. If the
 import ends early, Activity and the retry dialog show an estimate of the
 planned files the import did not reach.
 
+### Upload transport and progress
+
+The [upload pool](../../backend/tgclient/upload_pool.go) opens connections to
+the home data center as needed. Each connection handles one request at a time.
+Downloads and playback keep their own pool. All uploads still share a global
+budget of eight part requests. The [per-client limit](../../backend/tgclient/upload_window.go)
+starts at four. Under load, twelve successful part replies earn another slot,
+up to eight. A flood wait or transient transport failure halves the limit,
+down to one. Late replies from the same group of requests cannot reduce it
+again or count toward recovery. The server cooldown still applies to every
+write. Idle upload connections close after a minute. Cancellation retires
+the affected pool once its other calls drain.
+
+[Body progress](../../backend/tgclient/upload_progress.go) counts bytes after
+Telegram acknowledges a part. The reader can buffer data ahead of the network.
+The [file service](../../backend/services/file/upload_progress.go) keeps the
+highest acknowledged byte count across retries and segments, limits intermediate
+events to ten per second per file, and reserves 100% for a document or manifest
+receipt. Thumbnails have no effect on body progress. These updates never create
+resume checkpoints.
+
 Uploads wait for every server-directed `FLOOD_WAIT` while their transfer context
 is live, including repeated cooldowns and waits longer than 30 seconds. The
 shared Telegram write coordinator applies the longest observed cooldown across
@@ -159,6 +180,23 @@ Toasts stay hidden while Activity is open. Existing journal rows
 supersede their matching legacy progress rows. Display progress is not a remote
 receipt, and ordinary uploads do not gain pause/resume or broader retry
 eligibility merely because they appear in Activity.
+
+The upload row uses the planned byte total when reliable and the actual stored
+sizes once all files have started. It weights progress by bytes when the total
+is known. The [rate sampler](../../frontend/src/modules/upload-rate.ts) uses
+a rolling three-second window of increasing byte counts. The row estimates
+time left from that rate and the remaining bytes. It omits the estimate when
+the total is unknown. After three seconds without progress it normally clears
+both figures. On slower links it allows two observed part intervals, up to
+30 seconds, before clearing them.
+
+For desktop imports, `import_upload_progress` keeps its existing `bytes`
+counter for delivered and in-flight files. The row uses `acknowledgedBytes`
+for speed so a cancellation cannot erase progress from other files. The
+`totalBytes` estimate includes encryption overhead and drops skipped or
+unsent work. Sub-percent changes can refresh the row every 250 ms. Android
+folder uploads track acknowledgments within each selection window and
+replace picker sizes with actual stored sizes as files start.
 
 Interactive uploads can be paused. Pausing holds back files that have not
 started, including one already waiting for an upload slot; files already
@@ -426,6 +464,16 @@ flowchart TD
     Check -->|Manifest found| Complete
     Check -->|Safe retry| Publish
 ```
+
+A fresh job keeps the same file open from the initial hash through the last
+verification. It can reuse the initial hash for the pre-send check when the
+path still identifies that file, its size and modification time match, and
+an unchanged subsecond filesystem change timestamp predates the scan by at
+least a second. Otherwise it checks the contents again or rejects a replaced
+source. This optimization never applies to a reopened job. Each sent segment
+still has its own digest check and publication still requires a final full
+source verification. Debug timings separate the initial hash, optional
+pre-send recheck, transfer and final verification.
 
 Resume verifies the selected source and accepted remote parts before sending
 missing parts. It does not continue an unfinished Telegram document at a byte
