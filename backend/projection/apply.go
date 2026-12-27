@@ -79,7 +79,7 @@ func ApplyOp(tx *sql.Tx, channelID int64, msgID int64, op Op, actorID int64) (er
 		case OpHardDeleteTree:
 			applyErr = applyHardDeleteTree(tx, channelID, msgID, op)
 		case OpRestoreTree:
-			applyErr = applyRestoreTree(tx, channelID, op)
+			applyErr = applyRestoreTree(tx, channelID, msgID, op)
 		}
 		if applyErr != nil {
 			return applyErr

@@ -20,7 +20,7 @@ import (
 //     inverse walk skips anything carrying a trash entry of its own: a file or
 //     folder trashed separately *before* its parent stays trashed, with its own
 //     entry still restorable.
-func applyRestoreTree(tx *sql.Tx, channelID int64, op Op) error {
+func applyRestoreTree(tx *sql.Tx, channelID, msgID int64, op Op) error {
 	if op.ExpectedRevision <= 0 {
 		return fmt.Errorf("%w: restore requires expected revision", ErrBadOp)
 	}
@@ -63,7 +63,7 @@ func applyRestoreTree(tx *sql.Tx, channelID int64, op Op) error {
 	}
 
 	if scope.kind == ObjectKindFolder {
-		if err := restoreSubtree(tx, scope); err != nil {
+		if err := restoreSubtree(tx, scope, msgID); err != nil {
 			return err
 		}
 	}
@@ -86,6 +86,9 @@ type restoreScope struct {
 	kind      string
 	fileMsgID int64
 	revision  int64
+	// superseded is a JSON array of the members that stay deleted because
+	// another one took over their name. See supersededMembers.
+	superseded string
 }
 
 func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) {
@@ -126,7 +129,9 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 		return restoreScope{}, ErrRevisionConflict
 	}
 
-	scope := restoreScope{channelID: channelID, objectID: op.Obj, kind: kind, revision: revision}
+	scope := restoreScope{
+		channelID: channelID, objectID: op.Obj, kind: kind, revision: revision, superseded: "[]",
+	}
 	if kind == ObjectKindFile {
 		scope.fileMsgID, err = parseFileMsgID(op.Obj)
 		if err != nil {
@@ -136,11 +141,68 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 	return scope, nil
 }
 
+// supersededMembers returns, as a JSON array, the tombstoned objects whose name
+// passed to another member of their folder. A file purged from the trash and
+// uploaded again leaves two rows under one name, and only the last one to hold
+// it can come back. The rows alone do not say which that is, but the operations
+// applied before msgID do: an object that was not deleted or replaced on its own
+// still held the name, otherwise the one that lost it latest did.
+//
+// A deleted object that nothing took over from is left alone. Drives have
+// already replayed such restores, and files may since have been added to a
+// folder that came back that way.
+//
+// The outer casts give the ids text affinity. Without it SQLite cannot index
+// last_change and scans it once per tombstoned object.
+func supersededMembers(tx *sql.Tx, channelID, msgID int64) (string, error) {
+	var superseded string
+	err := tx.QueryRow(`
+		WITH applied(msg_id, op_type, object_id, replaced_id) AS (
+			SELECT msg_id, op_type,
+			       CAST(json_extract(CAST(op_payload_json AS TEXT), '$.Obj') AS TEXT),
+			       CAST(json_extract(CAST(op_payload_json AS TEXT), '$.DestinationObj') AS TEXT)
+			FROM replay_log
+			WHERE channel_id=? AND msg_id<? AND op_type IN (?, ?, ?, ?, ?, ?)
+			  AND msg_id NOT IN (SELECT msg_id FROM replay_log_rejects WHERE channel_id=?)
+		),
+		last_change(object_id, removed, msg_id) AS (
+			SELECT object_id, removed, MAX(msg_id) FROM (
+				SELECT object_id, op_type NOT IN (?, ?) AS removed, msg_id FROM applied
+				UNION ALL
+				SELECT replaced_id, 1, msg_id FROM applied WHERE replaced_id NOT IN ('', object_id)
+			)
+			GROUP BY object_id
+		),
+		ranked(object_id, position) AS (
+			SELECT dirents.object_id, RANK() OVER (
+				PARTITION BY dirents.parent_id, dirents.name_key
+				ORDER BY last_change.msg_id DESC NULLS FIRST
+			)
+			FROM dirents
+			LEFT JOIN last_change
+			  ON last_change.object_id=dirents.object_id AND last_change.removed
+			WHERE dirents.channel_id=? AND dirents.tombstoned=1
+			  AND dirents.object_id NOT IN (
+				SELECT object_id FROM trash_entries WHERE channel_id=?
+			  )
+		)
+		SELECT json_group_array(object_id) FROM ranked WHERE position>1
+	`, channelID, msgID,
+		string(OpTomb), string(OpRmdir), string(OpTrashTree), string(OpHardDeleteTree),
+		string(OpRestoreTree), string(OpRelocate), channelID,
+		string(OpRestoreTree), string(OpRelocate), channelID, channelID).Scan(&superseded)
+	if err != nil {
+		return "", fmt.Errorf("projection: find superseded members: %w", err)
+	}
+	return superseded, nil
+}
+
 // withRestorable returns a statement prefix defining subtree (the trashed
 // folders this restore reopens, root included) and restorable (their trashed
 // contents, root excluded), plus the arguments that prefix consumes. Both
 // exclude objects holding a trash entry of their own, which is what keeps an
-// independently trashed branch trashed and terminates the walk there.
+// independently trashed branch trashed and terminates the walk there, and
+// superseded ones.
 func (s restoreScope) withRestorable(body string) (string, []any) {
 	return `WITH RECURSIVE subtree(id) AS (
 			SELECT ?
@@ -150,6 +212,7 @@ func (s restoreScope) withRestorable(body string) (string, []any) {
 			WHERE child.channel_id=? AND child.tombstoned=1
 			  AND child.id NOT IN (
 				SELECT object_id FROM trash_entries WHERE channel_id=?
+				UNION SELECT value FROM json_each(?)
 			  )
 		),
 		restorable(object_id) AS (
@@ -161,16 +224,24 @@ func (s restoreScope) withRestorable(body string) (string, []any) {
 			)
 			WHERE object_id NOT IN (
 				SELECT object_id FROM trash_entries WHERE channel_id=?
+				UNION SELECT value FROM json_each(?)
 			)
 		)
 		` + body, []any{
-			s.objectID, s.channelID, s.channelID,
-			s.objectID, s.channelID, s.channelID,
+			s.objectID, s.channelID, s.channelID, s.superseded,
+			s.objectID, s.channelID, s.channelID, s.superseded,
 		}
 }
 
-func restoreSubtree(tx *sql.Tx, scope restoreScope) error {
-	if err := validateRestorableNames(tx, scope); err != nil {
+func restoreSubtree(tx *sql.Tx, scope restoreScope, msgID int64) error {
+	// Checked against every member, so a restore that was refused before
+	// superseded ones were left out is still refused on replay.
+	err := validateRestorableNames(tx, scope)
+	if err != nil {
+		return err
+	}
+	scope.superseded, err = supersededMembers(tx, scope.channelID, msgID)
+	if err != nil {
 		return err
 	}
 	fileCount, err := countRestorableFiles(tx, scope)

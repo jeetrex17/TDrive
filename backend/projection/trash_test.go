@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -227,6 +228,166 @@ func TestRestoreFolderLeavesSeparatelyTrashedMembersTrashed(t *testing.T) {
 	}
 	if _, err := TrashEntryByID(db, testChan, "f:102"); err != nil {
 		t.Fatalf("separately trashed file lost its entry: %v", err)
+	}
+}
+
+// A deleted member and the one that took over its name are both tombstoned
+// under a trashed folder. Only the last one to hold the name was there when the
+// folder was deleted.
+func TestRestoreFolderBringsBackTheLastHolderOfEachName(t *testing.T) {
+	trash := func(objectID string, revision int64) Op {
+		return Op{Type: OpTrashTree, Obj: objectID, ExpectedRevision: revision, DeletedAt: 1000, PurgeAfter: 2000}
+	}
+	uploadTo := func(parent, name string) Op {
+		return Op{Type: OpFileCommit, Parent: parent, Name: name}
+	}
+	upload := func(name string) Op { return uploadTo("d:docs", name) }
+	for _, tc := range []struct {
+		name string
+		// Projected as messages 110, 111 and so on, so an upload at index i
+		// creates f:(110+i).
+		ops        []Op
+		live, gone []string
+	}{
+		{
+			name: "file purged from the trash",
+			ops:  []Op{trash("f:101", 1), HardDeleteOp("", "f:101", 2), upload("report.txt")},
+			live: []string{"f:112", "d:sub", "f:102"}, gone: []string{"f:101"},
+		},
+		{
+			name: "file deleted through the mount",
+			ops:  []Op{HardDeleteOp("", "f:101", 1), upload("report.txt")},
+			live: []string{"f:111", "d:sub", "f:102"}, gone: []string{"f:101"},
+		},
+		{
+			name: "file deleted directly on Telegram",
+			ops:  []Op{{Type: OpTomb, Obj: "f:101"}, upload("report.txt")},
+			live: []string{"f:111", "d:sub", "f:102"}, gone: []string{"f:101"},
+		},
+		{
+			name: "file replaced twice",
+			ops: []Op{
+				HardDeleteOp("", "f:101", 1), upload("report.txt"),
+				HardDeleteOp("", "f:111", 1), upload("report.txt"),
+			},
+			live: []string{"f:113", "d:sub", "f:102"}, gone: []string{"f:101", "f:111"},
+		},
+		{
+			name: "older file renamed to a deleted one",
+			ops: []Op{
+				upload("final.txt"), HardDeleteOp("", "f:110", 1),
+				{Type: OpRelocate, Obj: "f:101", Parent: "d:docs", Name: "final.txt", ExpectedRevision: 1},
+			},
+			live: []string{"f:101", "d:sub", "f:102"}, gone: []string{"f:110"},
+		},
+		{
+			name: "file restored after an old client deleted it",
+			ops: []Op{
+				upload("final.txt"), trash("f:101", 1), {Type: OpTomb, Obj: "f:101"},
+				RestoreOp("f:101", 2, "d:docs", "report.txt"), HardDeleteOp("", "f:110", 1),
+				{Type: OpRelocate, Obj: "f:101", Parent: "d:docs", Name: "final.txt", ExpectedRevision: 3},
+			},
+			live: []string{"f:101", "d:sub", "f:102"}, gone: []string{"f:110"},
+		},
+		{
+			name: "subfolder purged from the trash",
+			ops: []Op{
+				trash("d:sub", 1), HardDeleteOp("", "d:sub", 2),
+				{Type: OpFolderCommit, Obj: "d:new", Parent: "d:docs", Name: "Sub"},
+			},
+			live: []string{"f:101", "d:new"}, gone: []string{"d:sub", "f:102"},
+		},
+		{
+			name: "subfolder deleted before the trash existed",
+			ops: []Op{
+				{Type: OpTomb, Obj: "f:102"}, {Type: OpRmdir, Obj: "d:sub"},
+				{Type: OpFolderCommit, Obj: "d:new", Parent: "d:docs", Name: "Sub"},
+			},
+			live: []string{"f:101", "d:new"}, gone: []string{"d:sub", "f:102"},
+		},
+		{
+			name: "file trashed and replaced in a purged subfolder",
+			ops: []Op{
+				trash("f:102", 1), uploadTo("d:sub", "nested.txt"), HardDeleteOp("", "d:sub", 1),
+			},
+			live: []string{"f:101", "d:sub", "f:111"}, gone: []string{"f:102"},
+		},
+		{
+			name: "file renamed over another in a purged subfolder",
+			ops: []Op{
+				uploadTo("d:sub", "draft.txt"),
+				{
+					Type: OpRelocate, Obj: "f:110", Parent: "d:sub", Name: "nested.txt", ExpectedRevision: 1,
+					Overwrite: true, DestinationObj: "f:102", ExpectedDestinationRevision: 1,
+					DeletedAt: 1000, PurgeAfter: 2000,
+				},
+				HardDeleteOp("", "d:sub", 1),
+			},
+			live: []string{"f:101", "d:sub", "f:110"}, gone: []string{"f:102"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newTestDB(t)
+			project := func(msgID int64, op Op) {
+				t.Helper()
+				if isVersionedWritableOp(op.Type) {
+					op.ProtocolVersion, op.OpID = 1, fmt.Sprintf("op-%d", msgID)
+				}
+				if op.Type == OpFileCommit {
+					op.ContentMsgID, op.FileSize = 9000+msgID, 4
+				}
+				projectTrashOp(t, db, msgID, op)
+			}
+			project(1, Op{Type: OpFolderCommit, Obj: "d:docs", Name: "Docs"})
+			project(2, Op{Type: OpFolderCommit, Obj: "d:sub", Parent: "d:docs", Name: "Sub"})
+			project(101, upload("report.txt"))
+			project(102, uploadTo("d:sub", "nested.txt"))
+			for i, op := range tc.ops {
+				project(110+int64(i), op)
+			}
+			project(130, trash("d:docs", 1))
+			project(131, RestoreOp("d:docs", 2, RootParent, "Docs"))
+
+			for _, objectID := range append(tc.live, tc.gone...) {
+				entry, ok, err := DirentByID(db, testChan, objectID)
+				if err != nil || !ok || entry.Tombstoned != slices.Contains(tc.gone, objectID) {
+					t.Errorf("%s after restore: %+v ok=%v err=%v", objectID, entry, ok, err)
+				}
+			}
+			restored := namespaceSnapshot(t, db)
+			if err := RebuildProjection(db, testChan); err != nil {
+				t.Fatalf("rebuild: %v", err)
+			}
+			if replayed := namespaceSnapshot(t, db); replayed != restored {
+				t.Fatalf("replay diverged\n got: %s\nwant: %s", replayed, restored)
+			}
+		})
+	}
+}
+
+// Without a newer owner of its name, a purged subfolder has always come back
+// with its parent. Files uploaded into it since must stay reachable when that
+// history is replayed.
+func TestRestoreFolderKeepsFilesAddedToAReturnedSubfolder(t *testing.T) {
+	db := newTestDB(t)
+	projectTrashOp(t, db, 1, Op{Type: OpMkdir, Obj: "d:docs", Name: "Docs"})
+	projectTrashOp(t, db, 2, Op{Type: OpMkdir, Obj: "d:sub", Parent: "d:docs", Name: "Sub"})
+	projectTrashOp(t, db, 3, HardDeleteOp("delete-sub", "d:sub", 1))
+	projectTrashOp(t, db, 4, Op{
+		Type: OpTrashTree, ProtocolVersion: 1, OpID: "trash-docs",
+		Obj: "d:docs", ExpectedRevision: 1, DeletedAt: 1000, PurgeAfter: 2000,
+	})
+	projectTrashOp(t, db, 5, RestoreOp("d:docs", 2, RootParent, "Docs"))
+	projectTrashOp(t, db, 101, Op{Type: OpFileUpload, Parent: "d:sub", Name: "new.txt", FileSize: 4, FileUploadTime: 1100})
+
+	if err := RebuildProjection(db, testChan); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if entry, ok, err := DirentByID(db, testChan, "d:sub"); err != nil || !ok || entry.Tombstoned {
+		t.Fatalf("folder of a live file is gone: %+v ok=%v err=%v", entry, ok, err)
+	}
+	if _, ok, err := FileByID(db, testChan, 101); err != nil || !ok {
+		t.Fatalf("uploaded file is gone: ok=%v err=%v", ok, err)
 	}
 }
 
