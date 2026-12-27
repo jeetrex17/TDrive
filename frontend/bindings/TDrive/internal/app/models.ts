@@ -176,7 +176,7 @@ export interface MountDriveView {
 
 /**
  * Scope identifies the selection the user reviewed, even if the personal
- * channel changes while the confirmation dialog is open.
+ * channel changes while Settings is open.
  */
 export interface MountEncryptionPreferenceView {
     "available": boolean;
