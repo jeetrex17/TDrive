@@ -14,6 +14,13 @@ import {
 } from './notifications';
 import { toasts } from '../ui/notifications/toast-store';
 
+// Happy DOM 21 implements Web Animations. Test the dismissal deadline
+// independently of the browser's exit animation.
+vi.mock('../ui/mobile/motion', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../ui/mobile/motion')>(),
+    prefersReducedMotion: () => true,
+}));
+
 const START_TIME = new Date('2026-01-01T00:00:00.000Z');
 
 let host: HTMLElement;
