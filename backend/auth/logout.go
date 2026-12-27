@@ -33,12 +33,15 @@ func ClearUserData(mode LogoutMode) error {
 	var files []string
 	switch mode {
 	case LogoutSoft:
-		files = []string{"session.json"}
+		return removeSavedSession(filepath.Join(dir, "session.json"))
 	case LogoutFull:
 		// The backup ledger contains source identities and local paths. Its
 		// connection is closed by the app before full logout removes all three
 		// SQLite files, including any outstanding WAL and shared-memory sidecar.
-		files = []string{"session.json", "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
+		if err := removeSavedSession(filepath.Join(dir, "session.json")); err != nil {
+			return err
+		}
+		files = []string{"config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
 	default:
 		return fmt.Errorf("auth: unknown logout mode %q", mode)
 	}

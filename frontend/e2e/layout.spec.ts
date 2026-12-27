@@ -7,6 +7,7 @@
  * "even" without being able to name them, so they are checked exactly.
  */
 
+import { signedOut } from './auth-layout';
 import { bootTDrive, byFirstArg, expect, resolves, test } from './wails-mock';
 import type { Locator, Page } from '@playwright/test';
 
@@ -131,16 +132,16 @@ test('every menu row is one height', async ({ page }) => {
     for (const item of await items.all()) near((await box(item)).height, CONTROL);
 });
 
-test('the sign-in phone field and button share one height and one width', async ({ page }) => {
-    await bootTDrive(page, { CheckLoginStatus: resolves(false), LoginPhoneNumber: resolves(null) });
+test('the country and phone controls align with the send button', async ({ page }) => {
+    await bootTDrive(page, signedOut);
     await expect(page.locator('#telegram-country')).toBeVisible();
     await settle(page);
-    // The country code and the number sit inside one framed field.
-    const field = await box(page.locator('.phone-entry'));
-    const send = await box(page.locator('.auth-form .primary-btn'));
-    near(send.height, field.height);
-    near(field.x, send.x);
-    near(field.x + field.width, send.x + send.width);
+    const country = await box(page.locator('#telegram-country'));
+    const phone = await box(page.locator('#telegram-phone'));
+    const send = await box(page.getByRole('button', { name: 'Send code', exact: true }));
+    near(send.height, phone.height);
+    near(country.x, send.x);
+    near(phone.x + phone.width, send.x + send.width);
 });
 
 test.describe('phone', () => {

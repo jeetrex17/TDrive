@@ -33,7 +33,8 @@ type EventSink interface {
 }
 
 type Service struct {
-	Events EventSink
+	Events      EventSink
+	Interactive *Interactive
 
 	codech chan string
 	passch chan string
@@ -52,9 +53,10 @@ const (
 
 func NewService(events EventSink) *Service {
 	return &Service{
-		Events: events,
-		codech: make(chan string, 1),
-		passch: make(chan string, 1),
+		Events:      events,
+		Interactive: newInteractive(events),
+		codech:      make(chan string, 1),
+		passch:      make(chan string, 1),
 	}
 }
 

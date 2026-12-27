@@ -1,5 +1,6 @@
 import {
-    CheckLoginStatus as rawCheckLoginStatus,
+    CancelLogin as rawCancelLogin,
+    CheckSessionState as rawCheckSessionState,
     CheckSystemStatus as rawCheckSystemStatus,
     LoginPhoneNumber as rawLoginPhoneNumber,
     Logout as rawLogout,
@@ -7,6 +8,7 @@ import {
     MyUserID as rawMyUserId,
     ResolveUsernames as rawResolveUsernames,
     SaveSetup as rawSaveSetup,
+    StartQRLogin as rawStartQRLogin,
     SubmitCode as rawSubmitCode,
     SubmitPassword as rawSubmitPassword,
     WaitForBackendReady as rawWaitForBackendReady,
@@ -57,20 +59,34 @@ export async function saveSetup(apiId: number, apiHash: string): Promise<string>
     return invokeBackend(rawSaveSetup, apiId, apiHash);
 }
 
-export async function loginPhoneNumber(phone: string): Promise<void> {
-    await invokeBackend(rawLoginPhoneNumber, phone);
+export type SessionState = "authorized" | "signed_out" | "legacy" | "restart_required";
+
+export async function checkSessionState(): Promise<SessionState> {
+    const state = await invokeBackend(rawCheckSessionState);
+    if (state === "authorized" || state === "signed_out" || state === "legacy" || state === "restart_required") return state;
+    throw new Error("Could not confirm your saved session. Try again.");
 }
 
-export async function submitCode(code: string): Promise<void> {
-    await invokeBackend(rawSubmitCode, code);
+export async function startQRLogin(attemptID: string): Promise<void> {
+    await invokeBackend(rawStartQRLogin, attemptID);
 }
 
-export async function submitPassword(password: string): Promise<void> {
-    await invokeBackend(rawSubmitPassword, password);
+export async function cancelLogin(attemptID: string): Promise<"canceled" | "completed" | "stale" | "review"> {
+    const result = await invokeBackend(rawCancelLogin, attemptID);
+    if (result === "canceled" || result === "completed" || result === "stale" || result === "review") return result;
+    throw new Error("Could not confirm cancellation. Try again.");
 }
 
-export async function checkLoginStatus(): Promise<boolean> {
-    return invokeBackend(rawCheckLoginStatus);
+export async function loginPhoneNumber(phone: string, attemptID: string): Promise<void> {
+    await invokeBackend(rawLoginPhoneNumber, phone, attemptID);
+}
+
+export async function submitCode(code: string, attemptID: string): Promise<void> {
+    await invokeBackend(rawSubmitCode, code, attemptID);
+}
+
+export async function submitPassword(password: string, attemptID: string): Promise<void> {
+    await invokeBackend(rawSubmitPassword, password, attemptID);
 }
 
 export async function waitForBackendReady(): Promise<void> {

@@ -44,6 +44,10 @@ export function CancelDownload(): $CancellablePromise<void> {
     return $Call.ByID(4033939734);
 }
 
+export function CancelLogin(attemptID: string): $CancellablePromise<string> {
+    return $Call.ByID(4076128667, attemptID);
+}
+
 /**
  * CancelResumableUpload abandons a job and removes only the remote parts that
  * the backend has verified belong to that job.
@@ -71,6 +75,10 @@ export function CancelUploadByID(uploadID: number): $CancellablePromise<void> {
 
 export function CheckLoginStatus(): $CancellablePromise<boolean> {
     return $Call.ByID(1805736091);
+}
+
+export function CheckSessionState(): $CancellablePromise<string> {
+    return $Call.ByID(974903125);
 }
 
 export function CheckSystemStatus(): $CancellablePromise<string> {
@@ -319,8 +327,8 @@ export function LocateMedia(msgID: number, generation: string): $CancellableProm
     return $Call.ByID(2643144062, msgID, generation);
 }
 
-export function LoginPhoneNumber(phoneNumber: string): $CancellablePromise<void> {
-    return $Call.ByID(508447178, phoneNumber);
+export function LoginPhoneNumber(phoneNumber: string, attemptID: string): $CancellablePromise<void> {
+    return $Call.ByID(508447178, phoneNumber, attemptID);
 }
 
 /**
@@ -651,12 +659,16 @@ export function ShareFile(path: string): $CancellablePromise<$models.OperationRe
     return $Call.ByID(820449561, path);
 }
 
-export function SubmitCode(code: string): $CancellablePromise<void> {
-    return $Call.ByID(2343070425, code);
+export function StartQRLogin(attemptID: string): $CancellablePromise<void> {
+    return $Call.ByID(2452910512, attemptID);
 }
 
-export function SubmitPassword(password: string): $CancellablePromise<void> {
-    return $Call.ByID(2629996429, password);
+export function SubmitCode(code: string, attemptID: string): $CancellablePromise<void> {
+    return $Call.ByID(2343070425, code, attemptID);
+}
+
+export function SubmitPassword(password: string, attemptID: string): $CancellablePromise<void> {
+    return $Call.ByID(2629996429, password, attemptID);
 }
 
 /**

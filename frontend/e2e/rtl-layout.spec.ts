@@ -1,3 +1,4 @@
+import { signedOut } from './auth-layout';
 import { FIRST_PHOTO, galleryPlans, routeRenditions } from './gallery-fixtures';
 import { bootTDrive, expect, resolves, test } from './wails-mock';
 
@@ -10,7 +11,7 @@ const fileContents = {
 };
 
 test('English sign-in keeps its language and direction on an Arabic system', async ({ page }) => {
-    await bootTDrive(page, { CheckLoginStatus: resolves(false) });
+    await bootTDrive(page, signedOut);
 
     const heading = page.getByRole('heading', { name: 'Sign in with Telegram' });
     await expect(heading).toBeVisible();

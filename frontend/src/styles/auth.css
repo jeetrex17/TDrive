@@ -1,28 +1,92 @@
 /* === AUTH SCREENS === */
-#auth-wrapper { display: flex; justify-content: center; align-items: safe center; height: 100vh; height: 100dvh; padding: 24px 16px; overflow-y: auto; background: var(--bg-dark); }
+#auth-wrapper {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: 28px;
+    height: 100vh;
+    height: 100dvh;
+    padding: 24px 16px;
+    overflow-y: auto;
+    background-color: var(--bg-dark);
+    background-image: radial-gradient(ellipse at 50% 46%,
+        var(--overlay-accent-2), color-mix(in srgb, var(--accent) 8%, transparent) 40%, transparent 76%);
+}
+
+/* Anchor each half independently so the plane stays above the form and
+   the return loop stays below it, even in a tall or compact window. */
+[data-auth-art] {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        url('../assets/images/auth-flight-top.svg') center 20% / 100% auto no-repeat,
+        url('../assets/images/auth-flight-bottom.svg') center 80% / 100% auto no-repeat;
+}
+
+:root[data-theme-appearance="light"] #auth-wrapper {
+    background-image: radial-gradient(ellipse at 50% 46%,
+        color-mix(in srgb, var(--accent) 5%, transparent), transparent 76%);
+}
+
+:root[data-theme-appearance="light"]:not(.mobile) [data-auth-art] { opacity: 0.68; }
+
+/* Secondary text on the illustrated canvas needs a little more contrast
+   than the same text on an opaque surface. */
+html.mobile #auth-wrapper,
+:root[data-theme-appearance="light"] .auth-session-note {
+    --text-muted: color-mix(in srgb, var(--color-text-muted), var(--color-text) 24%);
+}
+
+@media (max-width: 1120px) {
+    [data-auth-art] { background-position: center 10%, center 86%; }
+}
+
+/* Phones have no opaque card. Keep the drawing away from the fields. */
+html.mobile [data-auth-art] {
+    background-size: min(175%, 700px) auto;
+    background-position: right 0 top calc(var(--inset-top) + 12px), left 84%;
+    mask-image: linear-gradient(black calc(var(--inset-top) + 44px),
+        transparent calc(var(--inset-top) + 98px), transparent 58%, black 75%);
+    opacity: 0.6;
+}
+
+@media (max-height: 520px), (orientation: landscape) and (max-width: 960px) {
+    html.mobile [data-auth-art] { opacity: 0.2; }
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+    [data-auth-art] { display: none; }
+}
+
+/* A short window (or large text) scrolls the updater with the page, keeping
+   the last sign-in action available to pointer and keyboard users. */
+#auth-wrapper .auth-update-footer { position: static; order: 1; flex: none; }
+#auth-wrapper .auth-update-footer button { min-height: var(--touch-target); }
 
 .auth-box {
-    /* A plain column on the canvas: the form is the only thing on screen, so it
-       needs no card around it to be found. */
-    padding: 0; width: 340px; max-width: 100%; flex-shrink: 0; text-align: left;
+    max-width: 100%;
+    flex-shrink: 0;
+    text-align: center;
     --motion-enter-y: 4px;
     animation: tdrive-surface-enter var(--motion-med) var(--ease-enter) both;
 }
 
-.auth-welcome { text-align: center; }
-/* The form's fields and its button share one 40px height. */
-.auth-box input { min-height: 40px; }
+html:not(.mobile) .auth-box:not(.auth-welcome) {
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-soft);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+}
 
-/* Desktop sign-in: one calm centred column. The mark, heading and one line of
-   explanation are centred; fields keep a left edge for their labels; the
-   privacy line closes the column under the button. */
-html:not(.mobile) .auth-box { width: 360px; }
-/* Lifted a little above true centre, where a lone column looks centred. */
-html:not(.mobile) #auth-wrapper { padding-bottom: 8vh; }
-.auth-step-mark { display: block; width: 66px; height: auto; margin: 0 auto 24px; }
-html.mobile .auth-step-mark { display: none; }
+.auth-box input { min-height: 40px; }
+.auth-welcome { width: 360px; }
 html:not(.mobile) .auth-mark { display: block; width: 112px; height: auto; margin: 0 auto 28px; }
-html:not(.mobile) .auth-box h2 {
+html:not(.mobile) .drive-setup h2 {
     margin-bottom: 8px;
     text-align: center;
     font-size: var(--type-2xl);
@@ -30,7 +94,7 @@ html:not(.mobile) .auth-box h2 {
     text-wrap: balance;
 }
 html:not(.mobile) .auth-welcome h2 { font-size: var(--type-3xl); }
-html:not(.mobile) .auth-box .auth-intro {
+html:not(.mobile) :is(.auth-welcome, .drive-setup) .auth-intro {
     max-width: 320px;
     margin: 0 auto 28px;
     text-align: center;
@@ -39,18 +103,8 @@ html:not(.mobile) .auth-box .auth-intro {
     line-height: 1.55;
     text-wrap: pretty;
 }
-html:not(.mobile) .auth-form .auth-privacy {
-    order: 1;
-    margin: 16px 0 0;
-    text-align: center;
-    color: var(--color-text-subtle);
-    font-size: var(--type-xs);
-    line-height: 1.5;
-}
-html:not(.mobile) .auth-box .primary-btn { min-height: 40px; }
-html:not(.mobile) .auth-form .auth-field { margin-bottom: 16px; }
-html:not(.mobile) .auth-form .auth-fields .auth-field { margin-bottom: 0; }
-html:not(.mobile) .auth-form .phone-entry { margin-bottom: 0; }
+html:not(.mobile) .auth-welcome .primary-btn { min-height: 40px; }
+html:not(.mobile) .auth-single .auth-page-body > .auth-field { margin-bottom: 16px; }
 html:not(.mobile) .auth-box .code-input {
     min-height: 48px;
     text-align: center;
@@ -71,7 +125,6 @@ html:not(.mobile) .auth-helper-pill {
 
 .auth-box h2 { color: var(--color-text); margin-bottom: 0.5rem; font-size: var(--type-xl); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
 .auth-box p { color: var(--text-muted); margin-bottom: 1.5rem; font-size: var(--type-base); }
-
 
 .auth-helper-row {
     display: flex;
@@ -189,6 +242,267 @@ input:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
 .input-with-action .input-action-btn[data-state="visible"] .icon-eye-off { display: block; }
 
 
+/* === TELEGRAM SIGN-IN === */
+.auth-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+    color: var(--color-text);
+    font-size: 1.875rem;
+    font-weight: 830;
+    line-height: 1;
+    letter-spacing: -0.027em;
+}
+
+.auth-brand img { width: 64px; height: auto; }
+
+.auth-session-note {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    color: var(--text-muted);
+    font-size: 0.84375rem;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.auth-session-note svg { flex: none; }
+
+.auth-single,
+.auth-methods {
+    width: 410px;
+    padding: 38px 36px;
+    overflow-wrap: anywhere;
+}
+
+.auth-methods.dual {
+    display: grid;
+    grid-template-columns: minmax(290px, 1.26fr) 22px minmax(234px, 1fr);
+    align-items: center;
+    column-gap: clamp(34px, 3vw, 52px);
+    width: clamp(762px, 35vw + 404px, 1040px);
+    padding: clamp(44px, 5.5vh, 60px) clamp(44px, 4vw, 68px);
+    text-align: left;
+    --auth-qr-size: clamp(205px, min(8.5vw + 117px, 30vh), 270px);
+}
+
+.auth-divider {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    font-weight: 600;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+    width: 1px;
+    flex: 1;
+    background: var(--border);
+    content: '';
+}
+
+.auth-icon-box {
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    margin: 0 auto 20px;
+    border-radius: var(--radius-lg);
+    background: var(--overlay-accent-1);
+    color: var(--color-accent-text);
+}
+
+.auth-methods.dual .auth-icon-box { margin-inline: 0; }
+.auth-icon-box svg { width: 27px; height: 27px; stroke-width: 1.7; }
+
+.auth-methods h2, .auth-single h2 {
+    margin-bottom: 10px;
+    font-size: 1.6875rem;
+    line-height: 1.24;
+    font-weight: 720;
+    letter-spacing: -0.027em;
+    text-wrap: balance;
+}
+
+.auth-box h2[tabindex="-1"] { outline: none; }
+.auth-box.auth-methods .auth-intro { margin-bottom: 24px; font-size: 0.9375rem; line-height: 1.5; text-wrap: pretty; }
+
+.auth-methods .auth-form {
+    flex: 1 0 auto;
+    min-width: 0;
+}
+
+html:not(.mobile) .phone-entry {
+    display: grid;
+    grid-template-columns: minmax(108px, max-content) minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.phone-entry .auth-field { min-width: 0; }
+.phone-entry .auth-field > label {
+    margin-bottom: 7px;
+    font-size: 0.84375rem;
+    font-weight: 650;
+    line-height: 1.4;
+}
+
+html:not(.mobile) .phone-entry .country-code-trigger, html:not(.mobile) .phone-entry input {
+    min-height: 48px;
+    padding: 0 13px;
+    color: var(--color-text);
+    font-size: 0.96875rem;
+    font-weight: 550;
+}
+
+html:not(.mobile) .phone-entry .country-code-trigger { justify-content: flex-start; gap: 7px; }
+.phone-entry .country-code-trigger svg { margin-left: auto; color: var(--color-text-soft); }
+.phone-entry input::placeholder { color: var(--text-muted); font-weight: 500; }
+
+.auth-confirm {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+    text-align: left;
+    min-height: var(--touch-target);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    cursor: pointer;
+}
+
+.auth-box .auth-confirm input[type="checkbox"] {
+    width: 18px;
+    min-height: 18px;
+    flex: none;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.auth-actions .auth-alternate {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: var(--touch-target);
+    margin-top: 10px;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: var(--color-accent-text);
+}
+
+.auth-actions .secondary-btn.auth-alternate { color: var(--color-text); background: var(--overlay-neutral-1); }
+@media (hover: hover) {
+    .auth-actions .secondary-btn.auth-alternate:hover { background: var(--overlay-neutral-2); }
+}
+.auth-methods .auth-actions .primary-btn,
+.auth-single .auth-actions .primary-btn {
+    min-height: 48px;
+    margin-top: 0;
+    font-size: 0.9375rem;
+    font-weight: 720;
+}
+
+.auth-box button:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 3px;
+}
+
+/* Large desktop windows have room for larger controls as well as a wider
+   card. Single-step forms keep a shorter line length than the dual panel. */
+@media (min-width: 1200px) and (min-height: 720px) {
+    html:not(.mobile) #auth-wrapper {
+        --auth-label-size: clamp(0.875rem, 0.92vw, 1rem);
+        --auth-body-size: clamp(1rem, 1.05vw, 1.125rem);
+        --auth-qr-title: clamp(1.25rem, 1.4vw, 1.5rem);
+        --auth-qr-radius: var(--radius-xl);
+        --auth-control: clamp(50px, 3.2vw, 56px);
+        gap: var(--space-8);
+    }
+
+    html:not(.mobile) .auth-brand { font-size: clamp(1.875rem, 2vw, 2.25rem); }
+    html:not(.mobile) .auth-brand img { width: 2.03em; }
+    html:not(.mobile) .auth-box:not(.auth-welcome) { border-radius: 22px; box-shadow: var(--shadow-lg); }
+    html:not(.mobile) :is(.auth-single, .auth-methods:not(.dual)) {
+        width: clamp(440px, 30vw, 520px);
+        padding: clamp(40px, 3vw, 52px);
+    }
+    html:not(.mobile) .auth-box:not(.auth-welcome) h2 { font-size: clamp(1.75rem, 1.9vw, 2.125rem); }
+    html:not(.mobile) .auth-icon-box {
+        width: 60px;
+        height: 60px;
+        margin-bottom: var(--space-6);
+        border-radius: var(--radius-xl);
+    }
+    html:not(.mobile) .auth-icon-box svg { width: 30px; height: 30px; }
+    html:not(.mobile) .auth-methods .auth-intro { margin-bottom: var(--space-8); }
+    html:not(.mobile) :is(.auth-single, .auth-methods) :is(.auth-intro, p[role="status"]) { font-size: var(--auth-body-size); }
+    html:not(.mobile) .phone-entry {
+        grid-template-columns: minmax(clamp(108px, 7.5vw, 130px), max-content) minmax(0, 1fr);
+        gap: var(--space-3-5);
+        margin-bottom: var(--space-5);
+    }
+    html:not(.mobile) :is(.auth-field > label, .credential-row, .auth-divider, .auth-helper-label, .auth-helper-pill) {
+        font-size: var(--auth-label-size);
+    }
+    html:not(.mobile) .auth-divider { gap: var(--space-4); }
+    html:not(.mobile) .auth-field > label { margin-bottom: var(--space-2); }
+    html:not(.mobile) .auth-box :is(.country-code-trigger, .auth-field input, .auth-actions .primary-btn) {
+        min-height: var(--auth-control);
+        font-size: var(--auth-body-size);
+        border-radius: 10px;
+    }
+    html:not(.mobile) .auth-session-note { font-size: 0.9375rem; }
+    html:not(.mobile) .auth-session-note svg { width: 17px; height: 17px; }
+}
+
+:root[data-theme="daybreak"] :is(.auth-methods, .auth-single) {
+    --color-action: var(--color-accent-strong);
+    --color-action-hover: color-mix(in srgb, var(--color-action) 92%, var(--color-text));
+    --color-on-action: var(--color-surface-1);
+    --color-accent-text: var(--color-accent-strong);
+}
+
+@media (max-width: 850px) {
+    .auth-methods.dual { padding: 35px 32px; column-gap: 28px; }
+}
+
+@media (max-height: 640px), (max-width: 760px) {
+    #auth-wrapper { gap: 18px; padding-block: 14px; }
+    .auth-brand { font-size: 1.5rem; }
+    .auth-brand img { width: 50px; }
+    .auth-methods.dual { padding-block: 30px; }
+    .auth-single, .auth-methods { padding: 25px 32px; }
+}
+
+/* New attempts in narrow windows start phone-first. If a dual screen was
+   resized mid-attempt, keep its code accessible below the form. */
+@media (max-width: 760px) {
+    .auth-methods.dual {
+        width: 410px;
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 24px;
+    }
+    .auth-divider { flex-direction: row; }
+    .auth-divider::before, .auth-divider::after { width: auto; height: 1px; }
+}
+
+@media (max-width: 450px) {
+    .auth-single, .auth-methods, .auth-methods.dual { padding: 24px 18px; }
+    html:not(.mobile) .phone-entry { grid-template-columns: minmax(97px, max-content) minmax(0, 1fr); gap: 8px; }
+    html:not(.mobile) .phone-entry :is(.country-code-trigger, input) { padding-inline: 8px; }
+}
+
 /* === AUTH SCREENS ON PHONES === */
 /* The phone hosts put html.mobile on the root; nothing below applies on the
    desktop card. A step is a full-bleed page instead: the page scrolls between
@@ -206,6 +520,48 @@ html.mobile #auth-wrapper {
     display: block;
     padding: 0;
 }
+
+html.mobile .auth-brand {
+    align-self: flex-start;
+    margin-bottom: 36px;
+    gap: 8px;
+    font-size: 1.3125rem;
+}
+
+html.mobile .auth-brand img { width: 46px; }
+
+html.mobile :is(.auth-methods, .auth-single) .auth-page-body {
+    padding-top: calc(var(--inset-top) + 24px);
+    padding-inline: calc(var(--inset-left) + 18px) calc(var(--inset-right) + 18px);
+}
+
+html.mobile :is(.auth-methods, .auth-single) .auth-actions {
+    padding-inline: calc(var(--inset-left) + 18px) calc(var(--inset-right) + 18px);
+}
+
+html.mobile .auth-box:is(.auth-methods, .auth-single) h2 {
+    margin-bottom: 10px;
+    font-size: 1.5625rem;
+    line-height: 1.24;
+}
+
+html.mobile .auth-single #auth-qr-title { margin-bottom: 0; }
+html.mobile .auth-session-note { justify-content: flex-start; text-align: left; font-size: 0.8125rem; }
+
+html.mobile .auth-actions .secondary-btn.auth-alternate {
+    min-height: 50px;
+    background: var(--color-surface-1);
+    font-size: var(--type-md);
+    border-radius: var(--radius-lg);
+}
+
+html.mobile .auth-box .auth-qr-hint {
+    margin: 10px 0 0;
+    font-size: 0.8125rem;
+    text-align: center;
+}
+
+html.mobile .auth-icon-box { display: none; }
 
 html.mobile .auth-box {
     display: flex;
@@ -365,11 +721,44 @@ html.mobile .auth-box input:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
 }
-/* Inside the combined phone field the frame draws the border and the ring. */
+/* On a phone the country and number share one frame and focus ring. */
+html.mobile .phone-entry {
+    display: flex;
+    align-items: stretch;
+    min-height: 48px;
+    background: var(--color-surface-1);
+    border: 1px solid var(--color-border-soft);
+    border-radius: var(--radius-lg);
+    transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+html.mobile .phone-entry:focus-within { border-color: var(--color-accent); box-shadow: var(--focus-ring); }
+html.mobile .phone-entry.is-invalid { border-color: var(--danger); }
+html.mobile .phone-entry .country-code-trigger {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 0 10px 0 12px;
+    border: 0;
+    border-right: 1px solid var(--color-border-soft);
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+}
+html.mobile .auth-box .phone-entry .country-code-trigger:focus-visible { box-shadow: none; }
+html.mobile .phone-entry input { min-width: 0; flex: 1 1 auto; font-variant-numeric: tabular-nums; }
+
 html.mobile .auth-box .phone-entry input,
 html.mobile .auth-box .phone-entry input:focus-visible {
     background: transparent;
     border: 0;
     border-radius: 0;
     box-shadow: none;
+}
+
+/* Allow large Dynamic Type and Android text zoom a full line per control. */
+html.mobile[data-mobile-text-scale="large"] .phone-entry { flex-direction: column; }
+html.mobile[data-mobile-text-scale="large"] .phone-entry .country-code-trigger {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-soft);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }

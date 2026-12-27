@@ -133,6 +133,27 @@ native engine-construction failures still publish their cause and quit as above.
 Drive-configuration failures use drive recovery. Superseded asynchronous auth
 flows cannot open a drive after a newer flow or teardown.
 
+After API setup, `CheckSessionState` distinguishes a verified saved session,
+a confirmed sign-out and an older drive that needs phone recovery. A failed
+session check offers retry and keeps the saved session intact. The desktop
+login shows phone and QR together. Mobile opens the phone form and starts a
+QR attempt only on request. Telegram supplies the expiry for each code.
+Hiding the page clears the displayed code and cancels a pending scan.
+Phone code entry stays active while the user switches apps.
+
+[Interactive login](../../backend/services/auth/interactive.go) owns one GUI
+attempt at a time. The webview supplies an attempt ID with each request and
+ignores events for older IDs. Switching methods waits for cancellation or
+a completed login. The [Telegram client](../../backend/auth/interactive.go)
+stages the new session in memory. The verified user must match the owner in
+`config.json` before the private session file is replaced or authenticated
+work starts. For older profiles without an owner ID, TDrive checks that the
+saved session owns the broadcast channel in primary or archived dialogs.
+If signed out, the user must sign in by phone for that check. Soft logout
+preserves the binding. Full logout removes it with the drive configuration.
+If the process survives logout, the webview asks the user to reopen TDrive
+so the next sign-in starts with a fresh engine.
+
 `AppRoot` chooses the desktop or mobile shell when startup finishes, after the
 bridge can identify the platform, and keeps that choice for the session.
 [`FeatureLayer`](../../frontend/src/ui/app/FeatureLayer.svelte) connects feature

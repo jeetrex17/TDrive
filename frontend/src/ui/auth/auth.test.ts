@@ -57,8 +57,11 @@ describe('AuthScreens', () => {
         expect(body).toContain('name="api-hash"');
         expect(body).toContain('type="password"');
         expect(body).toContain('my.telegram.org/apps');
-        expect(body).toContain("private app-data folder on this device");
-        expect(body).toContain('no analytics or external tracking');
+        expect(body).toContain('Get API credentials');
+        expect(body).toContain('Credentials are saved locally.');
+        expect(body).toContain('Continue');
+        expect(body).not.toContain('no analytics or external tracking');
+        expect(body).not.toContain('Save configuration');
         expect(body).toContain('type="submit"');
     });
 
@@ -116,14 +119,16 @@ describe('AuthScreens', () => {
         expect(body).not.toContain('<form');
     });
 
-    it('keeps phone-only markup off the desktop card but links my.telegram.org', () => {
+    it('keeps mobile keyboard hints off desktop and offers credential help and an API hash reveal', () => {
         welcomeSeen.set(true);
         showAuthView('setup');
         const { body } = render(AuthScreens, { props });
         expect(body).not.toContain('auth-welcome');
         expect(body).not.toContain('enterkeyhint');
-        expect(body).not.toContain('input-with-action');
-        expect(body).toContain('auth-inline-link');
+        expect(body).toContain('Show API hash');
+        expect(body).toContain('auth-brand');
+        expect(body).toContain('Get API credentials');
+        expect(body).toContain('my.telegram.org/apps');
         expect(body).toContain('auth-page-body');
         expect(body).toContain('auth-actions');
     });

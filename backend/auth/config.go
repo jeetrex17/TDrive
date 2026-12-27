@@ -17,12 +17,19 @@ var ErrConfigInvalid = errors.New("invalid personal drive config")
 
 type ChannelS struct {
 	ChannelID int64 `json:"channel_id"`
+	OwnerID   int64 `json:"owner_id,omitempty"`
 }
 
 func SaveConfig(id int64) error {
-	channel := ChannelS{
-		ChannelID: id,
+	// Drive selection also serves as explicit recovery for malformed configs.
+	current, err := LoadDriveConfig()
+	if err != nil && !errors.Is(err, ErrConfigInvalid) {
+		return err
 	}
+	return saveDriveConfig(ChannelS{ChannelID: id, OwnerID: current.OwnerID})
+}
+
+func saveDriveConfig(channel ChannelS) error {
 	jsonData, err := json.MarshalIndent(channel, "", " ")
 	if err != nil {
 		return err
@@ -41,9 +48,14 @@ func SaveConfig(id int64) error {
 }
 
 func LoadConfig() (int64, error) {
+	cfg, err := LoadDriveConfig()
+	return cfg.ChannelID, err
+}
+
+func LoadDriveConfig() (ChannelS, error) {
 	dir, err := datadir.Dir()
 	if err != nil {
-		return 0, fmt.Errorf("error getting config dir: %v", err)
+		return ChannelS{}, fmt.Errorf("error getting config dir: %v", err)
 	}
 
 	path := filepath.Join(dir, "config.json")
@@ -51,16 +63,19 @@ func LoadConfig() (int64, error) {
 	file, err := os.ReadFile(path)
 
 	if os.IsNotExist(err) {
-		return 0, nil
+		return ChannelS{}, nil
 	}
 
 	if err != nil {
-		return 0, fmt.Errorf("read config: %w", err)
+		return ChannelS{}, fmt.Errorf("read config: %w", err)
 	}
 
 	channels := ChannelS{}
 	if err := json.Unmarshal(file, &channels); err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrConfigInvalid, err)
+		return ChannelS{}, fmt.Errorf("%w: %v", ErrConfigInvalid, err)
 	}
-	return channels.ChannelID, nil
+	if channels.OwnerID < 0 || channels.ChannelID < 0 {
+		return ChannelS{}, ErrConfigInvalid
+	}
+	return channels, nil
 }

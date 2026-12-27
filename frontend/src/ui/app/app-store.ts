@@ -1,7 +1,7 @@
 import { derived, writable, type Readable } from 'svelte/store';
 import type { AppError } from '../../modules/errors';
 
-export type AuthScreen = 'setup' | 'phone' | 'code' | 'password' | 'drive';
+export type AuthScreen = 'setup' | 'phone' | 'qr' | 'code' | 'password' | 'drive' | 'session-error' | 'signed-out';
 
 export interface AppLifecycle {
     start(): Promise<void>;

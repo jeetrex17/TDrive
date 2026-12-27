@@ -1,6 +1,5 @@
 <script lang="ts">
     import CheckIcon from '@lucide/svelte/icons/check';
-    import tdriveLogo from '../../assets/images/tdrive-logo.png';
     import PlusIcon from '@lucide/svelte/icons/plus';
     import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
     import { isMobilePlatform } from '../../api';
@@ -204,7 +203,6 @@
 
 <section class="auth-box drive-setup" aria-labelledby="drive-setup-title">
     <div class="auth-page-body">
-        <img class="auth-step-mark" src={tdriveLogo} alt="" width="66" height="42" />
         <h2 id="drive-setup-title">Choose your TDrive</h2>
         <p class="auth-intro">This device has no saved drive yet. Pick the Telegram channel that holds your files, or start a new one.</p>
 
@@ -320,12 +318,22 @@
 </section>
 
 <style>
-    /* The sign-in column, a little wider for channel names. */
+    /* Keep the action area reachable when a long list shares the window
+       with the sign-in masthead and an expanded confirmation. */
     .drive-setup {
-        width: min(400px, calc(100vw - 32px));
+        width: clamp(460px, 32vw, 560px);
         max-height: calc(100vh - 48px);
-        padding: 0;
+        padding: 2.25rem 2rem;
         overflow: auto;
+    }
+    :global(html:not(.mobile)) .drive-setup {
+        display: flex;
+        flex-direction: column;
+        flex-shrink: 1;
+    }
+    :global(html:not(.mobile)) .drive-list { min-height: 4rem; }
+    @media (max-height: 700px) {
+        :global(html:not(.mobile)) .drive-setup { padding-block: 1.5rem; }
     }
     :global(html:not(.mobile)) .drive-setup .auth-intro { max-width: 380px; }
 

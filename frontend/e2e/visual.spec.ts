@@ -9,6 +9,7 @@
  *   npx playwright test e2e/visual.spec.ts --project=webkit-media --update-snapshots
  */
 
+import { currentQR, showQRFrame, signedOut } from './auth-layout';
 import { bootTDrive, byFirstArg, expect, resolves, test } from './wails-mock';
 import { FIRST_PHOTO, SECOND_PHOTO, galleryPlans, routeRenditions } from './gallery-fixtures';
 import type { Page } from '@playwright/test';
@@ -87,7 +88,8 @@ test('desktop media grid', async ({ page }) => {
 
 test('desktop sign-in', async ({ page }) => {
     await prepare(page);
-    await bootTDrive(page, { CheckLoginStatus: resolves(false), LoginPhoneNumber: resolves(null) });
+    const mock = await bootTDrive(page, signedOut);
+    await showQRFrame(page, mock, await currentQR(mock));
     await expect(page.locator('#telegram-country')).toBeVisible();
     await settle(page);
     await expect(page).toHaveScreenshot('desktop-sign-in.png');

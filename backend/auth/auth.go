@@ -121,23 +121,33 @@ func ConnectWithOptions(options telegram.Options) (*telegram.Client, error) {
 		return nil, fmt.Errorf("API credentials are not configured")
 	}
 
+	options.SessionStorage, err = savedSessionStorage()
+	if err != nil {
+		return nil, err
+	}
+	return telegram.NewClient(creds.APIID, creds.APIHash, options), nil
+}
+
+func savedSessionStorage() (*privateSessionStorage, error) {
 	dir, err := datadir.Dir()
 	if err != nil {
-		return nil, fmt.Errorf("error getting config dir for session: %v", err)
+		return nil, fmt.Errorf("error getting config dir for session: %w", err)
 	}
 
+	sessionFile.Lock()
+	defer sessionFile.Unlock()
 	sessionPath := filepath.Join(dir, "session.json")
 	if err := os.Chmod(sessionPath, privateFileMode); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("could not secure session file: %w", err)
 	}
 
-	options.SessionStorage = &privateSessionStorage{path: sessionPath}
-	tgclient := telegram.NewClient(creds.APIID, creds.APIHash, options)
-
-	return tgclient, nil
+	return &privateSessionStorage{path: sessionPath, generation: sessionFile.generation}, nil
 }
 
 func CheckLogin(ctx context.Context) (bool, error) {
+	if bound, ready, err := daemonSession(ctx, SavedSessionUser); err != nil || bound {
+		return ready, err
+	}
 	client, err := Connect()
 	if err != nil {
 		return false, err
@@ -167,6 +177,17 @@ func CheckLogin(ctx context.Context) (bool, error) {
 // hash and re-prompts on an invalid code, so a mistyped code can be corrected
 // without requesting (and waiting for) a brand-new code.
 func StartLogin(ctx context.Context, client *telegram.Client, ch getChannel, phone string) error {
+	bound, ready, err := daemonSession(ctx, SavedSessionUser)
+	if err != nil || ready {
+		return err
+	}
+	if bound {
+		creds, err := loginCredentials()
+		if err != nil {
+			return err
+		}
+		return newInteractiveLogin(creds, false).runDaemon(ctx, phone, ch)
+	}
 	return client.Run(ctx, func(ctx context.Context) error {
 		ac := client.Auth()
 
@@ -178,53 +199,61 @@ func StartLogin(ctx context.Context, client *telegram.Client, ch getChannel, pho
 			return nil
 		}
 
-		sent, err := ac.SendCode(ctx, phone, auth.SendCodeOptions{})
-		if err != nil {
-			return err
+		_, err = signInPhone(ctx, ac, ch, phone)
+		if errors.Is(err, auth.ErrPasswordAuthNeeded) {
+			_, err = signInWithPassword(ctx, ch, client.API().AccountGetPassword, ac.Password, nil)
 		}
-		sentCode, ok := sent.(*tg.AuthSentCode)
-		if !ok {
-			return fmt.Errorf("unexpected sent-code type %T", sent)
-		}
-		codeHash := sentCode.PhoneCodeHash
-
-		for {
-			code, err := ch.WaitCode(ctx)
-			if err != nil {
-				return err
-			}
-
-			_, err = ac.SignIn(ctx, phone, code, codeHash)
-			switch {
-			case err == nil:
-				return nil
-			case errors.Is(err, auth.ErrPasswordAuthNeeded):
-				return signInWithPassword(ctx, client, ch)
-			case tgerr.Is(err, "PHONE_CODE_INVALID", "PHONE_CODE_EMPTY"):
-				// Retryable: the code hash is still valid, just ask again.
-				ch.CodeRejected()
-				continue
-			default:
-				// Terminal (expired code, unregistered number, flood, ...).
-				return err
-			}
-		}
+		return err
 	})
 }
 
-// signInWithPassword completes a 2FA login. The hint is best-effort: failing to
-// fetch it must not block the password prompt.
-func signInWithPassword(ctx context.Context, client *telegram.Client, ch getChannel) error {
+type phoneClient interface {
+	SendCode(context.Context, string, auth.SendCodeOptions) (tg.AuthSentCodeClass, error)
+	SignIn(context.Context, string, string, string) (*tg.AuthAuthorization, error)
+}
+
+func signInPhone(ctx context.Context, ac phoneClient, ch getChannel, phone string) (*tg.AuthAuthorization, error) {
+	sent, err := ac.SendCode(ctx, phone, auth.SendCodeOptions{})
+	if err != nil {
+		return nil, err
+	}
+	sentCode, ok := sent.(*tg.AuthSentCode)
+	if !ok {
+		return nil, fmt.Errorf("unexpected sent-code type %T", sent)
+	}
+	for {
+		code, err := ch.WaitCode(ctx)
+		if err != nil {
+			return nil, err
+		}
+		proof, err := ac.SignIn(ctx, phone, code, sentCode.PhoneCodeHash)
+		if !tgerr.Is(err, "PHONE_CODE_INVALID", "PHONE_CODE_EMPTY") {
+			return proof, err
+		}
+		ch.CodeRejected()
+	}
+}
+
+// The hint is best-effort. Only the GUI supplies a rejection callback and
+// retries on the same live client. The daemon still submits a password once.
+func signInWithPassword(ctx context.Context, ch getChannel,
+	getHint func(context.Context) (*tg.AccountPassword, error),
+	submit func(context.Context, string) (*tg.AuthAuthorization, error),
+	rejected func(),
+) (*tg.AuthAuthorization, error) {
 	hint := "NO HINT found"
-	if passObj, err := client.API().AccountGetPassword(ctx); err == nil && passObj.Hint != "" {
+	if passObj, err := getHint(ctx); err == nil && passObj.Hint != "" {
 		hint = "Hint : " + passObj.Hint
 	}
-
-	password, err := ch.WaitPassword(ctx, hint)
-	if err != nil {
-		return err
+	for {
+		password, err := ch.WaitPassword(ctx, hint)
+		if err != nil {
+			return nil, err
+		}
+		proof, err := submit(ctx, password)
+		if rejected == nil || !errors.Is(err, auth.ErrPasswordInvalid) {
+			return proof, err
+		}
+		rejected()
 	}
-
-	_, err = client.Auth().Password(ctx, password)
-	return err
 }

@@ -1,3 +1,4 @@
+import { signedOut } from './auth-layout';
 import {
     bootTDrive,
     galleryPage,
@@ -37,24 +38,28 @@ declare global {
 
 test('auth advances through the public login surface and handles runtime errors', async ({ page }) => {
     const mock = await bootTDrive(page, {
-        CheckLoginStatus: resolves(false),
+        ...signedOut,
         LoginPhoneNumber: resolves(null),
+        SubmitCode: resolves(null),
     });
+    await expect(page.getByRole('heading', { name: 'Sign in with Telegram' })).toBeFocused();
 
-    const phone = page.getByRole('textbox', { name: 'Phone number' });
-    await expect(page.getByRole('heading', { name: 'Sign in with Telegram' })).toBeVisible();
-    await expect(phone).toBeFocused();
-
-    await phone.fill('+1 555 0100');
+    await page.getByRole('textbox', { name: 'Phone number' }).fill('+1 555 0100');
     await page.getByRole('button', { name: 'Send code' }).click();
     await expect(page.getByRole('heading', { name: 'Enter the login code' })).toBeVisible();
     await expect(page.getByText('+15550100')).toBeVisible();
-    expect(await mock.calls('LoginPhoneNumber')).toMatchObject([
-        { args: ['+15550100'], state: 'fulfilled' },
-    ]);
-
-    await mock.emit('login-code-invalid');
+    const calls = await mock.calls('LoginPhoneNumber');
+    expect(calls).toMatchObject([{ args: ['+15550100', expect.any(String)], state: 'fulfilled' }]);
+    const id = calls[0].args[1];
+    const code = page.getByLabel('Login code', { exact: true });
+    await expect(code).toBeFocused();
+    await code.fill('12345');
+    await page.getByRole('button', { name: 'Verify', exact: true }).click();
+    await expect.poll(() => mock.calls('SubmitCode')).toMatchObject([{ args: ['12345', id] }]);
+    await mock.emit('login-code-invalid', true, id);
     await expect(page.locator('#code-error')).toContainText('That code was incorrect');
+    await expect(code).toHaveValue('12345');
+    await expect(code).toBeEnabled();
 });
 
 test('dashboard renders normalized first-party drive and file data', async ({ page }) => {
@@ -657,7 +662,7 @@ test('saved-drive startup waits for the backend on Android', async ({ page }) =>
     await expect.poll(async () => (await mock.calls('WaitForBackendReady'))[0]?.state).toBe('pending');
     await expect(page.getByRole('status')).toBeVisible();
     expect(await mock.calls('CheckSystemStatus')).toHaveLength(0);
-    expect(await mock.calls('CheckLoginStatus')).toHaveLength(0);
+    expect(await mock.calls('CheckSessionState')).toHaveLength(0);
     expect(await mock.calls('PreparePersonalDrive')).toHaveLength(0);
     await expect(page.getByRole('heading', { name: 'Choose your TDrive' })).toHaveCount(0);
 
@@ -679,13 +684,13 @@ test('a rejected backend readiness call shows startup recovery', async ({ page }
     await expect(recovery.getByRole('button', { name: 'Reload TDrive' })).toBeVisible();
     await recovery.getByText('Technical details').click();
     await expect(recovery).toContainText('database permission denied');
-    expect(await mock.calls('CheckLoginStatus')).toHaveLength(0);
+    expect(await mock.calls('CheckSessionState')).toHaveLength(0);
     expect(await mock.calls('PreparePersonalDrive')).toHaveLength(0);
 });
 
 test('prefers-reduced-motion disables entrance motion in Chromium', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await bootTDrive(page, { CheckLoginStatus: resolves(false) });
+    await bootTDrive(page, signedOut);
 
     const motion = await page.locator('.auth-box').evaluate((element) => {
         const style = getComputedStyle(element);
