@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 
@@ -162,13 +163,18 @@ func TestStagedUploadSourceRetainedAcrossAccountsUntilEveryJobCompletes(t *testi
 	svc, db, _, _ := newTestService(t)
 	svc.CacheNamespace = "account-one"
 	path := writeTempFile(t, "eight123")
+	source, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
 	plan := uploadPartPlan{partSize: 4, partCount: 2}
-	first, err := svc.createUploadJob(t.Context(), path, "first.bin", projection.RootParent, 8, personalChannelID, 7, plan, tgclient.InputPeer{ChannelID: personalChannelID})
+	first, err := svc.createUploadJob(t.Context(), source, "first.bin", projection.RootParent, 8, personalChannelID, 7, plan, tgclient.InputPeer{ChannelID: personalChannelID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	other := &Service{DB: db, TG: svc.TG, CacheNamespace: "account-two"}
-	second, err := other.createUploadJob(t.Context(), path, "second.bin", projection.RootParent, 8, sharedChannelID, 8, plan, tgclient.InputPeer{ChannelID: sharedChannelID})
+	second, err := other.createUploadJob(t.Context(), source, "second.bin", projection.RootParent, 8, sharedChannelID, 8, plan, tgclient.InputPeer{ChannelID: sharedChannelID})
 	if err != nil {
 		t.Fatal(err)
 	}

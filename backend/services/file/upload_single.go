@@ -106,7 +106,7 @@ func (s *Service) uploadSingleWithObserver(ctx context.Context, uploadID int, fi
 	// avoiding the duplicate start event that used to be emitted at two layers.
 	observer.Started(uploadID, filename, uploadByteSize(plaintextSize, wantEncrypted), parentID)
 	slog.Debug("file: uploading", "channel_id", channelID, "name", filename, "size", plaintextSize, "encrypt", wantEncrypted, "parent_id", parentID)
-	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, filePath, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumable)
+	meta, op, header, err := s.uploadVisibleSource(ctx, uploadID, source, plainFile, filename, plaintextSize, parentID, channelID, wantEncrypted, peer, observer, resumable)
 	if err != nil {
 		slog.Error("file: upload failed", "channel_id", channelID, "name", filename, "size", plaintextSize, "error", err)
 	} else {

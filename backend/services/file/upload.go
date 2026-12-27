@@ -312,7 +312,7 @@ func (s *Service) projectUploaded(channelID, actorID int64, uploaded []uploadedR
 // uploadVisibleSource is the compatibility path used by the existing GUI/CLI
 // uploader. Keeping the source boundary seekable lets staged-file callers use
 // the same single/multipart planning without coupling the core to local paths.
-func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source io.ReadSeeker, sourcePath, filename string, plaintextSize int64, parentID string, channelID int64, wantEncrypted bool, peer tgclient.InputPeer, observer uploadObserver, resumable bool) (Metadata, projection.Op, string, error) {
+func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source io.ReadSeeker, sourceFile *os.File, filename string, plaintextSize int64, parentID string, channelID int64, wantEncrypted bool, peer tgclient.InputPeer, observer uploadObserver, resumable bool) (Metadata, projection.Op, string, error) {
 	if err := validateSeekableSize(source, plaintextSize); err != nil {
 		return Metadata{}, projection.Op{}, "", err
 	}
@@ -336,8 +336,8 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 	}
 
 	if multipart {
-		if resumable && !wantEncrypted && sourcePath != "" && plaintextSize > s.minResumableUploadBytes() {
-			return s.startResumableUpload(ctx, uploadID, sourcePath, filename, plaintextSize, parent, channelID, peer, observer)
+		if resumable && !wantEncrypted && plaintextSize > s.minResumableUploadBytes() {
+			return s.startResumableUpload(ctx, uploadID, sourceFile, filename, plaintextSize, parent, channelID, peer, observer)
 		}
 		// uploadMultipart sends the parts, projects them, and emits the manifest
 		// (the commit point) itself. Success returns an empty op; if Telegram
@@ -386,26 +386,8 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 
 	s.warnf("Starting upload: %s\n", filename)
 
-	var (
-		lastProgress = time.Now()
-		progressMu   sync.Mutex
-	)
-	onProgress := func(sent, total int64) {
-		progressMu.Lock()
-		defer progressMu.Unlock()
-		if time.Since(lastProgress) <= 100*time.Millisecond {
-			return
-		}
-		percent := 0.0
-		if total > 0 {
-			percent = (float64(sent) / float64(total)) * 100
-			if percent > 100 {
-				percent = 100
-			}
-		}
-		observer.Progress(uploadID, percent)
-		lastProgress = time.Now()
-	}
+	progress := uploadProgress{observer: observer, id: &uploadID, size: uploadSize}
+	onProgress := progress.part(0, uploadSize)
 	var result tgclient.SendFileResult
 	idempotentSend := supportsIdempotentSends(s.TG)
 	sendRandomID := int64(0)
@@ -425,7 +407,7 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 		switch {
 		case thumbnail.IsImage(filename):
 			documentThumb, _ = thumbnail.GenerateLocal(ctx, source, 320)
-		case thumbnail.IsVideo(filename) && sourcePath != "":
+		case thumbnail.IsVideo(filename) && sourceFile.Name() != "":
 			// A poster comes from the path rather than the reader, because the
 			// decoder behind it is a separate process. It is drawn before any
 			// body bytes leave, so the window in which the file could be
@@ -435,7 +417,7 @@ func (s *Service) uploadVisibleSource(ctx context.Context, uploadID int, source 
 			// A failure here is ordinary: plenty of videos have no decodable
 			// frame, and one without a poster is published exactly as it was
 			// before posters existed.
-			documentThumb, _ = thumbnail.GenerateVideoPoster(ctx, sourcePath, 320)
+			documentThumb, _ = thumbnail.GenerateVideoPoster(ctx, sourceFile.Name(), 320)
 		}
 		if len(documentThumb) > 200*1024 {
 			documentThumb = nil
@@ -597,10 +579,7 @@ func (s *Service) uploadMultipart(ctx context.Context, uploadID int, plainFile i
 		_ = projection.DeleteFileParts(s.DB, channelID, uploadUUID)
 	}
 
-	var (
-		progressMu   sync.Mutex
-		lastProgress = time.Now()
-	)
+	progress := uploadProgress{observer: observer, id: &uploadID, size: storedSize}
 	for i := 0; i < numParts; i++ {
 		if err := ctx.Err(); err != nil {
 			abort()
@@ -638,22 +617,7 @@ func (s *Service) uploadMultipart(ctx context.Context, uploadID int, plainFile i
 				_ = os.Remove(stagedPart.Name())
 			}
 		}
-		onProgress := func(sent, total int64) {
-			progressMu.Lock()
-			defer progressMu.Unlock()
-			if time.Since(lastProgress) <= 100*time.Millisecond {
-				return
-			}
-			percent := 0.0
-			if storedSize > 0 {
-				percent = float64(partBase+sent) / float64(storedSize) * 100
-				if percent > 100 {
-					percent = 100
-				}
-			}
-			observer.Progress(uploadID, percent)
-			lastProgress = time.Now()
-		}
+		onProgress := progress.part(partBase, partLen)
 		var result tgclient.SendFileResult
 		sendRandomID, err := tgclient.StableRandomID(uploadUUID, fmt.Sprintf("part:%d", i))
 		if err != nil {
