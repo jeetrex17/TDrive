@@ -20,6 +20,7 @@ import {
     cancelTransfersInDirection,
     clearHistory,
     markTransferDone,
+    linkResumableUpload,
     cancelUploadFile,
     pauseRunningTransfers,
     pushQueuedTransfer,
@@ -34,7 +35,9 @@ import {
     type TransferEvent,
 } from '../ui/notifications/notif-store';
 import { downloadSharePaths, rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
+import { etaSeconds, transferDetail } from '../ui/notifications/transfer-view';
 import { state } from '../state';
+import { resetUploadRates } from './upload-rate';
 import { closeActivity } from '../ui/notifications/activity-store';
 
 
@@ -372,5 +375,183 @@ describe('notif-bell', () => {
         const events = get(historyEvents);
         expect(events).toHaveLength(100);
         expect((events[0] as { title: string }).title).toBe('event 119');
+    });
+});
+
+describe('upload estimates', () => {
+    const upload = { id: 'batch', direction: 'up' } as const;
+    const row = () => get(historyEvents)[0] as TransferEvent;
+    const mib = 1024 * 1024;
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => {
+        resetUploadRates();
+        vi.useRealTimers();
+    });
+
+    it('uses acknowledged byte deltas for both figures and drops stale rates without another event', () => {
+        const tick = (sent: number) => updateTransferProgress({ ...upload, bytes: sent * mib, progress: sent / 18 });
+        pushTransferStart({ ...upload, total: 1_800 * mib });
+        vi.advanceTimersByTime(597_000);
+        tick(94);
+        vi.advanceTimersByTime(2_750);
+        tick(95);
+        vi.advanceTimersByTime(125);
+        tick(97.5);
+        vi.advanceTimersByTime(125);
+        tick(100);
+        // 6 MiB in 3 seconds. Neither the ten minutes since start nor
+        // the 20 MiB/s of the last two bursts describe the current pace.
+        expect(row().speed).toBe(2 * mib);
+        expect(etaSeconds(row())).toBe(850);
+        expect(transferDetail(row())).toContain('15 min left · 2 MB/s');
+
+        vi.advanceTimersByTime(2_000);
+        tick(80); // A retry below the high-water mark cannot keep the speed alive.
+        vi.advanceTimersByTime(1_500);
+        expect(row()).toMatchObject({ bytes: 100 * mib, speed: 0 });
+        expect(etaSeconds(row())).toBeNull();
+
+        tick(90); // A replay after the idle timeout must not seed the next window.
+        vi.advanceTimersByTime(1_000);
+        tick(105);
+        expect(row().speed).toBe(0);
+        vi.advanceTimersByTime(1);
+        tick(110);
+        expect(row().speed).toBe(0);
+        vi.advanceTimersByTime(999);
+        tick(115);
+        expect(row().speed).toBe(10 * mib);
+        markTransferDone({ ...upload, status: 'failed' });
+        expect(row().speed).toBe(0);
+    });
+
+    it('refreshes a changed ETA even if bytes, speed and the percentage round to the same figures', () => {
+        const tick = (sent: number) => updateTransferProgress({ ...upload, bytes: sent * mib, progress: sent * 100 / 20_480 });
+        const detail = () => transferDetail(row());
+        pushTransferStart({ ...upload, total: 20_480 * mib });
+        tick(10_278);
+        vi.advanceTimersByTime(1_000);
+        tick(10_279);
+        expect(detail()).toBe('10 of 20 GB · 2 hr 51 min left · 1 MB/s');
+        vi.advanceTimersByTime(1_000);
+        tick(10_280);
+        expect(detail()).toBe('10 of 20 GB · 2 hr 50 min left · 1 MB/s');
+        markTransferDone(upload);
+    });
+
+    it('measures slow uploads that acknowledge one 512 KiB part every four seconds', () => {
+        const part = 512 * 1024;
+        pushTransferStart({ ...upload, total: 10 * part });
+        for (let n = 1; n <= 3; n++) {
+            vi.advanceTimersByTime(4_000);
+            updateTransferProgress({ ...upload, progress: n * 10 });
+            if (n > 1) expect(row().speed).toBe(128 * 1024);
+        }
+        expect(etaSeconds(row())).toBe(28);
+        vi.advanceTimersByTime(3_500);
+        expect(row().speed).toBe(128 * 1024);
+        vi.advanceTimersByTime(5_000);
+        expect(row().speed).toBe(0);
+        expect(etaSeconds(row())).toBeNull();
+    });
+
+    it('keeps the download sampler independent of a resumed upload with the same id', () => {
+        const up = { id: 8, direction: 'up' } as const;
+        const down = { id: 8, direction: 'down' } as const;
+        pushTransferStart(down);
+        updateTransferProgress({ ...down, progress: 0 });
+        pushTransferStart({ ...up, total: 1_000 });
+        linkResumableUpload(8, 'job-id');
+        updateTransferProgress({ ...up, progress: 50 });
+        updateTransferProgress({ ...down, total: 1_000, progress: 10 });
+        vi.advanceTimersByTime(1_000);
+        updateTransferProgress({ ...up, progress: 60 });
+        updateTransferProgress({ ...down, progress: 30 });
+        expect(get(historyEvents)).toMatchObject([
+            { speed: 100, resumableJobId: 'job-id' }, { speed: 200 },
+        ]);
+        vi.advanceTimersByTime(2_000);
+        updateTransferProgress({ ...down, progress: 50 });
+        vi.advanceTimersByTime(1_500);
+        expect(get(historyEvents)).toMatchObject([
+            { speed: 0, resumableJobId: 'job-id' }, { speed: 160 },
+        ]);
+        markTransferDone(up);
+        pushTransferStart(up);
+        expect(get(historyEvents)[0]).not.toHaveProperty('resumableJobId');
+    });
+
+    it('skips redundant redraws when active files report the same figures', () => {
+        const item = { key: '0', name: 'a.jpg', total: 0, progress: 0 };
+        pushTransferStart(upload);
+        const stop = historyEvents.subscribe(() => { writes += 1; });
+        try {
+            writes = 0;
+            updateTransferProgress({ ...upload, progress: 0, items: [item] });
+            updateTransferProgress({ ...upload, progress: 0, items: [{ ...item, progress: 0.01 }] });
+            expect(writes).toBe(1);
+            updateTransferProgress({ ...upload, progress: 0, items: [] });
+            expect(writes).toBe(2);
+        } finally {
+            stop();
+        }
+    });
+
+    it('drops an obsolete plan until the actual upload totals are known', () => {
+        pushTransferStart({ ...upload, total: 1_000 });
+        updateTransferProgress({ ...upload, progress: 80, bytes: 800 });
+        vi.advanceTimersByTime(1_000);
+        updateTransferProgress({ ...upload, progress: 40, bytes: 1_200, total: 0 });
+        expect(row()).toMatchObject({ progress: 40, total: 0, bytes: 1_200, speed: 400 });
+        expect(etaSeconds(row())).toBeNull();
+        updateTransferProgress({ ...upload, progress: 30, bytes: 1_200, total: 4_000 });
+        expect(row()).toMatchObject({ progress: 30, total: 4_000, bytes: 1_200, speed: 400 });
+        expect(etaSeconds(row())).toBe(7);
+        markTransferDone(upload);
+    });
+
+    it('drops old samples as the upload speeds up and clears the rate on teardown', () => {
+        pushTransferStart({ ...upload, total: 10_000 });
+        for (const progress of [1, 2, 4, 6, 8]) {
+            vi.advanceTimersByTime(1_000);
+            updateTransferProgress({ ...upload, progress });
+        }
+        expect(row().speed).toBe(200);
+        resetUploadRates();
+        expect(row().speed).toBe(0);
+        vi.advanceTimersByTime(1_000);
+        updateTransferProgress({ ...upload, progress: 9 });
+        expect(row().speed).toBe(0);
+        vi.advanceTimersByTime(1_000);
+        updateTransferProgress({ ...upload, progress: 10 });
+        expect(row().speed).toBe(100);
+        cancelTransfersInDirection('up');
+        expect(row()).toMatchObject({ status: 'canceling', speed: 0 });
+    });
+
+    it('resets upload samples across a pause and a reused transfer id', () => {
+        const tick = (bytes: number) => updateTransferProgress({ ...upload, bytes, progress: bytes / 100 });
+        pushTransferStart({ ...upload, total: 10_000 });
+        tick(100);
+        vi.advanceTimersByTime(1_000);
+        tick(200);
+        expect(row().speed).toBe(100);
+        pauseRunningTransfers();
+        tick(200);
+        expect(row()).toMatchObject({ speed: 0, status: 'paused' });
+        vi.advanceTimersByTime(1_000);
+        tick(300);
+        expect(row().speed).toBe(0);
+        pushTransferStart({ ...upload, total: 20_000 });
+        vi.advanceTimersByTime(1_000);
+        tick(900);
+        expect(row().speed).toBe(0);
+        vi.advanceTimersByTime(1_000);
+        tick(1_200);
+        expect(row().speed).toBe(300);
+        tick(20_000);
+        expect(row().speed).toBe(0);
+        markTransferDone(upload);
     });
 });

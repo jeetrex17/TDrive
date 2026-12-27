@@ -11,6 +11,8 @@ export interface ImportProgress {
     progress: number;
     /** Bytes the import has actually sent, partial files included. */
     bytes: number;
+    /** Reliable aggregate size, or zero while the import is still discovering it. */
+    totalBytes: number;
     /** The files uploading right now; activeCount says how many there are in all. */
     active: readonly TransferItem[];
     activeCount: number;
@@ -24,12 +26,14 @@ export interface ImportProgressSnapshot {
     conflictsSkipped?: unknown;
     progress?: unknown;
     bytes?: unknown;
+    acknowledgedBytes?: unknown;
+    totalBytes?: unknown;
     active?: unknown;
     activeCount?: unknown;
 }
 
 export function createImportProgress(): ImportProgress {
-    return { total: 0, done: 0, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, active: [], activeCount: 0 };
+    return { total: 0, done: 0, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, totalBytes: 0, active: [], activeCount: 0 };
 }
 
 function monotonicCount(value: unknown, previous: number): number {
@@ -78,11 +82,15 @@ export function reduceImportProgress(
     const failed = monotonicCount(snapshot.failed, previous.failed);
     const canceled = monotonicCount(snapshot.canceled, previous.canceled);
     const conflictsSkipped = monotonicCount(snapshot.conflictsSkipped, previous.conflictsSkipped);
-    const bytes = monotonicCount(snapshot.bytes, previous.bytes);
-    let progress = monotonicPercent(snapshot.progress, previous.progress);
+    const bytes = monotonicCount(snapshot.acknowledgedBytes ?? snapshot.bytes, previous.bytes);
+    const size = Number(snapshot.totalBytes ?? previous.totalBytes);
+    const totalBytes = Number.isSafeInteger(size) && size >= bytes ? size : 0;
+    let progress = totalBytes > 0
+        ? bytes * 100 / totalBytes
+        : monotonicPercent(snapshot.progress, previous.totalBytes ? 0 : previous.progress);
     const active = activeItems(snapshot.active, previous.active);
     const activeCount = Math.max(active.length, Math.floor(nonNegativeNumber(snapshot.activeCount)));
 
     if (total > 0 && done + failed + canceled + conflictsSkipped >= total) progress = 100;
-    return { total, done, failed, canceled, conflictsSkipped, progress, bytes, active, activeCount };
+    return { total, done, failed, canceled, conflictsSkipped, progress, bytes, totalBytes, active, activeCount };
 }

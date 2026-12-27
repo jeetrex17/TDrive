@@ -95,6 +95,9 @@ export function transferPercent(transfer: TransferEvent): number | null {
  */
 export function transferredBytes(transfer: TransferEvent): number {
     if (transfer.total <= 0) return Math.max(0, transfer.bytes || 0);
+    // An upload batch may finish processing a failed or canceled file without
+    // transferring all its bytes. Never inflate that count from settled files.
+    if (transfer.direction === 'up' && transfer.itemsTotal) return Math.min(transfer.total, transfer.bytes);
     const fromProgress = ((transfer.progress || 0) / 100) * transfer.total;
     return Math.min(transfer.total, Math.max(transfer.bytes || 0, fromProgress));
 }
@@ -107,7 +110,9 @@ export function transferredBytes(transfer: TransferEvent): number {
  */
 export function etaSeconds(transfer: TransferEvent, now = Date.now()): number | null {
     if (transferPhase(transfer) !== 'running') return null;
-    const seconds = secondsAtCurrentRate(transfer) ?? secondsAtCurrentPace(transfer, now);
+    // A file-count percentage cannot be extrapolated at a byte rate. During
+    // an upload stall the previous average would also keep a fictitious ETA.
+    const seconds = secondsAtCurrentRate(transfer) ?? (transfer.direction === 'down' ? secondsAtCurrentPace(transfer, now) : null);
     if (seconds === null || seconds <= 0 || !Number.isFinite(seconds) || seconds > MAX_SENSIBLE_ETA_SECONDS) {
         return null;
     }
@@ -122,14 +127,7 @@ function secondsAtCurrentRate(transfer: TransferEvent): number | null {
         : null;
 }
 
-/**
- * How long the rest should take if it goes like the part already done.
- *
- * An aggregate has no byte total to divide -- a batch does not know how big it
- * is until the last file has been read -- so the only rate it has is its own:
- * this far in this long. Coarser than the byte figure, and the only one a
- * two-hundred-file upload can offer at all.
- */
+/** Legacy downloads without byte counts can only report their pace so far. */
 function secondsAtCurrentPace(transfer: TransferEvent, now: number): number | null {
     const percent = transfer.progress || 0;
     if (percent < MIN_PACE_ETA_PERCENT || percent >= 100 || transfer.startedAt <= 0) return null;

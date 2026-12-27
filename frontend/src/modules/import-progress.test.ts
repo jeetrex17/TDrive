@@ -16,7 +16,7 @@ describe('import progress reducer', () => {
         });
 
         expect(first).not.toBe(initial);
-        expect(initial).toEqual({ total: 0, done: 0, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, active: [], activeCount: 0 });
+        expect(initial).toEqual({ total: 0, done: 0, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, totalBytes: 0, active: [], activeCount: 0 });
 
         let current: ImportProgress = first;
         for (let done = 2; done <= 10_000; done++) {
@@ -41,9 +41,20 @@ describe('import progress reducer', () => {
         // grow with the number of files (the previous implementation kept one
         // Map entry per active upload and repeatedly iterated the whole Map).
         expect(Object.keys(current).sort())
-            .toEqual(['active', 'activeCount', 'bytes', 'canceled', 'conflictsSkipped', 'done', 'failed', 'progress', 'total']);
+            .toEqual(['active', 'activeCount', 'bytes', 'canceled', 'conflictsSkipped', 'done', 'failed', 'progress', 'total', 'totalBytes']);
         expect(current.active).toHaveLength(3);
         expect(current).toMatchObject({ total: 10_000, done: 10_000, failed: 0, progress: 100, bytes: 10_000_000 });
+    });
+
+    it('weights import progress by acknowledged bytes and reverts to file progress when the total is unknown', () => {
+        const active = reduceImportProgress(createImportProgress(), {
+            total: 4, done: 1, progress: 25, bytes: 1_000, acknowledgedBytes: 200, totalBytes: 400,
+        });
+        expect(active).toMatchObject({ progress: 50, bytes: 200, totalBytes: 400 });
+        const unknown = reduceImportProgress(active, { progress: 30, bytes: 1_200, acknowledgedBytes: 210, totalBytes: 0 });
+        expect(unknown).toMatchObject({ progress: 30, bytes: 210, totalBytes: 0 });
+        const legacy = reduceImportProgress(createImportProgress(), { bytes: 300, progress: 20 });
+        expect(legacy).toMatchObject({ bytes: 300, totalBytes: 0, progress: 20 });
     });
 
     it('clamps finite values and ignores non-finite regressions', () => {
@@ -54,7 +65,7 @@ describe('import progress reducer', () => {
             progress: -20,
         });
 
-        expect(clamped).toEqual({ total: 8, done: 2, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, active: [], activeCount: 0 });
+        expect(clamped).toEqual({ total: 8, done: 2, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, totalBytes: 0, active: [], activeCount: 0 });
 
         const unchanged = reduceImportProgress(clamped, {
             total: Number.NaN,
@@ -98,7 +109,7 @@ describe('import progress reducer', () => {
             progress: 83,
         });
 
-        expect(complete).toEqual({ total: 10, done: 7, failed: 3, canceled: 0, conflictsSkipped: 0, progress: 100, bytes: 0, active: [], activeCount: 0 });
+        expect(complete).toEqual({ total: 10, done: 7, failed: 3, canceled: 0, conflictsSkipped: 0, progress: 100, bytes: 0, totalBytes: 0, active: [], activeCount: 0 });
         // A file the user cancelled is accounted for too.
         expect(reduceImportProgress(createImportProgress(), { total: 10, done: 7, failed: 2, canceled: 1, progress: 83 }).progress).toBe(100);
     });
@@ -121,7 +132,7 @@ describe('import progress reducer', () => {
         const reset = createImportProgress();
 
         expect(reset).not.toBe(previous);
-        expect(reset).toEqual({ total: 0, done: 0, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, active: [], activeCount: 0 });
+        expect(reset).toEqual({ total: 0, done: 0, failed: 0, canceled: 0, conflictsSkipped: 0, progress: 0, bytes: 0, totalBytes: 0, active: [], activeCount: 0 });
     });
 
     it('caps the named files at what a row can show, and says how many it left out', () => {

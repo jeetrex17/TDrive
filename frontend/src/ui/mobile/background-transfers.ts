@@ -103,11 +103,13 @@ export function describeTransfers(
     let done = 0;
     let total = 0;
     let speed = 0;
+    let canEstimate = true;
     for (const transfer of transfers) {
         // A folder is one transfer carrying many files, and the count the user
         // recognises is the files, not the folders they happen to be in.
         files += Math.max(1, transfer.itemsTotal || 0);
-        speed += Math.max(0, transfer.speed);
+        if (transfer.direction === 'up' && (transfer.total <= 0 || transfer.speed <= 0)) canEstimate = false;
+        if (transfer.total > 0 && transfer.status === 'active') speed += Math.max(0, transfer.speed);
         // Both sides of the pair, or neither: counting bytes moved for a
         // transfer whose size is still unknown is how a notification comes to
         // claim "1.2 GB of 800 MB".
@@ -122,7 +124,7 @@ export function describeTransfers(
     if (total > 0) parts.push(formatSizePair(Math.min(done, total), total));
     // The queue drains one transfer at a time, so what is left over the rate it
     // is leaving at is the estimate that matches what the user will experience.
-    if (remaining > 0 && speed > 0) parts.push(formatEta(remaining / speed));
+    if (canEstimate && remaining > 0 && speed > 0) parts.push(formatEta(remaining / speed));
 
     return {
         title: `${verb(transfers)} ${files} files`,

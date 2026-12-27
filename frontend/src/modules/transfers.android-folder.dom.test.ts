@@ -276,6 +276,59 @@ describe('uploading an Android folder a window at a time', () => {
         expect(released).toEqual([['doc:0', 'doc:1']]);
     });
 
+    it('reports live bytes across windows without counting unreadable files or repeated progress', async () => {
+        manifestJson = manifestOf('Holiday', ['a', 'b', 'c', 'd', 'e']);
+        unreadable = new Set(['doc:1']);
+        app.RetryUploadToDriveFS.mockImplementation(async (paths: string[]) => {
+            eventListeners.get('upload_progress')?.(0, 50);
+            eventListeners.get('upload_progress')?.(0, 25);
+            return { result: { ok: true }, files: paths.map((name) => ({ name })) };
+        });
+        await importFolderWithParentID('root');
+        const samples = mocks.updateTransferProgress.mock.calls.map(([row]) => row.bytes);
+        expect(samples).toContain(50);
+        expect(samples).toContain(350);
+        expect(samples[samples.length - 1]).toBe(400);
+        expect(samples).toEqual([...samples].sort((a, b) => a - b));
+    });
+
+    it('uses materialized upload sizes instead of a stale manifest', async () => {
+        manifestJson = manifestOf('Holiday', ['grown', 'unreadable', 'shrunk']);
+        unreadable = new Set(['doc:1']);
+        app.RetryUploadToDriveFS.mockImplementation(async (paths: string[]) => {
+            eventListeners.get('upload_start')?.(0, 'grown', 200, '');
+            eventListeners.get('upload_start')?.(1, 'shrunk', 10, '');
+            eventListeners.get('upload_progress')?.(1, 50);
+            return { result: { ok: true }, files: paths.map((name) => ({ name })) };
+        });
+        await importFolderWithParentID('root');
+        expect(mocks.updateTransferProgress).toHaveBeenCalledWith(expect.objectContaining({ bytes: 5, total: 310 }));
+        expect(mocks.updateTransferProgress).toHaveBeenLastCalledWith(expect.objectContaining({ bytes: 210, total: 210 }));
+    });
+
+    it('keeps the last window and counts only acknowledged bytes on canceled or failed uploads', async () => {
+        manifestJson = manifestOf('Holiday', ['a', 'b', 'c', 'd', 'e']);
+        app.RetryUploadToDriveFS.mockImplementationOnce(async () => {
+            eventListeners.get('upload_progress')?.(1, 50);
+            eventListeners.get('upload_progress')?.(2, 25);
+            return {
+                result: { ok: true }, files: [{ name: 'a' }, { name: 'd' }],
+                failures: [
+                    { index: 1, name: 'b', code: 'canceled', message: 'canceled', retryable: false },
+                    { index: 2, name: 'c', code: 'not_sent', message: 'failed', retryable: true },
+                ],
+            };
+        });
+        await importFolderWithParentID('root');
+        expect(materialized[1]).toEqual(['doc:4']);
+        expect(mocks.updateTransferProgress).toHaveBeenCalledWith(expect.objectContaining({
+            bytes: 275, total: 375, itemsDone: 4, itemsTotal: 5,
+        }));
+        expect(mocks.updateTransferProgress).toHaveBeenLastCalledWith(expect.objectContaining({
+            bytes: 375, total: 375, itemsDone: 5, itemsTotal: 5,
+        }));
+    });
+
     it('reports progress against the manifest, not the window', async () => {
         manifestJson = JSON.stringify({
             root: 'Holiday',

@@ -35,6 +35,7 @@ import { openEncryptionSetupModal } from './modals/encryption-setup';
 import { openEncryptionPasswordModal } from './modals/encryption-password';
 import { postSystemNotification } from './android-foreground';
 import { retryTransferAction } from './notification-actions';
+import { resetUploadRates } from './upload-rate';
 import { createImportProgress, reduceImportProgress } from './import-progress';
 import { TransferBatch, type UploadOutcome } from './transfer-batch';
 import { activateTransferPersistence } from './transfer-persistence';
@@ -624,7 +625,12 @@ export async function setUploadsPaused(paused: boolean): Promise<void> {
 // The Android folder runner uploads a window at a time and numbers that
 // window's files from zero, so it maps rows to the window's upload ids and
 // remembers rows the user cancelled, sending or still waiting.
-let androidRun: { activityId: string; uploadIds: Map<number, number>; canceled: Set<number> } | null = null;
+let androidRun: {
+    activityId: string;
+    uploadIds: Map<number, number>;
+    canceled: Set<number>;
+    progress: (uploadId: number, percent: number, size?: number) => void;
+} | null = null;
 
 /** Stops one file of the running batch, whether it is sending or still waiting. */
 export function cancelActivityFile(activityId: string, file: UploadActivityFile): void {
@@ -739,6 +745,7 @@ function refreshImportRow() {
         direction: 'up',
         progress: batch.progress,
         bytes: batch.bytes,
+        total: batch.totalBytes,
         itemsDone: batch.done + batch.failed + batch.canceled + batch.conflictsSkipped,
         itemsTotal: batch.total,
         items: batch.active,
@@ -756,6 +763,7 @@ function refreshUploadBatchRow() {
         direction: 'up',
         progress: snapshot.progress,
         bytes: snapshot.bytes,
+        total: snapshot.totalBytes,
         itemsDone: snapshot.itemsDone,
         itemsTotal: snapshot.itemsTotal,
         items: snapshot.items,
@@ -795,7 +803,7 @@ function finalizeUploadBatch(uploadThrew: boolean, failures?: UploadFailure[]): 
     const batch = uploadBatch;
     if (!batch) return;
     const canceled = state.cancelingUpload;
-    batch.settleRemaining(canceled ? 'canceled' : uploadThrew ? 'failed' : 'done');
+    batch.settleRemaining(canceled ? 'canceled' : uploadThrew ? 'failed' : 'done', failures);
     refreshUploadBatchRow();
     uploadBatch = null;
     const confirmedSuccesses = Math.max(0, batch.snapshot().itemsTotal - (failures?.length ?? 0));
@@ -841,9 +849,10 @@ function finalizeUploadBatch(uploadThrew: boolean, failures?: UploadFailure[]): 
 
 function activateUploadProgressEvents(): void {
     subscribeTransferEvent("upload_start", (id, name, size, parentId) => {
-        // New backends suppress detailed events during imports. Ignore any
-        // strays from an older backend so a large import still keeps one row.
+        // Desktop imports supply their own aggregate. Android materializes
+        // windows on demand, so the actual size can differ from the manifest.
         if (state.importBatch) {
+            androidRun?.progress(Number(id), 0, Number(size));
             return;
         }
 
@@ -889,6 +898,7 @@ function activateUploadProgressEvents(): void {
         const clamped = Math.max(0, Math.min(100, value));
 
         if (state.importBatch) {
+            androidRun?.progress(uploadId, clamped);
             return;
         }
         if (uploadBatch) {
@@ -1230,13 +1240,14 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
     const folderPaths = folderPathsFor(manifest);
     const files = androidUploadFiles(manifest, encrypt);
     const empty = manifest.files.length - files.length;
-    // Rows cancelled before their window leave the total, so the bar can still finish.
-    let totalFiles = files.length;
-    const run = activeUploadActivityId ? { activityId: activeUploadActivityId, uploadIds: new Map<number, number>(), canceled: new Set<number>() } : null;
+    const totalFiles = files.length;
+    const run = activeUploadActivityId ? {
+        activityId: activeUploadActivityId, uploadIds: new Map<number, number>(), canceled: new Set<number>(), progress: reportProgress,
+    } : null;
     androidRun = run;
-    const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+    let pendingBytes = files.reduce((sum, file) => sum + file.size, 0);
     activeTransferDriveId = destination.driveId;
-    pushTransferStart({ id: IMPORT_TRANSFER_ID, direction: 'up', name: 'Creating folders…', total: totalBytes });
+    pushTransferStart({ id: IMPORT_TRANSFER_ID, direction: 'up', name: 'Creating folders…', total: pendingBytes });
     importFailureReasons.length = 0;
     // The aggregate row is the only upload surface an import gets, and setting
     // this is what makes the per-file upload events fold into it.
@@ -1247,24 +1258,43 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
     let done = 0;
     let failed = 0;
     let bytesDone = 0;
+    let canceled = 0;
+    const windowStats = new Map<number, { size: number; bytes: number }>();
+    function reportProgress(uploadId: number, percent: number, actualSize = 0) {
+        // Only materialized files have upload IDs. IDs restart at zero for
+        // every window and need not match positions in the original manifest.
+        if (!run) return;
+        for (const [index, id] of run.uploadIds) {
+            if (id !== uploadId) continue;
+            const previous = windowStats.get(index);
+            const size = Number.isSafeInteger(actualSize) && actualSize > 0
+                ? actualSize : previous?.size ?? files[index].size;
+            const bytes = Math.round(size * percent / 100);
+            if (previous && bytes <= previous.bytes) return;
+            windowStats.set(index, { size, bytes });
+            report();
+            return;
+        }
+    }
     const report = () => {
         if (!isCurrentDestination(destination)) return;
         const batch = state.importBatch;
         if (!batch) return;
-        const next = reduceImportProgress(batch, {
-            total: totalFiles,
-            done,
-            failed,
-            progress: totalBytes > 0 ? (bytesDone / totalBytes) * 100 : 0,
-        });
+        let totalBytes = bytesDone + pendingBytes;
+        let bytes = bytesDone;
+        for (const [index, current] of windowStats) {
+            totalBytes += current.size - files[index].size;
+            bytes += current.bytes;
+        }
+        const next = reduceImportProgress(batch, { total: totalFiles, done, failed, canceled, bytes, totalBytes });
         state.importBatch = next;
         updateTransferProgress({
             id: IMPORT_TRANSFER_ID,
             direction: 'up',
             progress: next.progress,
-            bytes: bytesDone,
+            bytes,
             total: totalBytes,
-            itemsDone: done + failed,
+            itemsDone: done + failed + canceled,
             itemsTotal: totalFiles,
         });
     };
@@ -1287,7 +1317,7 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
             const activityId = activeUploadActivityId;
             // Rows the user cancelled while they waited never reach the bridge.
             const window = slice.map((file, offset) => ({ file, index: start + offset })).filter(({ index }) => !run?.canceled.has(index));
-            totalFiles -= slice.length - window.length;
+            canceled += slice.length - window.length;
             const batch = window.map(({ file }) => file);
             if (activityId) mergeUploadActivityFiles(activityId, window.map(({ file, index }) => ({ ...androidActivityFile(manifest, file, index), status: 'active' })));
             const outcome = batch.length
@@ -1308,12 +1338,16 @@ async function runAndroidImport(parentID: string, manifest: AndroidFolderManifes
             }
             done += outcome.done;
             failed += outcome.failed;
-            // Like a row cancelled while it waited, one cancelled mid-window no
-            // longer counts toward the import's total.
-            totalFiles -= outcome.canceled?.size ?? 0;
-            // Count the window's bytes however it ended: the bar tracks work
-            // gone through, and the failure count carries the outcome.
-            bytesDone += slice.reduce((sum, file) => sum + file.size, 0);
+            canceled += outcome.canceled?.size ?? 0;
+            // Only acknowledged bytes survive this window. Failed or skipped
+            // work must not add to the rate or to the remaining time.
+            pendingBytes -= slice.reduce((sum, file) => sum + file.size, 0);
+            for (const [position, { file, index }] of window.entries()) {
+                const current = windowStats.get(index);
+                bytesDone += outcome.failures.has(position) || outcome.canceled?.has(position)
+                    ? current?.bytes ?? 0 : current?.size ?? file.size;
+            }
+            windowStats.clear();
             report();
         }
     } catch (err) {
@@ -1503,8 +1537,10 @@ async function importSelection(parentID: string, paths: string[], destination: U
         }
         // An import learns its files while it walks them; they join the batch as they settle.
         const activity = uploadActivity(destination, paths, encrypt, plan.files || paths.length, complex ? [] : undefined);
+        // The plan counts plaintext. Wait for stored sizes on encrypted files.
+        const plannedBytes = !encrypt && plan.files === paths.length ? plan.bytes : 0;
         enqueueUpload(activity, destination,
-            () => complex ? runDesktopImport(paths, parentID, encrypt, extract, destination, folderMerge) : uploadPathsBatch(paths, parentID, encrypt, destination),
+            () => complex ? runDesktopImport(paths, parentID, encrypt, extract, destination, folderMerge) : uploadPathsBatch(paths, parentID, encrypt, destination, undefined, plannedBytes),
             (reason) => { if (reason !== 'completed') void releasePickedSources(paths); });
         enqueued = true;
     } catch (error) {
@@ -1640,7 +1676,7 @@ function showFailedUploadNotice(payload: FailedUploadsPayload, body: string, gen
  * aggregate row with the files currently moving listed under it, so the reader
  * can see both how far the batch has got and what it is working on.
  */
-async function uploadPathsBatch(paths: string[], parentID: string, encrypt: boolean, target: UploadDestination, importFiles?: ImportRetryFile[]) {
+async function uploadPathsBatch(paths: string[], parentID: string, encrypt: boolean, target: UploadDestination, importFiles?: ImportRetryFile[], plannedBytes = 0) {
     const generation = transferSurfaceGeneration;
     const { driveId, driveTitle, destination } = target;
     const activityId = activeUploadActivityId ?? undefined;
@@ -1653,7 +1689,7 @@ async function uploadPathsBatch(paths: string[], parentID: string, encrypt: bool
     const nextTransfers = new Map<string | number, UploadTransfer>();
     if (aggregated) {
         uploadBatchFailureReasons.length = 0;
-        uploadBatch = new TransferBatch(paths.length);
+        uploadBatch = new TransferBatch(paths.length, plannedBytes);
         pushTransferStart({
             id: UPLOAD_BATCH_TRANSFER_ID,
             direction: 'up',
@@ -1814,6 +1850,7 @@ let transferSurfaceGeneration = 0;
 
 export function teardownTransferSurfaces(): void {
     transferSurfaceGeneration += 1;
+    resetUploadRates();
     sessionUploadQueue.dispose();
     sessionUploadQueue = createSessionUploadQueue();
     if (get(uploadsPaused)) void resumeUploads().catch(() => {});

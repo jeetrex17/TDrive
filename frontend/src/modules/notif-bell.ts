@@ -17,6 +17,8 @@ import { cancelDownload, cancelUpload, cancelUploadById } from '../api';
 import { clearDownloadSharePaths, forgetDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { boundedText } from '../api/shared';
 import { formatBytes } from '../utils';
+import { etaSeconds, formatEta } from '../ui/notifications/transfer-view';
+import { resetUploadRate, resetUploadRates, sampleUploadRate } from './upload-rate';
 import {
     HISTORY_CAP,
     historyEvents,
@@ -39,11 +41,27 @@ import {
 const MAX_TRANSFER_ITEM_NAME = 120;
 
 
-// Per-transfer speed sampling. Progress events arrive far more often than the
+// Download speed sampling. Progress events arrive far more often than the
 // row redraws; samples land in this O(1) sidecar on every tick, and the visible
 // entry (which notifies every store subscriber and the saver behind them) only
 // updates when a figure the row actually draws has moved.
-const speedSamples = new Map<string, { at: number; bytes: number; speed: number }>();
+const downloadSamples = new Map<string, { at: number; bytes: number; speed: number }>();
+
+function resetRate(key: string): void {
+    resetUploadRate(key);
+    downloadSamples.delete(key);
+}
+
+function visibleEta(transfer: TransferEvent): string | null {
+    const seconds = etaSeconds(transfer);
+    return seconds === null ? null : formatEta(seconds);
+}
+
+function clearUploadSpeed(key: string): void {
+    if (!findUnfinishedTransfer(key)?.speed) return;
+    historyEvents.update((events) => events.map((row) =>
+        row.kind === 'transfer' && row.id === key ? { ...row, speed: 0 } : row));
+}
 
 // Uploads the user stopped one at a time. The backend reports a cancelled file
 // through the same error event as a real failure, so the row it belongs to
@@ -121,7 +139,7 @@ export function pushTransferStart({ id, direction, name, total = 0 }: { id: stri
     if (id == null || !direction) return;
     const key = transferKey(direction, id);
     if (direction === 'down') forgetDownloadSharePath(key);
-    speedSamples.delete(key);
+    resetRate(key);
     // Upload IDs restart at 0 with every batch, so a mark left by the last
     // batch must not make this file's first failure read as a cancellation.
     if (direction === 'up') canceledUploads.delete(Number(id));
@@ -154,6 +172,7 @@ export function pushTransferStart({ id, direction, name, total = 0 }: { id: stri
 export function pushQueuedTransfer({ id, direction, name, total = 0 }: { id: string | number; direction: TransferDirection; name?: string; total?: number }) {
     if (id == null || !direction) return;
     const key = transferKey(direction, id);
+    resetRate(key);
     const entry: TransferEvent = {
         kind: 'transfer',
         id: key,
@@ -195,11 +214,15 @@ export function updateTransferProgress({
     const key = transferKey(direction, id);
     const entry = findUnfinishedTransfer(key);
     if (!entry) return;
-    const value = Math.max(entry.progress, Math.max(0, Math.min(100, Number(progress) || 0)));
+    const percent = Math.max(0, Math.min(100, Number(progress) || 0));
     const suppliedTotal = Number(exactTotal);
-    const total = Number.isFinite(suppliedTotal) && suppliedTotal >= 0
-        ? Math.max(entry.total, suppliedTotal)
-        : entry.total;
+    // An upload_start can invalidate the original plan (zero means the size
+    // is unknown again). Only a change of denominator can move the bar back.
+    let total = entry.total;
+    if (Number.isSafeInteger(suppliedTotal) && suppliedTotal >= 0) {
+        total = direction === 'up' ? suppliedTotal : Math.max(total, suppliedTotal);
+    }
+    const value = direction === 'up' && entry.total !== total ? percent : Math.max(entry.progress, percent);
 
     // Track transferred bytes and a smoothed speed for the row meta.
     let bytes = entry.bytes;
@@ -213,16 +236,23 @@ export function updateTransferProgress({
     // Sampled off the byte count, which an aggregate has even when it has no
     // total to compare it against: "how fast" and "how far" are separate
     // questions, and a batch can answer the first long before the second.
-    if (total > 0 || bytes > 0) {
+    if (direction === 'up') {
+        if (value >= 100 || entry.status === 'canceling' || entry.status === 'queued') {
+            resetUploadRate(key);
+            speed = 0;
+        } else if (bytes > entry.bytes) {
+            speed = sampleUploadRate(key, bytes, clearUploadSpeed);
+        }
+    } else if (total > 0 || bytes > 0) {
         const now = Date.now();
-        const prev = speedSamples.get(key);
+        const prev = downloadSamples.get(key);
         if (prev && now > prev.at) {
             const inst = (bytes - prev.bytes) / ((now - prev.at) / 1000);
             if (Number.isFinite(inst) && inst >= 0) {
                 speed = prev.speed ? prev.speed * 0.6 + inst * 0.4 : inst;
             }
         }
-        speedSamples.set(key, { at: now, bytes, speed });
+        downloadSamples.set(key, { at: now, bytes, speed });
     }
 
     const nextItemsDone = Number.isFinite(Number(itemsDone))
@@ -236,7 +266,8 @@ export function updateTransferProgress({
     // what lifts the row back out of paused. Flipping every paused row the
     // moment the app returns would instead promise that a connection dropped an
     // hour ago is still good.
-    const status: TransferStatus = entry.status === 'paused' ? 'active' : entry.status;
+    const advancing = direction === 'down' || bytes > entry.bytes || value > entry.progress;
+    const status: TransferStatus = entry.status === 'paused' && advancing ? 'active' : entry.status;
     const nextItems = items === undefined ? entry.items : boundTransferItems(items);
     const nextItemsActive = Number.isFinite(Number(itemsActive))
         ? Math.max(0, Math.floor(Number(itemsActive)))
@@ -250,11 +281,14 @@ export function updateTransferProgress({
     const sameFigures = status === entry.status
         && Math.round(entry.progress) === Math.round(value)
         && entry.total === total
+        && (direction !== 'up' || formatBytes(entry.speed) === formatBytes(speed))
         && formatBytes(entry.bytes) === formatBytes(bytes)
         && entry.itemsDone === nextItemsDone
         && entry.itemsTotal === nextItemsTotal
         && entry.itemsActive === nextItemsActive
-        && sameTransferItems(entry.items, nextItems);
+        && sameTransferItems(entry.items, nextItems)
+        // A large file can spend minutes on the same rounded byte count.
+        && (direction !== 'up' || !speed || visibleEta(entry) === visibleEta({ ...entry, progress: value, bytes, speed }));
     // The tick that completes the transfer lands in full whatever it would
     // redraw. These figures outlive the row -- markTransferDone freezes them and
     // the next launch restores them -- so the last one written must be the true
@@ -338,7 +372,7 @@ export function markTransferDone({ id, direction, status = 'done' }: { id: strin
     // (e.g. a safety sweep firing 'done' on an entry that already failed).
     const entry = findUnfinishedTransfer(key);
     if (!entry) return;
-    speedSamples.delete(key);
+    resetRate(key);
     if (direction === 'up' && Number.isSafeInteger(Number(id))) forgetResumableUpload(Number(id));
     historyEvents.update((events) =>
         events.map((e) =>
@@ -347,7 +381,7 @@ export function markTransferDone({ id, direction, status = 'done' }: { id: strin
                 // the bar: a finished row that still named three files would be
                 // reporting work that has already stopped.
                 ? {
-                    ...e, status, finishedAt: Date.now(), items: undefined, itemsActive: 0,
+                    ...e, status, finishedAt: Date.now(), items: undefined, itemsActive: 0, speed: 0,
                     progress: status === 'done' ? 100 : e.progress,
                 }
                 : e,
@@ -361,7 +395,7 @@ export function markTransferDone({ id, direction, status = 'done' }: { id: strin
 /** Removes scoped work outright when its account or drive is no longer active. */
 export function removeTransfer({ id, direction }: { id: string | number; direction: TransferDirection }): void {
     const key = transferKey(direction, id);
-    speedSamples.delete(key);
+    resetRate(key);
     historyEvents.update((events) => events.filter((event) => event.id !== key));
 }
 
@@ -473,9 +507,10 @@ export function pauseRunningTransfers(): void {
     if (!running) return;
     historyEvents.update((events) => events.map((event) => (
         event.kind === 'transfer' && event.status === 'active'
-            ? { ...event, status: 'paused' }
+            ? { ...event, status: 'paused', speed: 0 }
             : event
     )));
+    resetUploadRates();
 }
 
 /**
@@ -529,7 +564,8 @@ function markTransfersCanceling(direction: TransferDirection, matches: (entry: T
             || !isUnfinishedTransfer(event.status)
             || !matches(event)) return event;
         previous.set(event.id, event.status);
-        return { ...event, status: 'canceling' };
+        if (direction === 'up') resetUploadRate(event.id);
+        return { ...event, status: 'canceling', speed: 0 };
     }));
     return previous;
 }

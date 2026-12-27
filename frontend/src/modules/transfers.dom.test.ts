@@ -384,6 +384,12 @@ describe('aggregate import completion', () => {
         handlers.get('import_progress')?.({ label: 'Extracting backup.zip' });
         handlers.get('import_uploading')?.({ files: 1 });
         handlers.get('import_upload_progress')?.({
+            done: 0, failed: 0, bytes: 300, acknowledgedBytes: 100, totalBytes: 400, progress: 75,
+        });
+        expect(mocks.updateTransferProgress).toHaveBeenLastCalledWith(expect.objectContaining({
+            bytes: 100, total: 400, progress: 25,
+        }));
+        handlers.get('import_upload_progress')?.({
             done: 1,
             failed: 0,
             bytes: 400,
@@ -1073,6 +1079,34 @@ describe('a multi-file upload reports as one transfer', () => {
         expect(mocks.markTransferDone).toHaveBeenCalledWith({
             id: expect.stringMatching(/^upload-/), direction: 'up', status: 'failed',
         });
+    });
+
+    it('keeps the exact byte total for a queued single file even without a plan size', async () => {
+        await runBatch(['/tmp/only.bin'], () => {
+            handlers.get('upload_start')?.(0, 'only.bin', 10_000, '');
+            handlers.get('upload_progress')?.(0, 12.5);
+        });
+        expect(mocks.updateTransferProgress).toHaveBeenCalledWith(expect.objectContaining({
+            total: 10_000, bytes: 1_250, progress: 12.5, itemsTotal: 1,
+        }));
+    });
+
+    it('does not count unsent bytes if an upload_error event is missing', async () => {
+        app.PlanImport.mockResolvedValue({ files: 2, folders: 0, archives: 0, bytes: 1_000 });
+        app.SelectFiles.mockResolvedValue(['/tmp/ok.txt', '/tmp/stale.txt']);
+        app.RetryUploadToDriveFS.mockImplementationOnce(async () => {
+            handlers.get('upload_start')?.(0, 'ok.txt', 200, '');
+            handlers.get('upload_start')?.(1, 'stale.txt', 800, '');
+            handlers.get('upload_progress')?.(1, 25);
+            return {
+                result: { ok: true }, files: [{ name: 'ok.txt' }],
+                failures: [{ index: 1, name: 'stale.txt', message: 'upload failed', code: 'not_sent', retryable: true }],
+            };
+        });
+        await uploadWithParentID('');
+        expect(mocks.updateTransferProgress).toHaveBeenCalledWith(expect.objectContaining({ total: 1_000, itemsActive: 0, bytes: 0 }));
+        expect(mocks.updateTransferProgress).toHaveBeenLastCalledWith(expect.objectContaining({ itemsDone: 1, bytes: 400 }));
+        expect(mocks.markTransferDone).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
     });
 
     it('keeps a single file name on its stable batch row', async () => {

@@ -71,6 +71,38 @@ for (const platform of ['desktop', 'android'] as const) {
     });
 }
 
+test('Activity measures a single upload and clears its rate when acknowledgements stop', async ({ page }) => {
+    const start = new Date('2026-12-01T12:00:00Z');
+    await page.clock.install({ time: start });
+    const mock = await bootTDrive(page, {
+        SelectFiles: resolves(['/tmp/movie.bin']),
+        PlanImport: resolves({ files: 1, folders: 0, archives: 0, limitExceeded: false }),
+        RetryUploadToDriveFS: deferred('movie', { result: { ok: true }, files: [{ name: 'movie.bin', msg_id: 41 }], failures: [] }),
+    });
+    await expect(page.locator('#success-screen')).toBeVisible();
+    await chooseUpload(page);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect.poll(async () => (await mock.calls('RetryUploadToDriveFS')).length).toBe(1);
+    await openActivity(page);
+    await page.getByRole('button', { name: 'View movie.bin', exact: true }).click();
+    const details = page.getByRole('region', { name: 'Details for movie.bin', exact: true });
+    await expect(details).toBeVisible();
+
+    await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+    await mock.emit('upload_start', 0, 'movie.bin', 100 * 1024 * 1024, '');
+    await mock.emit('upload_progress', 0, 10);
+    await page.clock.fastForward(2_000);
+    await mock.emit('upload_progress', 0, 20);
+    await expect(details).toContainText('20 of 100 MB');
+    await expect(details).toContainText('16s left · 5 MB/s');
+    await page.clock.fastForward(3_500);
+    await expect(details).not.toContainText('MB/s');
+    await expect(details).not.toContainText('left');
+    await expect(details).toContainText('20 of 100 MB');
+    await page.clock.resume();
+    await mock.release('movie');
+});
+
 test('a batch for a closed drive pauses without holding back the open drive', async ({ page }) => {
     const mock = await bootTDrive(page, {
         ListChannels: resolves([

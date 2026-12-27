@@ -188,3 +188,62 @@ func TestImportUploadObserverReportsEachSettledFileOnce(t *testing.T) {
 		t.Fatalf("observer still holds %d settled files after flushing", len(observer.settled))
 	}
 }
+
+func TestImportUploadObserverRefreshesSlowPartialProgress(t *testing.T) {
+	events := &importTestEventRecorder{}
+	o := newImportUploadObserver(&Service{Events: events}, 500)
+	clock := time.Unix(0, 0)
+	o.now = func() time.Time { return clock }
+	o.Started(0, "movie", 1000, "")
+	for i := range 10 {
+		clock = clock.Add(minImportUploadActiveInterval / 2)
+		o.Progress(0, float64(i+1))
+	}
+	payloads := importPayloads(t, events)
+	if len(payloads) != 6 || payloads[5]["bytes"] != int64(100) {
+		t.Fatalf("got %d updates, want start and five partial updates ending at 100 bytes", len(payloads))
+	}
+}
+
+func TestImportUploadObserverRetainsInterruptedAcknowledgments(t *testing.T) {
+	events := &importTestEventRecorder{}
+	o := newImportUploadObserver(&Service{Events: events}, 4)
+	o.Started(0, "canceled", 1000, "")
+	o.Progress(0, 50)
+	o.Failed(0, "canceled", errUploadCanceled)
+	o.Started(1, "accepted", 100, "")
+	o.Accepted(1)
+	o.Failed(1, "accepted", errors.New("index failed"))
+	o.Started(2, "lost", 200, "")
+	o.Progress(2, 25)
+	o.Failed(2, "lost", errors.New("disconnected"))
+	o.Started(3, "next", 400, "")
+	o.Progress(3, 25)
+	payloads := importPayloads(t, events)
+	last := payloads[len(payloads)-1]
+	if last["bytes"] != int64(100) || last["acknowledgedBytes"] != int64(750) || last["totalBytes"] != int64(1050) {
+		t.Fatalf("want 100 active + 650 interrupted of 1050, got %v", last)
+	}
+}
+
+func TestImportUploadObserverAdjustsEncryptedPlan(t *testing.T) {
+	events := &importTestEventRecorder{}
+	s := &Service{Events: events}
+	plan := ImportPlan{MaxItems: 5}
+	for _, n := range []int64{1, 2000, 3000} {
+		if ok, err := s.planFile(n, true, &plan); !ok || err != nil {
+			t.Fatalf("planning encrypted file: %v", err)
+		}
+	}
+	o := newImportUploadObserver(s, plan.Files)
+	o.totalBytes = plan.storedBytes
+	o.EmitInitial()
+	o.MarkConflictsSkipped(1, uploadByteSize(1, true))
+	o.Started(0, "canceled", uploadByteSize(2000, true), "")
+	o.Failed(0, "canceled", errUploadCanceled)
+	payloads := importPayloads(t, events)
+	want := uploadByteSize(2000, true) + uploadByteSize(3000, true)
+	if plan.Bytes != 5001 || payloads[0]["totalBytes"] != want+uploadByteSize(1, true) || payloads[1]["totalBytes"] != want || payloads[2]["totalBytes"] != uploadByteSize(3000, true) {
+		t.Fatalf("unexpected encrypted import totals: %+v", payloads)
+	}
+}
