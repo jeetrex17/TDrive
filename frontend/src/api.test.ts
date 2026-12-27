@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
     normalizeMountDriveLetter,
+    normalizeMountEncryptionPreference,
     normalizeMountableDrives,
     normalizeMountResult,
     normalizeMountStatus,
@@ -72,6 +73,26 @@ describe("api normalizers", () => {
         expect(normalizeMountDriveLetter({ available: true, letter: "q:" })).toEqual({ available: true, letter: "Q:" });
         expect(normalizeMountDriveLetter({ available: "yes", letter: "1:" })).toEqual({ available: false, letter: "T:" });
         expect(normalizeMountDriveLetter(null)).toEqual({ available: false, letter: "T:" });
+    });
+
+    it("requires a scoped, explicit boolean mount preference", () => {
+        const active = { available: true, encrypt: false, scope: "42:73" };
+        expect(normalizeMountEncryptionPreference({ ...active, endpoint: "private" })).toEqual(active);
+        expect(normalizeMountEncryptionPreference({ available: false })).toEqual({
+            available: false, encrypt: true, scope: "",
+        });
+        for (const invalid of [null, {}, { ...active, scope: "" }, { ...active, encrypt: "false" }]) {
+            expect(() => normalizeMountEncryptionPreference(invalid)).toThrow();
+        }
+    });
+
+    it("exposes only the effective setting for a writable mount with a vault", () => {
+        const raw = { mounted: true, mode: "read-write", drive_encrypted: true, plaintext_new_files: true };
+        expect(normalizeMountStatus(raw).encryptNewFiles).toBe(false);
+        expect(normalizeMountStatus({ ...raw, plaintext_new_files: false }).encryptNewFiles).toBe(true);
+        for (const override of [{ mounted: false }, { mode: "read-only" }, { drive_encrypted: false }]) {
+            expect(normalizeMountStatus({ ...raw, ...override }).encryptNewFiles).toBeUndefined();
+        }
     });
 
     it("normalizes a capability-free mounted-drive view", () => {

@@ -39,7 +39,7 @@ func newEngineWriterBuilder(engine *core.Engine) WriterBuilder {
 	return engineWriterBuilder{engine: engine}
 }
 
-func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, filesystem *mountfs.FS, lease MountKeyLease) (WriteSession, error) {
+func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, filesystem *mountfs.FS, lease MountKeyLease, plaintextNewFiles bool) (WriteSession, error) {
 	if ctx == nil {
 		return nil, ErrInvalidContext
 	}
@@ -97,6 +97,7 @@ func (builder engineWriterBuilder) Build(ctx context.Context, drive Drive, files
 			Online:             true,
 		},
 		MasterKeys:           masterKeys,
+		PlaintextNewFiles:    plaintextNewFiles,
 		DB:                   backend.DB,
 		StagingRoot:          writerStagingRoot(cacheRoot, drive.ID),
 		Resolver:             resolver,

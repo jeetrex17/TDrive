@@ -83,13 +83,13 @@ func readMountDriveLetter() (string, error) {
 
 // mountStartOptions falls back to the default letter when the saved one cannot
 // be read, so a damaged preference file never blocks mounting.
-func mountStartOptions() mountcontroller.StartOptions {
+func mountStartOptions(drives ...mountcontroller.Drive) mountcontroller.StartOptions {
 	letter, err := readMountDriveLetter()
 	if err != nil {
 		slog.Warn("mount: using the default drive letter", "error", err)
 		letter = ""
 	}
-	return mountcontroller.StartOptions{Mode: mountcontroller.ModeAuto, WindowsDrive: letter}
+	return mountcontroller.StartOptions{Mode: mountcontroller.ModeAuto, WindowsDrive: letter, PlaintextNewFiles: mountPlaintextPreference(drives)}
 }
 
 func mountDriveLetterView(letter string) MountDriveLetterView {

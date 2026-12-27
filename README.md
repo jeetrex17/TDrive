@@ -345,7 +345,13 @@ Each successful JSON command writes one schema-versioned object to stdout (`sche
 
 Use **Mount** in the app, or close the GUI and run `tdrive mount`. TDrive starts a private localhost WebDAV endpoint and attaches the selected drive to the operating system until it is ejected.
 
-If the selected encrypted drive is locked, the CLI prompts for its existing vault password and retries the mount. Scripts can supply the password through stdin with `tdrive mount --password-stdin --non-interactive`; mount start does not support JSON mode.
+If My Drive has a vault, unlock it before mounting. TDrive encrypts new files by default.
+
+- **Desktop** · Change **Settings → Encryption → Encrypt new files on mounted My Drive**. TDrive remembers the choice on this device for your account and drive. Eject and mount again to apply a change.
+- **CLI** · After any password prompt, `tdrive mount` asks once per new writable mount. Press Enter to encrypt or answer `n` for this mount only. Use `--encrypt` or `--no-encrypt` to choose explicitly. The CLI ignores the desktop preference. Check the active choice with `tdrive mount status` or `tdrive mount status --json`.
+- **Scripts** · With redirected input, `--non-interactive`, `--yes` or `--password-stdin`, the CLI skips the choice and keeps encryption on unless you pass `--no-encrypt`. A locked vault still requires its password. Supply it with `tdrive mount --password-stdin --non-interactive`. Only mount status supports JSON.
+
+**Turning encryption off sends new files to Telegram without TDrive encryption, including temporary copies saved by other apps.** Encrypted files stay encrypted on direct saves. Apps that replace them by renaming an unencrypted copy may report a save error. Changing this setting leaves existing files, in-app upload settings and backups alone.
 
 - **macOS:** appears under **TDrive.localhost** in Finder's Locations sidebar; the personal volume is named **Tdrive personal**. The first mount asks for administrator permission to add a persistent loopback entry to `/etc/hosts`. Later mounts reuse it without prompting. Setup preserves unrelated entries and refuses conflicting mappings. If you use a system proxy, bypass `TDrive.localhost` so the drive connects directly.
 - **Windows:** defaults to drive `T:`. Choose another letter in **Settings → Mount**, or pass `--windows-drive` to `tdrive mount`. Windows WebDAV has a default 50,000,000-byte file-size limit that must be changed in the OS for larger files.

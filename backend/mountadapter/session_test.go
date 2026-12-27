@@ -262,7 +262,7 @@ func TestUnlockedEncryptedSessionEncryptsPutsAndAllowsEncryptedMetadataMutations
 		})
 		engine := &fakeEngine{putResult: mountwrite.MutationResult{ObjectID: "f:1", Revision: 5}}
 		session := newTestSession(resolver, engine)
-		session.encryptWrites = true
+		session.vaultEnabled = true
 		session.masterKeys = staticMountKeyProvider(masterKey)
 
 		_, err := session.Put(
@@ -291,7 +291,7 @@ func TestUnlockedEncryptedSessionEncryptsPutsAndAllowsEncryptedMetadataMutations
 			deleteResult: mountwrite.MutationResult{ObjectID: "f:1", Revision: 6},
 		}
 		session := newTestSession(resolver, engine)
-		session.encryptWrites = true
+		session.vaultEnabled = true
 		session.masterKeys = staticMountKeyProvider(masterKey)
 
 		if _, err := session.Move(context.Background(), mountdav.MoveRequest{
@@ -313,7 +313,7 @@ func TestUnlockedEncryptedSessionEncryptsPutsAndAllowsEncryptedMetadataMutations
 
 	t.Run("unknown content length", func(t *testing.T) {
 		session := newTestSession(newFakeResolver(), &fakeEngine{})
-		session.encryptWrites = true
+		session.vaultEnabled = true
 		session.masterKeys = staticMountKeyProvider(masterKey)
 		_, err := session.Put(context.Background(), mountdav.PutRequest{
 			Path: "/unknown.bin", ContentLength: -1,

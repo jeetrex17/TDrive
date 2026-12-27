@@ -123,7 +123,7 @@ func (controller *Controller) prepareWriter(
 	if active.mode != ModeReadWrite {
 		return nil
 	}
-	writer, err := controller.writers.Build(ctx, drive, filesystem, active.key)
+	writer, err := controller.writers.Build(ctx, drive, filesystem, active.key, active.selection.plaintextNewFiles)
 	if writer != nil {
 		controller.setWriter(active, writer)
 	}

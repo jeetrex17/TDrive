@@ -327,6 +327,35 @@ resume needs a parent job and separate publication recovery.
 conflicting destination again before rename. This narrows a race; the code does
 not implement an atomic filesystem "rename only if absent" primitive.
 
+## Encryption for mounted uploads
+
+The [controller](../../backend/mountcontroller/controller.go) pins the new-file
+choice when it starts a writable personal drive. A vault still requires an
+unlock and the usual key lease, including when new files will be plaintext.
+Shared roots remain read-only. The choice lasts until eject.
+
+- Desktop saves an explicit opt-out in
+  [mount-encryption.json](../../backend/auth/mount_preference.go), scoped to
+  the verified owner and personal channel. Missing, corrupt or mismatched
+  preferences default to encryption. Full logout removes the preference.
+- The [CLI](../../cmd/tdrive/mount.go) asks once after any unlock. Daemon
+  protocol v4 returns the selected drive ID with each prompt so retries stay
+  on that drive. The CLI never reads or writes the desktop setting. Writable
+  mount status reports `new_files` as `encrypted` or `plaintext`.
+
+On a vault drive, a direct PUT encrypts by default. With the opt-out it
+encrypts only an encrypted target or a protected name. Rename preserves the
+source format. A plaintext MOVE cannot replace an encrypted file in either
+mode. An editor's temporary copy may already have reached Telegram in
+plaintext before that MOVE fails.
+
+Some editors move or delete the original first. The
+[adapter](../../backend/mountadapter/write_policy.go) remembers those encrypted
+names by parent ID and normalized name for the session, even if the outcome
+is uncertain. It protects replacements under those names. At 4,096 names
+it encrypts all further PUTs and refuses plaintext file moves until remount.
+Recovery uses the recorded upload format regardless of later mount choices.
+
 ## The mounted write transaction
 
 [`mountcontroller/writer.go`](../../backend/mountcontroller/writer.go) connects
@@ -559,6 +588,9 @@ specific macOS client behavior: follow-up PUTs send
 [resume store](../../backend/mountdav/resume.go) accumulates these chunks in
 private temporary files keyed by resource path. It can seed a new sequence from
 already committed content when that content's size exactly matches `start`.
+The final PUT checks the strong ETag from the same open file as the seed,
+including a zero-byte seed. A sequence with no existing file requires the
+destination to remain absent. Client preconditions still apply.
 
 Non-final chunks return 204 after buffering and never reach the coordinator.
 The final chunk passes the assembled source through the ordinary mounted `Put`
@@ -601,14 +633,16 @@ the client drop its in-flight node and fail the next write with `EIO`. The
   moment.
 - A content `PUT` to the same path keeps the placeholder visible until the
   commit removes it, and waits for a deferred empty commit already in progress
-  so that no empty file lands on top of the real content.
+  so that no empty file lands on top of the real content. An accepted
+  non-final range keeps its placeholder visible and cancels the deferred
+  empty commit during pauses between chunks.
 - Three seconds after the last content upload started or ended, with none
   running, each remaining placeholder is committed as an empty file. Finder
   creates every placeholder of a multi-file copy up front and then uploads the
   items one at a time, so the placeholders waiting behind an upload are held
   until the copy moves on. Committing them would make each later item
-  overwrite an empty file. An encrypted drive can store one. A plaintext drive
-  cannot, so there the failed commit leaves the placeholder visible instead of
+  overwrite an empty file. An encrypted upload can store one. A plaintext
+  upload cannot, so the failed commit leaves the placeholder visible instead of
   removing it under the client, and the commit is not retried.
 - `DELETE` of a path that holds only a placeholder returns 204 and removes it,
   after judging `If-Match` and `If-None-Match` against the placeholder's

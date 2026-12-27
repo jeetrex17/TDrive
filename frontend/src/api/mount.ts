@@ -1,9 +1,11 @@
 import {
     GetMountDriveLetter as rawGetMountDriveLetter,
+    GetMountEncryptionPreference as rawGetMountEncryptionPreference,
     MountDrive as rawMountDrive,
     MountDrives as rawMountDrives,
     MountStatus as rawMountStatus,
     SetMountDriveLetter as rawSetMountDriveLetter,
+    SetMountEncryptionPreference as rawSetMountEncryptionPreference,
     UnmountDrive as rawUnmountDrive,
 } from "../../bindings/TDrive/internal/app/app";
 import { ListChannels as rawListChannels } from "../../bindings/TDrive/internal/app/driveservice";
@@ -97,6 +99,9 @@ export function normalizeMountStatus(value: unknown): MountStatusView {
         mounted,
         mode,
         writeState,
+        ...(mounted && mode === 'read-write' && raw.drive_encrypted === true
+            ? { encryptNewFiles: raw.plaintext_new_files !== true }
+            : {}),
         acceptingWrites: mounted && mode === 'read-write' && writeState === 'ready' && raw.accepting_writes === true,
         activeWrites: normalizeActiveWrites(raw.active_writes, mode),
         label: normalizeMountLabel(raw.label),
@@ -183,4 +188,32 @@ export async function getMountDriveLetter(): Promise<MountDriveLetter> {
 
 export async function setMountDriveLetter(letter: string): Promise<MountDriveLetter> {
     return normalizeMountDriveLetter(await invokeBackend(rawSetMountDriveLetter, letter));
+}
+
+export interface MountEncryptionPreference {
+    available: boolean;
+    encrypt: boolean;
+    scope: string;
+}
+
+export function normalizeMountEncryptionPreference(value: unknown): MountEncryptionPreference {
+    const raw = asRecord(value);
+    if (raw.available === false) return { available: false, encrypt: true, scope: '' };
+    if (raw.available !== true || typeof raw.encrypt !== 'boolean'
+        || typeof raw.scope !== 'string' || !raw.scope.trim()) {
+        throw new Error('Invalid mount encryption preference.');
+    }
+    return { available: true, encrypt: raw.encrypt, scope: raw.scope };
+}
+
+export async function getMountEncryptionPreference(): Promise<MountEncryptionPreference> {
+    return normalizeMountEncryptionPreference(await invokeBackend(rawGetMountEncryptionPreference));
+}
+
+export async function setMountEncryptionPreference(scope: string, encrypt: boolean): Promise<MountEncryptionPreference> {
+    const view = normalizeMountEncryptionPreference(await invokeBackend(rawSetMountEncryptionPreference, scope, encrypt));
+    if (!view.available || view.scope !== scope || view.encrypt !== encrypt) {
+        throw new Error('Could not verify the saved mount encryption preference.');
+    }
+    return view;
 }

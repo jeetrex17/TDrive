@@ -89,6 +89,7 @@ func parseNonNegativeInt64(value string) (int64, bool) {
 // resumeEntry tracks one in-progress Content-Range PUT resume sequence for
 // one resource path.
 type resumeEntry struct {
+	seedETag    string
 	file        *os.File
 	diskPath    string
 	total       int64
@@ -162,11 +163,18 @@ func (s *resumeStore) Close() error {
 	return os.RemoveAll(s.scratch.Root())
 }
 
+// A resumeSeed owns one committed revision. An empty seed means that the
+// destination did not exist at the start of this sequence.
+type resumeSeed struct {
+	content io.ReadCloser
+	size    int64
+	etag    string
+}
+
 // appendResumeChunk validates and applies rng's bytes (read from source) to
 // path's in-progress sequence, creating or restarting it as needed.
 // openCurrent opens the currently committed content at path so a freshly
-// (re)started sequence can be seeded with it; it must return (nil, 0, nil)
-// when nothing is committed at path yet, not an error.
+// (re)started sequence can be seeded with its bytes and strong ETag.
 //
 // It returns the fully assembled, rewound file once the final chunk
 // completes the sequence (end+1 == total). The caller then owns that file
@@ -176,9 +184,9 @@ func (s *resumeStore) appendResumeChunk(
 	path string,
 	rng contentRange,
 	lockTokens []string,
-	openCurrent func() (io.ReadCloser, int64, error),
+	openCurrent func() (resumeSeed, error),
 	source io.Reader,
-) (assembled *os.File, complete bool, err error) {
+) (assembled *resumeEntry, complete bool, err error) {
 	entry, err := s.claim(path, rng, lockTokens, openCurrent)
 	if err != nil {
 		return nil, false, err
@@ -222,20 +230,18 @@ func (s *resumeStore) appendResumeChunk(
 		return nil, false, fmt.Errorf("mountdav: rewind assembled resume file: %w", err)
 	}
 	slog.Info("mountdav: resume sequence complete, assembled content ready to commit", "path", path, "total", entry.total)
-	return entry.file, true, nil
+	return entry, true, nil
 }
 
 // claim resolves path's entry for rng, creating or restarting it if needed,
 // and marks it busy so a concurrent chunk for the same path is rejected
-// instead of corrupting the accumulator. Everything here runs under the
-// store lock except opening/copying the seed (openCurrent reads local disk,
-// not the network), matching this session's earlier fix elsewhere in this
-// codebase for never mutating shared state without holding its lock.
+// instead of corrupting the accumulator. Open the seed outside the store
+// lock and recheck the entry before creating a new sequence.
 func (s *resumeStore) claim(
 	path string,
 	rng contentRange,
 	lockTokens []string,
-	openCurrent func() (io.ReadCloser, int64, error),
+	openCurrent func() (resumeSeed, error),
 ) (*resumeEntry, error) {
 	s.mu.Lock()
 	s.reapLocked()
@@ -259,16 +265,14 @@ func (s *resumeStore) claim(
 	}
 	s.mu.Unlock()
 
-	current, size, err := openCurrent()
+	seed, err := openCurrent()
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if current != nil {
-			_ = current.Close()
-		}
-	}()
-	if rng.start != size {
+	if seed.content != nil {
+		defer seed.content.Close()
+	}
+	if rng.start != seed.size {
 		return nil, ErrResumeOffsetMismatch
 	}
 	if rng.total > s.maxObjectBytes {
@@ -285,7 +289,7 @@ func (s *resumeStore) claim(
 		existing.busy = true
 		return existing, nil
 	}
-	created, err := s.createLocked(path, rng.total, lockTokens, current, size)
+	created, err := s.createLocked(path, rng.total, lockTokens, seed)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +297,7 @@ func (s *resumeStore) claim(
 	return created, nil
 }
 
-func (s *resumeStore) createLocked(path string, total int64, lockTokens []string, seed io.Reader, seedSize int64) (*resumeEntry, error) {
+func (s *resumeStore) createLocked(path string, total int64, lockTokens []string, seed resumeSeed) (*resumeEntry, error) {
 	if err := s.scratch.Reserve(total); err != nil {
 		if errors.Is(err, mountscratch.ErrQuotaExceeded) || errors.Is(err, mountscratch.ErrInvalidSize) {
 			return nil, ErrResumeTooLarge
@@ -313,8 +317,8 @@ func (s *resumeStore) createLocked(path string, total int64, lockTokens []string
 		return nil, fmt.Errorf("mountdav: create resume buffer: %w", err)
 	}
 	diskPath := file.Name()
-	if seed != nil && seedSize > 0 {
-		if _, err := io.CopyN(file, seed, seedSize); err != nil {
+	if seed.size > 0 {
+		if _, err := io.CopyN(file, seed.content, seed.size); err != nil {
 			_ = file.Close()
 			_ = os.Remove(diskPath)
 			return nil, fmt.Errorf("mountdav: seed resume buffer: %w", err)
@@ -324,13 +328,14 @@ func (s *resumeStore) createLocked(path string, total int64, lockTokens []string
 		file:        file,
 		diskPath:    diskPath,
 		total:       total,
-		accumulated: seedSize,
+		accumulated: seed.size,
+		seedETag:    seed.etag,
 		lockTokens:  slices.Clone(lockTokens),
 		lastActive:  s.now(),
 	}
 	s.entries[path] = entry
 	reserved = false
-	slog.Debug("mountdav: resume sequence started", "path", path, "total", total, "seed_size", seedSize)
+	slog.Debug("mountdav: resume sequence started", "path", path, "total", total, "seed_size", seed.size)
 	return entry, nil
 }
 

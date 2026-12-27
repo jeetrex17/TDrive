@@ -9,11 +9,15 @@
     import XIcon from '@lucide/svelte/icons/x';
     import LanguagesIcon from '@lucide/svelte/icons/languages';
     import { tick } from 'svelte';
+    import type { Readable } from 'svelte/store';
+    import type { MountStatusView } from '../../types';
     import ModalShell from '../modals/ModalShell.svelte';
     import SwitchRow from '../SwitchRow.svelte';
     import Avatar from '../chrome/Avatar.svelte';
     import { encryptionEntryVisible, profileLoaded, profileUser } from '../chrome/profile-store';
     import PhotoBackupPanel from '../gallery/PhotoBackupPanel.svelte';
+    import MountEncryptionSetting from '../mount/MountEncryptionSetting.svelte';
+    import { createMountEncryptionStore } from '../mount/mount-encryption-store';
     import MountLetterSetting from '../mount/MountLetterSetting.svelte';
     import { mountLetter } from '../mount/mount-letter-store';
     import AppearancePanel from '../theme/AppearancePanel.svelte';
@@ -30,11 +34,13 @@
     interface Props {
         // False on phones, which update through their app stores.
         updaterAvailable?: boolean;
+        mountController?: Readable<MountStatusView>;
         onEncryptionSettings: () => void;
         onLogout: () => void;
     }
 
-    let { updaterAvailable = true, onEncryptionSettings, onLogout }: Props = $props();
+    let { updaterAvailable = true, mountController, onEncryptionSettings, onLogout }: Props = $props();
+    const mountEncryption = createMountEncryptionStore();
 
     const SECTIONS: ReadonlyArray<{ id: SettingsSection; labelKey: MessageKey; icon: typeof PaletteIcon }> = [
         { id: 'account', labelKey: 'account', icon: CircleUserIcon },
@@ -46,7 +52,7 @@
         { id: 'updates', labelKey: 'updates', icon: DownloadIcon },
     ];
 
-    // Mount only has a setting where drives have letters: Windows.
+    // The dedicated Mount section only contains the Windows drive letter.
     const sections = $derived(SECTIONS.map((entry) => ({ ...entry, label: translate(entry.labelKey, $locale) })).filter((entry) => {
         if (entry.id === 'updates') return updaterAvailable;
         if (entry.id === 'mount') return $mountLetter.available;
@@ -60,14 +66,14 @@
     const displayName = $derived(!$profileLoaded ? translate('loadingAccount', $locale) : $profileUser?.displayName || translate('telegramAccount', $locale));
     const handle = $derived(($profileUser?.username || '').trim());
 
-    // The update section asks for a fresh check each time it is shown, as the
-    // menu's Software Update view did.
+    // Refresh these sections when opened, including after switching accounts.
     let lastSection: SettingsSection | null = null;
     $effect(() => {
         const section = $settingsView.open ? current.id : null;
         if (section === lastSection) return;
         lastSection = section;
         if (section === 'updates') void checkForUpdates();
+        if (section === 'encryption' && mountController) void mountEncryption.load();
     });
 
     $effect(() => {
@@ -200,6 +206,9 @@
                             checked={$encryptUploads === true}
                             onchange={(checked) => setEncryptUploads(checked)}
                         />
+                        {#if mountController}
+                            <MountEncryptionSetting store={mountEncryption} encryptNewFiles={$mountController?.encryptNewFiles} />
+                        {/if}
                     </div>
                     <div class="settings-group">
                         <div class="settings-row">
@@ -374,6 +383,12 @@
         background: var(--color-surface-1);
         border: 1px solid var(--color-border-soft);
         border-radius: var(--radius-md);
+    }
+
+    .settings-group :global(.ui-switch-row) {
+        padding: 12px 16px;
+        border-radius: var(--radius-md);
+        overflow-wrap: anywhere;
     }
 
     .settings-row {

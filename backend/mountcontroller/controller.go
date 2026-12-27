@@ -31,10 +31,16 @@ const (
 	operationStop
 )
 
+// The choice belongs to a specific mount, including while it is starting.
+type mountSelection struct {
+	ids               string
+	plaintextNewFiles bool
+}
+
 type operation struct {
 	kind         operationKind
 	driveID      int64
-	selection    string
+	selection    mountSelection
 	windowsDrive string
 	mode         Mode
 	done         chan struct{}
@@ -45,7 +51,7 @@ type operation struct {
 type session struct {
 	drive              Drive
 	drives             []Drive
-	selection          string
+	selection          mountSelection
 	label              string
 	windowsDrive       string
 	mode               Mode
@@ -180,7 +186,10 @@ func (controller *Controller) startDrives(ctx context.Context, requested []Drive
 	if err != nil {
 		return controller.Status(), err
 	}
-	selection := driveSelectionSignature(drives)
+	if options.PlaintextNewFiles && (mode != ModeReadWrite || drive.Kind != DriveKindPersonal || !drive.Encrypted) {
+		return controller.Status(), ErrInvalidConfiguration
+	}
+	selection := mountSelection{ids: driveSelectionSignature(drives), plaintextNewFiles: options.PlaintextNewFiles}
 
 	for {
 		controller.refreshHealth()
@@ -681,11 +690,14 @@ func statusFor(active *session, phase Phase, running, mounted bool, message stri
 		WindowsDrive: active.windowsDrive,
 		Error:        message,
 	}
+	// Normalization places the writable personal root first, even on a
+	// multi-drive mount whose aggregate identity intentionally stays empty.
+	status.DriveEncrypted = active.drive.Encrypted
+	status.PlaintextNewFiles = active.selection.plaintextNewFiles
 	if len(active.drives) <= 1 {
 		status.DriveID = active.drive.ID
 		status.DriveTitle = active.drive.Title
 		status.DriveKind = active.drive.Kind
-		status.DriveEncrypted = active.drive.Encrypted
 		status.DriveEncryptionUnlocked = active.drive.EncryptionUnlocked
 	}
 	status.Label = active.label
@@ -746,8 +758,8 @@ func conflictError(
 }
 
 func selectionConflictError(
-	activeSelection string,
-	requestedSelection string,
+	activeSelection mountSelection,
+	requestedSelection mountSelection,
 	activeID int64,
 	activeDrive string,
 	activeMode Mode,
@@ -759,7 +771,8 @@ func selectionConflictError(
 		return &ConflictError{
 			ActiveDriveID:         activeID,
 			RequestedDriveID:      requestedID,
-			SelectionChanged:      true,
+			SelectionChanged:      activeSelection.ids != requestedSelection.ids,
+			EncryptionChanged:     activeSelection.ids == requestedSelection.ids && activeSelection.plaintextNewFiles != requestedSelection.plaintextNewFiles,
 			ActiveWindowsDrive:    activeDrive,
 			RequestedWindowsDrive: requestedDrive,
 			ActiveMode:            activeMode,

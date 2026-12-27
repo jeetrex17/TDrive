@@ -28,17 +28,19 @@ type appAggregateMountController interface {
 // MountView is the capability-free mount state exposed to the webview. The
 // private WebDAV endpoint never crosses the Go/Wails boundary.
 type MountView struct {
-	Phase           string         `json:"phase"`
-	Mounted         bool           `json:"mounted"`
-	Mode            string         `json:"mode,omitempty"`
-	WriteState      string         `json:"write_state,omitempty"`
-	AcceptingWrites bool           `json:"accepting_writes,omitempty"`
-	ActiveWrites    int            `json:"active_writes,omitempty"`
-	Label           string         `json:"label,omitempty"`
-	Location        string         `json:"location,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	Drive           MountDriveView `json:"drive,omitempty"`
-	WindowsDrive    string         `json:"windows_drive,omitempty"`
+	DriveEncrypted    bool           `json:"drive_encrypted,omitempty"`
+	PlaintextNewFiles bool           `json:"plaintext_new_files,omitempty"`
+	Phase             string         `json:"phase"`
+	Mounted           bool           `json:"mounted"`
+	Mode              string         `json:"mode,omitempty"`
+	WriteState        string         `json:"write_state,omitempty"`
+	AcceptingWrites   bool           `json:"accepting_writes,omitempty"`
+	ActiveWrites      int            `json:"active_writes,omitempty"`
+	Label             string         `json:"label,omitempty"`
+	Location          string         `json:"location,omitempty"`
+	Error             string         `json:"error,omitempty"`
+	Drive             MountDriveView `json:"drive,omitempty"`
+	WindowsDrive      string         `json:"windows_drive,omitempty"`
 }
 
 type MountDriveView struct {
@@ -74,7 +76,7 @@ func (a *App) mountDriveNative() (MountView, error) {
 	if err != nil {
 		return MountView{}, mountsafe.SanitizeError(err)
 	}
-	status, err := controller.Start(ctx, drive, mountStartOptions())
+	status, err := controller.Start(ctx, drive, mountStartOptions(drive))
 	return mountView(status), mountsafe.SanitizeError(err)
 }
 
@@ -110,7 +112,7 @@ func (a *App) mountDrivesNative(channelIDs []int64) (MountView, error) {
 	if err != nil {
 		return MountView{}, mountsafe.SanitizeError(err)
 	}
-	status, err := aggregate.StartDrives(ctx, drives, mountStartOptions())
+	status, err := aggregate.StartDrives(ctx, drives, mountStartOptions(drives...))
 	return mountView(status), mountsafe.SanitizeError(err)
 }
 
@@ -347,15 +349,17 @@ func mountView(status mountcontroller.Status) MountView {
 		location = ""
 	}
 	return MountView{
-		Phase:           mountViewPhase(status.Phase),
-		Mounted:         status.Mounted,
-		Mode:            string(status.Mode),
-		WriteState:      string(status.WriteState),
-		AcceptingWrites: status.AcceptingWrites,
-		ActiveWrites:    status.ActiveWrites,
-		Label:           status.Label,
-		Location:        location,
-		Error:           mountsafe.Message(status.Error),
+		Phase:             mountViewPhase(status.Phase),
+		DriveEncrypted:    status.DriveEncrypted,
+		PlaintextNewFiles: status.PlaintextNewFiles,
+		Mounted:           status.Mounted,
+		Mode:              string(status.Mode),
+		WriteState:        string(status.WriteState),
+		AcceptingWrites:   status.AcceptingWrites,
+		ActiveWrites:      status.ActiveWrites,
+		Label:             status.Label,
+		Location:          location,
+		Error:             mountsafe.Message(status.Error),
 		Drive: MountDriveView{
 			ID:    status.DriveID,
 			Title: status.DriveTitle,

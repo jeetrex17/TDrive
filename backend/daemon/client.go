@@ -385,9 +385,9 @@ func (c *Client) DownloadInDrive(driveID int64, remotePath string, localPath str
 	return out, nil
 }
 
-func (c *Client) MountStart(selector string, windowsDrive string, mode string) (MountResponse, error) {
+func (c *Client) MountStart(request MountStartRequest) (MountResponse, error) {
 	var out MountResponse
-	if err := c.call(CommandMountStart, MountStartRequest{Selector: selector, WindowsDrive: windowsDrive, Mode: mode}, &out); err != nil {
+	if err := c.call(CommandMountStart, request, &out); err != nil {
 		return MountResponse{}, err
 	}
 	return out, nil

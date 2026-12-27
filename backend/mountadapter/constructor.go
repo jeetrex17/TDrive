@@ -44,6 +44,9 @@ type Config struct {
 	MaxActiveOperations  int
 	MaxQueuedOperations  int
 	MasterKeys           MasterKeyProvider
+	// PlaintextNewFiles opts out of automatic encryption for new files
+	// on an unlocked personal drive. Protected replacements stay encrypted.
+	PlaintextNewFiles bool
 }
 
 func New(ctx context.Context, config Config) (*Session, error) {
@@ -56,7 +59,7 @@ func New(ctx context.Context, config Config) (*Session, error) {
 	if config.Policy.Encrypted && config.MasterKeys == nil {
 		return nil, mountwrite.ErrForbidden
 	}
-	if !config.Policy.Encrypted && config.MasterKeys != nil {
+	if !config.Policy.Encrypted && (config.MasterKeys != nil || config.PlaintextNewFiles) {
 		return nil, mountwrite.ErrInvalidRequest
 	}
 	if config.DriveID <= 0 || config.Resolver == nil {
@@ -75,12 +78,13 @@ func New(ctx context.Context, config Config) (*Session, error) {
 		maxObjectBytes = defaultMaxObjectBytes
 	}
 	session := &Session{
-		driveID:        config.DriveID,
-		resolver:       config.Resolver,
-		engine:         engine,
-		maxObjectBytes: maxObjectBytes,
-		encryptWrites:  config.Policy.Encrypted,
-		masterKeys:     config.MasterKeys,
+		driveID:           config.DriveID,
+		resolver:          config.Resolver,
+		engine:            engine,
+		maxObjectBytes:    maxObjectBytes,
+		vaultEnabled:      config.Policy.Encrypted,
+		plaintextNewFiles: config.PlaintextNewFiles,
+		masterKeys:        config.MasterKeys,
 	}
 	slog.Info("mountadapter: session constructed, recovering journal", "drive_id", config.DriveID, "encrypted", config.Policy.Encrypted)
 	report, err := engine.Recover(ctx)

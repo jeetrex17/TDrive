@@ -175,6 +175,16 @@ export interface MountDriveView {
 }
 
 /**
+ * Scope identifies the selection the user reviewed, even if the personal
+ * channel changes while the confirmation dialog is open.
+ */
+export interface MountEncryptionPreferenceView {
+    "available": boolean;
+    "encrypt": boolean;
+    "scope": string;
+}
+
+/**
  * MountResult adds capability-free mount state to the common operation envelope.
  */
 export interface MountResult {
@@ -187,6 +197,8 @@ export interface MountResult {
  * private WebDAV endpoint never crosses the Go/Wails boundary.
  */
 export interface MountView {
+    "drive_encrypted"?: boolean;
+    "plaintext_new_files"?: boolean;
     "phase": string;
     "mounted": boolean;
     "mode"?: string;

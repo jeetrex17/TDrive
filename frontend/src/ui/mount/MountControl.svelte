@@ -72,6 +72,7 @@
             disabled={$controller.phase === 'disconnecting'}
             aria-busy={$controller.phase === 'disconnecting' ? 'true' : undefined}
             aria-label={ejectAction}
+            aria-describedby={$controller.encryptNewFiles === false ? 'mount-encryption-status' : undefined}
             onclick={() => {
                 onMenuAction();
                 void controller.disconnect();
@@ -83,6 +84,9 @@
                 <span class="mount-menu-spinner" aria-hidden="true"></span>
             {/if}
         </button>
+        {#if $controller.encryptNewFiles === false}
+            <span id="mount-encryption-status">{translate('unencryptedMountActive', $locale)}</span>
+        {/if}
     {:else}
         <button
             id="mount-drive-button"
@@ -153,6 +157,15 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    #mount-encryption-status {
+        display: block;
+        padding-inline: 34px 8px;
+        color: var(--color-warning);
+        font-size: var(--type-xs);
+        line-height: 1.4;
+        overflow-wrap: anywhere;
     }
 
     .mount-menu-spinner {

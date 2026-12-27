@@ -70,4 +70,11 @@ describe('locale selection', () => {
             expect(translate(key, id).trim(), `${id}.${key}`).not.toBe('');
         }
     });
+
+    it.each(localeOptions)('distinguishes mounted uploads and explains the privacy choice in $id', ({ id }) => {
+        expect(translate('encryptMountUploads', id)).not.toBe(translate('encryptUploads', id));
+        const warning = translate('encryptMountUploadsDescription', id);
+        expect(warning).toContain('Telegram');
+        if (id !== 'en') expect(warning).not.toBe(englishMessages.encryptMountUploadsDescription);
+    });
 });

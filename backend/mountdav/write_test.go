@@ -146,6 +146,11 @@ func newWritableTestHandlerFull(t *testing.T, writer WriteCoordinator, resume *r
 // be seeded to match by hand.
 func testFSWithSeeds(t *testing.T, content []byte, names ...string) *FileSystem {
 	t.Helper()
+	return testFSWithSeedRevision(t, 1, content, names...)
+}
+
+func testFSWithSeedRevision(t *testing.T, revision int64, content []byte, names ...string) *FileSystem {
+	t.Helper()
 	modTime := time.Unix(1700000000, 0)
 	docs := make([]mountfs.SourceEntry, len(names))
 	for index, name := range names {
@@ -157,6 +162,7 @@ func testFSWithSeeds(t *testing.T, content []byte, names ...string) *FileSystem 
 			Size:       int64(len(content)),
 			ModTime:    modTime,
 			ContentRef: "seed",
+			Revision:   revision,
 		}
 	}
 	mfs, err := mountfs.New(42, memorySource{

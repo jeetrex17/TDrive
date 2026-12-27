@@ -286,6 +286,8 @@ export interface MountableDrive {
 
 /** Capability-free mount state safe to render in the desktop UI. */
 export interface MountStatusView {
+    /** Effective policy on an active writable mount with a vault. */
+    encryptNewFiles?: boolean;
     phase: MountPhase;
     mounted: boolean;
     mode: MountMode;

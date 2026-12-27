@@ -18,6 +18,9 @@ type WriteCoordinator interface {
 }
 
 type PutRequest struct {
+	// SeedETag identifies the exact committed revision copied into a resumed
+	// PUT. A writer must check it in addition to the client's conditions.
+	SeedETag      string
 	OperationID   string
 	Path          string
 	ContentLength int64

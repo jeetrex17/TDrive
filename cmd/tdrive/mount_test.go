@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"TDrive/backend/daemon"
-	"TDrive/backend/mountcontroller"
 )
 
 func TestParseMountStartArgs(t *testing.T) {
@@ -77,12 +76,12 @@ func TestParseMountStartArgs(t *testing.T) {
 
 func TestMountStartWithUnlockRetriesLockedDriveOnce(t *testing.T) {
 	t.Parallel()
-	client := &fakeMountStartClient{startErrors: []error{mountcontroller.ErrEncryptionPasswordRequired, nil}}
+	client := &fakeMountStartClient{startErrors: []error{lockedMountError(), nil}}
 	reads := 0
-	out, err := mountStartWithUnlock(client, mountStartOptions{selector: "42"}, false, func() (string, error) {
+	out, err := mountStartWithUnlock(client, mountStartOptions{selector: "42"}, mountPrompts{password: func() (string, error) {
 		reads++
 		return "secret", nil
-	})
+	}})
 	if err != nil {
 		t.Fatalf("mountStartWithUnlock() error = %v", err)
 	}
@@ -95,10 +94,10 @@ func TestMountStartWithUnlockDoesNotPromptOnUnrelatedFailure(t *testing.T) {
 	t.Parallel()
 	want := errors.New("mount device unavailable")
 	client := &fakeMountStartClient{startErrors: []error{want}}
-	_, err := mountStartWithUnlock(client, mountStartOptions{}, false, func() (string, error) {
+	_, err := mountStartWithUnlock(client, mountStartOptions{}, mountPrompts{password: func() (string, error) {
 		t.Fatal("password prompt on unrelated failure")
 		return "", nil
-	})
+	}})
 	if !errors.Is(err, want) || client.unlocks != 0 {
 		t.Fatalf("error=%v unlocks=%d, want original error and no unlock", err, client.unlocks)
 	}
@@ -106,11 +105,8 @@ func TestMountStartWithUnlockDoesNotPromptOnUnrelatedFailure(t *testing.T) {
 
 func TestMountStartWithUnlockNonInteractiveFailsBeforePrompt(t *testing.T) {
 	t.Parallel()
-	client := &fakeMountStartClient{startErrors: []error{mountcontroller.ErrEncryptionPasswordRequired}}
-	_, err := mountStartWithUnlock(client, mountStartOptions{}, true, func() (string, error) {
-		t.Fatal("password prompt in non-interactive mode")
-		return "", nil
-	})
+	client := &fakeMountStartClient{startErrors: []error{lockedMountError()}}
+	_, err := mountStartWithUnlock(client, mountStartOptions{}, mountInput(mountStartOptions{}, cliOptions{NonInteractive: true}, true))
 	if err == nil || client.unlocks != 0 {
 		t.Fatalf("error=%v unlocks=%d, want interaction required and no unlock", err, client.unlocks)
 	}
@@ -118,10 +114,14 @@ func TestMountStartWithUnlockNonInteractiveFailsBeforePrompt(t *testing.T) {
 
 func TestMountStartWithUnlockAcceptsExplicitStdinNonInteractive(t *testing.T) {
 	t.Parallel()
-	client := &fakeMountStartClient{startErrors: []error{mountcontroller.ErrEncryptionPasswordRequired}}
-	_, err := mountStartWithUnlock(client, mountStartOptions{passwordStdin: true}, true, func() (string, error) {
-		return "secret", nil
-	})
+	client := &fakeMountStartClient{startErrors: []error{lockedMountError()}}
+	opts := mountStartOptions{passwordStdin: true}
+	prompts := mountInput(opts, cliOptions{NonInteractive: true}, false)
+	if prompts.password == nil || prompts.newFiles != nil {
+		t.Fatal("expected only a password reader for --password-stdin")
+	}
+	prompts.password = func() (string, error) { return "secret", nil }
+	_, err := mountStartWithUnlock(client, opts, prompts)
 	if err != nil || client.starts != 2 || client.unlocks != 1 {
 		t.Fatalf("error=%v starts=%d unlocks=%d, want successful retry", err, client.starts, client.unlocks)
 	}
@@ -130,27 +130,21 @@ func TestMountStartWithUnlockAcceptsExplicitStdinNonInteractive(t *testing.T) {
 func TestMountStartWithUnlockStopsAfterUnlockFailure(t *testing.T) {
 	t.Parallel()
 	want := errors.New("incorrect password")
-	client := &fakeMountStartClient{startErrors: []error{mountcontroller.ErrEncryptionPasswordRequired}, unlockError: want}
-	_, err := mountStartWithUnlock(client, mountStartOptions{}, false, func() (string, error) {
+	client := &fakeMountStartClient{startErrors: []error{lockedMountError()}, unlockError: want}
+	_, err := mountStartWithUnlock(client, mountStartOptions{}, mountPrompts{password: func() (string, error) {
 		return "wrong", nil
-	})
+	}})
 	if !errors.Is(err, want) || client.starts != 1 || client.unlocks != 1 {
 		t.Fatalf("error=%v starts=%d unlocks=%d, want unlock error and no retry", err, client.starts, client.unlocks)
 	}
 }
 
-func TestMountNeedsPasswordRecognizesRemoteCode(t *testing.T) {
-	t.Parallel()
-	err := fmt.Errorf("remote mount: %w", &daemon.RemoteError{Code: "encryption_password_required", Message: "locked"})
-	if !mountNeedsPassword(err) {
-		t.Fatalf("mountNeedsPassword(%v) = false", err)
-	}
-	if mountNeedsPassword(&daemon.RemoteError{Code: "permission_denied", Message: "locked"}) {
-		t.Fatal("mountNeedsPassword() treated an unrelated remote code as a password prompt")
-	}
+func lockedMountError() error {
+	return fmt.Errorf("remote mount: %w", &daemon.RemoteError{Code: daemon.MountPasswordRequired, Message: "locked", DriveID: 42})
 }
 
 type fakeMountStartClient struct {
+	requests    []daemon.MountStartRequest
 	startErrors []error
 	starts      int
 	unlocks     int
@@ -158,7 +152,8 @@ type fakeMountStartClient struct {
 	unlockError error
 }
 
-func (f *fakeMountStartClient) MountStart(_, _, _ string) (daemon.MountResponse, error) {
+func (f *fakeMountStartClient) MountStart(request daemon.MountStartRequest) (daemon.MountResponse, error) {
+	f.requests = append(f.requests, request)
 	index := f.starts
 	f.starts++
 	if index < len(f.startErrors) && f.startErrors[index] != nil {
@@ -321,5 +316,181 @@ func TestPrintMountResponseReportsPausedWritesAfterFailedDrain(t *testing.T) {
 	}
 	if strings.Contains(got, "writes: ready") {
 		t.Fatalf("failed drain output was misleading: %q", got)
+	}
+}
+
+func TestMountEncryptionFlags(t *testing.T) {
+	t.Parallel()
+	for _, arg := range []string{"--encrypt", "--no-encrypt"} {
+		if _, err := parseMountStartArgs([]string{arg, "--drive", "42", "--password-stdin"}); err != nil {
+			t.Errorf("valid mount option %q rejected: %v", arg, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"--encrypt", "--no-encrypt"},
+		{"--encrypt", "--encrypt"},
+		{"--read-only", "--no-encrypt"},
+		{"--encrypt", "--read-only"},
+	} {
+		if _, err := parseMountStartArgs(args); err == nil {
+			t.Errorf("accepted incompatible flags %q", args)
+		}
+	}
+}
+
+func TestMountChoicePinsDriveThroughUnlock(t *testing.T) {
+	t.Parallel()
+	for _, locked := range []bool{false, true} {
+		client := &fakeMountStartClient{startErrors: []error{&daemon.RemoteError{Code: daemon.MountChoiceRequired, DriveID: 42}}}
+		if locked {
+			client.startErrors = append([]error{lockedMountError()}, client.startErrors...)
+		}
+		choices := 0
+		out, err := mountStartWithUnlock(client, mountStartOptions{selector: "My Drive", windowsDrive: "Q:"}, mountPrompts{
+			password: func() (string, error) { return "secret", nil },
+			newFiles: func() (daemon.MountNewFiles, error) {
+				if locked && client.unlocks != 1 {
+					t.Fatal("asked before unlock")
+				}
+				choices++
+				return daemon.MountPlaintext, nil
+			},
+		})
+		if err != nil || !out.Mounted || choices != 1 || len(client.requests) != len(client.startErrors)+1 {
+			t.Fatalf("mount requests=%+v choices=%d err=%v", client.requests, choices, err)
+		}
+		for idx, req := range client.requests {
+			selector := "42"
+			if idx == 0 {
+				selector = "My Drive"
+			}
+			choice := daemon.MountAsk
+			if idx == len(client.requests)-1 {
+				choice = daemon.MountPlaintext
+			}
+			if req.Selector != selector || req.WindowsDrive != "Q:" || req.NewFiles != choice {
+				t.Fatalf("unexpected requests: %+v", client.requests)
+			}
+		}
+	}
+}
+
+func TestMountPromptAnswers(t *testing.T) {
+	t.Parallel()
+	for answer, want := range map[string]daemon.MountNewFiles{"\n": daemon.MountEncrypted, "YES\r\n": daemon.MountEncrypted, " n\n": daemon.MountPlaintext, "invalid\nno\n": daemon.MountPlaintext, "n": "", "": ""} {
+		var output bytes.Buffer
+		got, err := promptMountEncryption(strings.NewReader(answer), &output)
+		if (err != nil) != (want == "") || got != want || !strings.Contains(output.String(), "temporary files") || !strings.Contains(output.String(), "[Y/n]") {
+			t.Errorf("answer=%q got=%q err=%v output=%q", answer, got, err, output.String())
+		}
+	}
+}
+
+func TestMountPromptOnlyForInteractiveStarts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		args      mountStartOptions
+		cli       cliOptions
+		tty, want bool
+	}{
+		{tty: true, want: true},
+		{tty: false},
+		{tty: true, cli: cliOptions{Yes: true}},
+		{tty: true, cli: cliOptions{NonInteractive: true}},
+		{tty: true, args: mountStartOptions{passwordStdin: true}},
+		{tty: true, args: mountStartOptions{mode: "read-only"}},
+		{tty: true, args: mountStartOptions{newFiles: daemon.MountEncrypted}},
+		{tty: true, args: mountStartOptions{newFiles: daemon.MountPlaintext}},
+	} {
+		prompts := mountInput(tc.args, tc.cli, tc.tty)
+		if got := prompts.newFiles != nil; got != tc.want {
+			t.Errorf("case %+v prompted=%t", tc, got)
+		}
+	}
+}
+
+func TestMountChoiceCancellationAndRepeatedChallengesStop(t *testing.T) {
+	t.Parallel()
+	ask := &daemon.RemoteError{Code: daemon.MountChoiceRequired, DriveID: 42}
+	cancel := errors.New("canceled")
+	for _, tc := range []struct {
+		name                   string
+		errs                   []error
+		choiceErr              error
+		wantReads, wantUnlocks int
+	}{
+		{name: "cancellation", errs: []error{ask}, choiceErr: cancel, wantReads: 1},
+		{name: "repeated choice", errs: []error{ask, ask}, wantReads: 1},
+		{name: "repeated unlock", errs: []error{lockedMountError(), lockedMountError()}, wantUnlocks: 1},
+		{name: "drive changed", errs: []error{lockedMountError(), &daemon.RemoteError{Code: daemon.MountChoiceRequired, DriveID: 43}}, wantUnlocks: 1},
+		{name: "missing drive", errs: []error{&daemon.RemoteError{Code: daemon.MountChoiceRequired}}},
+		{name: "unrelated error", errs: []error{&daemon.RemoteError{Code: "permission_denied", Message: "locked", DriveID: 42}}},
+	} {
+		client := &fakeMountStartClient{startErrors: tc.errs}
+		reads := 0
+		out, err := mountStartWithUnlock(client, mountStartOptions{}, mountPrompts{
+			password: func() (string, error) { return "secret", nil },
+			newFiles: func() (daemon.MountNewFiles, error) { reads++; return daemon.MountEncrypted, tc.choiceErr },
+		})
+		if err == nil || out.Mounted || client.starts != len(tc.errs) || reads != tc.wantReads || client.unlocks != tc.wantUnlocks {
+			t.Errorf("%s: requests=%+v reads=%d unlocks=%d err=%v", tc.name, client.requests, reads, client.unlocks, err)
+		}
+	}
+}
+
+func TestMountExplicitChoiceSurvivesPasswordInput(t *testing.T) {
+	t.Parallel()
+	for flag, want := range map[string]daemon.MountNewFiles{"--encrypt": daemon.MountEncrypted, "--no-encrypt": daemon.MountPlaintext, "": ""} {
+		args := []string{"--password-stdin"}
+		if flag != "" {
+			args = append(args, flag)
+		}
+		opts, err := parseMountStartArgs(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := &fakeMountStartClient{startErrors: []error{lockedMountError()}}
+		prompts := mountInput(opts, cliOptions{}, false)
+		prompts.password = func() (string, error) { return "secret", nil }
+		if _, err := mountStartWithUnlock(client, opts, prompts); err != nil || client.unlocks != 1 || len(client.requests) != 2 {
+			t.Fatalf("%s: requests=%+v unlocks=%d err=%v", flag, client.requests, client.unlocks, err)
+		}
+		for _, req := range client.requests {
+			if req.NewFiles != want {
+				t.Errorf("%s: policy=%q want=%q", flag, req.NewFiles, want)
+			}
+		}
+	}
+}
+
+func TestPrintMountNewFiles(t *testing.T) {
+	t.Parallel()
+	for choice, expected := range map[daemon.MountNewFiles]string{daemon.MountEncrypted: "new files: encrypted", daemon.MountPlaintext: "new files: unencrypted"} {
+		var out bytes.Buffer
+		printMountResponse(&out, daemon.MountResponse{Mounted: true, Mode: "read-write", NewFiles: choice, AcceptingWrites: true})
+		if !strings.Contains(out.String(), expected) {
+			t.Errorf("missing %q in %q", expected, out.String())
+		}
+	}
+}
+
+func TestMountUnlockRejectsMissingPassword(t *testing.T) {
+	t.Parallel()
+	for _, readErr := range []error{nil, errors.New("input closed")} {
+		client := &fakeMountStartClient{startErrors: []error{lockedMountError()}}
+		_, err := mountStartWithUnlock(client, mountStartOptions{}, mountPrompts{password: func() (string, error) { return "", readErr }})
+		if err == nil || (readErr != nil && !errors.Is(err, readErr)) || client.unlocks != 0 || client.starts != 1 {
+			t.Fatalf("read=%v unlocks=%d attempts=%d err=%v", readErr, client.unlocks, client.starts, err)
+		}
+	}
+}
+
+func TestMountHelpDescribesNewFilePolicy(t *testing.T) {
+	t.Parallel()
+	help := helpTopics["mount start"]
+	for _, phrase := range []string{"--encrypt", "--no-encrypt", "temporary files", "Encrypted files stay encrypted", "--password-stdin"} {
+		if !strings.Contains(help, phrase) {
+			t.Errorf("mount help omits %q", phrase)
+		}
 	}
 }
