@@ -32,8 +32,10 @@ type Gotd struct {
 	conn    *liveConn
 	writes  *writeCoordinator
 
-	mu     sync.Mutex
-	client *telegram.Client
+	mu           sync.Mutex
+	client       *telegram.Client
+	uploads      *uploadPool
+	uploadWindow uploadWindow
 
 	// mediaMu guards the per-data-center connections that carry file bytes:
 	// CDN invokers and upload.getFile pools. They belong to the run scope and
@@ -70,7 +72,10 @@ func (g *Gotd) scope(runCtx context.Context, ready func()) error {
 	}
 	return client.Run(runCtx, func(rctx context.Context) error {
 		defer g.closeMediaConns()
+		uploads := &uploadPool{open: client.Pool, primary: client.API()}
+		defer uploads.close()
 		g.mu.Lock()
+		g.uploads = uploads
 		g.client = client
 		g.mu.Unlock()
 		ready()
@@ -300,32 +305,9 @@ func (g *Gotd) sendFileWithThumbnail(ctx context.Context, peer InputPeer, r io.R
 	// the failed Telegram part after a connection restart, rather than rereading
 	// the complete ~1.9 GiB TDrive segment. Parts travel over the home data
 	// center's connection pool, several at a time.
-	partClient := &retryingUploadClient{
-		policy: DefaultUploadNetworkRetryPolicy(),
-		run: func(ctx context.Context, action func(uploader.Client) error) error {
-			return g.writes.Do(ctx, writeClassUploadPart, func() error {
-				return g.runClient(ctx, func(ctx context.Context, client *telegram.Client) error {
-					return action(g.uploadAPI(ctx, client))
-				})
-			})
-		},
-	}
+	partClient := g.uploadPartClient()
 	u := uploader.NewUploader(partClient).WithPartSize(uploader.MaximumPartSize).WithThreads(UploadThreads)
-	var src io.Reader = r
-	if onProgress != nil {
-		src = &progressReader{
-			r:          r,
-			total:      totalSize,
-			onProgress: onProgress,
-		}
-	}
-	var uploadResult tg.InputFileClass
-	var err error
-	if totalSize > 0 {
-		uploadResult, err = u.Upload(ctx, uploader.NewUpload(name, src, totalSize))
-	} else {
-		uploadResult, err = u.FromReader(ctx, name, src)
-	}
+	uploadResult, err := uploadBody(ctx, u, r, name, totalSize, onProgress)
 	if err != nil {
 		return SendFileResult{}, fmt.Errorf("tgclient: upload: %w", err)
 	}
@@ -1242,24 +1224,6 @@ func fileThumbsFromDocument(doc *tg.Document) []FileThumb {
 		}
 	}
 	return out
-}
-
-type progressReader struct {
-	r          io.Reader
-	total      int64
-	sent       int64
-	onProgress func(sent, total int64)
-}
-
-func (p *progressReader) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b)
-	if n > 0 {
-		p.sent += int64(n)
-		if p.onProgress != nil {
-			p.onProgress(p.sent, p.total)
-		}
-	}
-	return n, err
 }
 
 type progressWriter struct {
