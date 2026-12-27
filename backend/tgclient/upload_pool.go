@@ -11,9 +11,12 @@ import (
 	"github.com/gotd/td/tg"
 )
 
-// One lazy upload pool per live client. gotd holds a connection for a whole
-// RPC, so sharing the download pool would cap uploads at four and contend
-// with playback. Pool construction is local; gotd dials on demand in Invoke.
+// gotd reserves a connection for a whole RPC. Keep the previous four
+// upload connections independent of playback. More sockets can increase
+// contention even when every part is acknowledged successfully.
+const uploadPoolSize = 4
+
+// One lazy upload pool per live client. gotd dials on demand in Invoke.
 type uploadPool struct {
 	open    func(int64) (telegram.CloseInvoker, error)
 	primary uploader.Client
@@ -39,7 +42,7 @@ func (p *uploadPool) borrow() (*uploadConnections, error) {
 		return nil, pool.ErrConnDead
 	}
 	if p.current == nil {
-		invoker, err := p.open(UploadThreads)
+		invoker, err := p.open(uploadPoolSize)
 		if err != nil {
 			return nil, err
 		}

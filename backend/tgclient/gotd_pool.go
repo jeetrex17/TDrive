@@ -22,9 +22,8 @@ import (
 // WarmTransport pays at startup.
 const MediaPoolSize = 4
 
-// UploadThreads is how many 512 KiB parts one upload keeps in flight across
-// the home data center's pool. gotd's default is a single part, which makes
-// an upload wait a full round trip per part however fast the link is.
+// UploadThreads lets gotd prepare the next parts while the current ones
+// are in flight. This is also the shared budget across all accounts.
 const UploadThreads = 8
 
 // poolRetryAfter is how long a data center whose pool could not be dialed

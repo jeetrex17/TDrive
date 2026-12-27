@@ -6,35 +6,44 @@ import (
 	"time"
 )
 
-// The global part semaphore bounds concurrent attempts across all transfers.
-// Each account starts at the old four-connection capacity and probes for more
-// only under load. A burst of errors from one flight halves the window once.
+// Admit at most one RPC per upload connection. Back off once per burst of
+// errors and use clean replies only to recover previously lost capacity.
 type uploadWindow struct {
 	mu                   sync.Mutex
 	active, limit, clean int
 	epoch                uint64
-	changed              chan struct{}
+	turn, changed        chan struct{}
 	lastIdle             time.Time
 }
 
-const (
-	initialUploadConcurrency = 4
-	// Six MiB of successful full-sized parts before trying another connection.
-	uploadGrowthAcks = 12
-)
+// Six MiB of successful full-sized parts before restoring a slot.
+const uploadRecoveryAcks = 12
 
 func (w *uploadWindow) acquire(ctx context.Context) (uint64, error) {
+	// Only the oldest waiter competes for capacity. Later parts queue
+	// here so a busy uploader cannot repeatedly jump ahead of a small file.
+	w.mu.Lock()
+	if w.turn == nil {
+		w.turn = make(chan struct{}, 1)
+	}
+	w.mu.Unlock()
+	select {
+	case w.turn <- struct{}{}:
+		defer func() { <-w.turn }()
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	if w.limit == 0 {
-		w.limit = initialUploadConcurrency
-	} else if w.active == 0 && time.Since(w.lastIdle) >= uploadPoolIdle {
+		w.limit = uploadPoolSize
+	} else if w.clean > 0 && w.active == 0 && time.Since(w.lastIdle) >= uploadPoolIdle {
 		// A long server cooldown must not undo a reduction in concurrency.
 		w.clean = 0
-		w.limit = min(initialUploadConcurrency, w.limit)
 	}
 	for w.active >= w.limit {
 		if w.changed == nil {
@@ -66,16 +75,16 @@ func (w *uploadWindow) finish(epoch uint64, accepted bool, err error) {
 				w.clean = 0
 				w.epoch++
 			}
-		case accepted && w.limit < UploadThreads:
-			w.clean = min(w.clean+1, uploadGrowthAcks)
-			if w.clean == uploadGrowthAcks && w.active == w.limit {
+		case accepted && w.limit < uploadPoolSize:
+			w.clean = min(w.clean+1, uploadRecoveryAcks)
+			if w.clean == uploadRecoveryAcks && w.active == w.limit {
 				w.limit++
 				w.clean = 0
 			}
 		}
 	}
 	w.active--
-	if w.active == 0 {
+	if w.active == 0 && w.clean > 0 {
 		w.lastIdle = time.Now()
 	}
 	if w.changed != nil && w.active < w.limit {

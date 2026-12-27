@@ -35,11 +35,8 @@ func (c *retryingUploadClient) UploadSaveBigFilePart(ctx context.Context, reques
 func (c *retryingUploadClient) savePart(ctx context.Context, action func(uploader.Client) (bool, error)) (bool, error) {
 	var accepted bool
 	err := c.policy.Do(ctx, func() (attemptErr error) {
-		release, err := acquireUploadPartSlot(ctx)
-		if err != nil {
-			return err
-		}
-		defer release()
+		// A throttled account must queue locally without tying up the
+		// shared slots available to other accounts.
 		if c.window != nil {
 			epoch, err := c.window.acquire(ctx)
 			if err != nil {
@@ -47,6 +44,11 @@ func (c *retryingUploadClient) savePart(ctx context.Context, action func(uploade
 			}
 			defer func() { c.window.finish(epoch, accepted, attemptErr) }()
 		}
+		release, err := acquireUploadPartSlot(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
 		return c.run(ctx, func(client uploader.Client) error {
 			var err error
 			accepted, err = action(client)

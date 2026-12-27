@@ -92,15 +92,18 @@ planned files the import did not reach.
 ### Upload transport and progress
 
 The [upload pool](../../backend/tgclient/upload_pool.go) opens connections to
-the home data center as needed. Each connection handles one request at a time.
-Downloads and playback keep their own pool. All uploads still share a global
-budget of eight part requests. The [per-client limit](../../backend/tgclient/upload_window.go)
-starts at four. Under load, twelve successful part replies earn another slot,
-up to eight. A flood wait or transient transport failure halves the limit,
-down to one. Late replies from the same group of requests cannot reduce it
-again or count toward recovery. The server cooldown still applies to every
-write. Idle upload connections close after a minute. Cancellation retires
-the affected pool once its other calls drain.
+the home data center as needed. Eight workers can prepare parts, while up to
+four dedicated connections send them. Downloads and playback keep their own
+pool. Each account queues parts in arrival order. Only parts admitted by
+the account can take a slot from the global budget of eight requests.
+
+A flood wait or transient transport failure halves the
+[per-client limit](../../backend/tgclient/upload_window.go), down to one.
+Under load, twelve successful replies restore one slot, up to four. Late
+replies from the same group of requests cannot reduce it again or count
+toward recovery. The server cooldown still applies to every write. Idle
+upload connections close after a minute. Cancellation retires the affected
+pool once its other calls drain.
 
 [Body progress](../../backend/tgclient/upload_progress.go) counts bytes after
 Telegram acknowledges a part. The reader can buffer data ahead of the network.

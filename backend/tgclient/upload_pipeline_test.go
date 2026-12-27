@@ -73,35 +73,80 @@ func runPipeline(ctx context.Context, client uploader.Client, src []byte) error 
 	return err
 }
 
-func TestUploadPipelineUsesSpareCapacityAfterCleanReplies(t *testing.T) {
+func TestUploadPipelineKeepsFourConnectionsBusy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		link := newUploadTestLink(func(context.Context) error { time.Sleep(50 * time.Millisecond); return nil })
+		// A stream of successful replies alone does not imply unused bandwidth.
+		// Exercise enough parts to catch growth all the way to eight sockets.
+		const parts = 64
+		replies := make(chan struct{})
+		defer close(replies)
+		link := newUploadTestLink(func(ctx context.Context) error {
+			select {
+			case <-replies:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
 		client := uploadPipelineFixture(t, link)
 		result := make(chan error, 1)
-		go func() { result <- runPipeline(t.Context(), client, make([]byte, 64<<20)) }()
-		synctest.Wait()
-		if got := link.active.Load(); got != 4 {
-			t.Errorf("cold upload used %d requests, want 4", got)
+		go func() { result <- runPipeline(t.Context(), client, make([]byte, parts*uploader.MaximumPartSize)) }()
+		for i := 0; i < parts; i += 4 {
+			synctest.Wait()
+			if active, conns := link.active.Load(), link.connections.Load(); active != 4 || conns != 4 {
+				t.Fatalf("after %d replies: %d active, %d connections, want four of each", i, active, conns)
+			}
+			for range 4 {
+				replies <- struct{}{}
+			}
 		}
 		if err := <-result; err != nil {
 			t.Fatal(err)
 		}
-		if peak := link.peak.Load(); peak != 8 {
-			t.Errorf("healthy upload peaked at %d requests, want 8", peak)
+		if peak := link.peak.Load(); peak != 4 {
+			t.Fatalf("peak = %d, want 4", peak)
 		}
+	})
+}
+
+func TestUploadWindowWaitersLeaveGlobalSlotsFree(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		link := newUploadTestLink(func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		client := uploadPipelineFixture(t, link)
+		client.window.limit = 2 // This account has just backed off.
+		for range UploadThreads {
+			go func() {
+				_, _ = client.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{})
+			}()
+		}
+		synctest.Wait()
+		if got := link.active.Load(); got != 2 {
+			t.Fatalf("backoff allowed %d requests, want 2", got)
+		}
+		if !uploadPartSlots.TryAcquire(UploadThreads - 2) {
+			t.Fatal("queued callers consumed another account's part slots")
+		}
+		uploadPartSlots.Release(UploadThreads - 2)
+		cancel()
+		synctest.Wait()
 	})
 }
 
 // Fixed per-part service time isolates scheduling capacity from internet speed.
 func BenchmarkUploadPartPipeline(b *testing.B) {
-	b.Run("fixed-four", func(b *testing.B) { benchmarkUploadPipeline(b, false) })
-	b.Run("adaptive", func(b *testing.B) { benchmarkUploadPipeline(b, true) })
+	b.Run("shared-pool", func(b *testing.B) { benchmarkUploadPipeline(b, false) })
+	b.Run("dedicated-pool", func(b *testing.B) { benchmarkUploadPipeline(b, true) })
 }
 
-func benchmarkUploadPipeline(b *testing.B, adaptive bool) {
+func benchmarkUploadPipeline(b *testing.B, dedicated bool) {
 	link := newUploadTestLink(func(context.Context) error { time.Sleep(10 * time.Millisecond); return nil })
 	client := uploadPipelineFixture(b, link)
-	if !adaptive {
+	if !dedicated {
 		// Match the previous four-connection checkout with eight workers.
 		p := link.pool(b.Context(), 4)
 		b.Cleanup(func() { _ = p.Close() })

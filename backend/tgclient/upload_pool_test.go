@@ -74,7 +74,12 @@ func TestUploadPoolRetiresCanceledConnectionsWithoutInterruptingPeers(t *testing
 }
 
 func testUploadPool(t testing.TB, link *uploadTestLink) *uploadPool {
-	return &uploadPool{open: func(n int64) (telegram.CloseInvoker, error) { return link.pool(t.Context(), n), nil }}
+	return &uploadPool{open: func(n int64) (telegram.CloseInvoker, error) {
+		if n != 4 {
+			t.Errorf("requested %d upload connections, want 4", n)
+		}
+		return link.pool(t.Context(), n), nil
+	}}
 }
 
 func TestUploadPoolFallsBackOnlyBeforeDispatch(t *testing.T) {
