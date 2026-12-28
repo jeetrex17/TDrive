@@ -36,9 +36,8 @@ type pendingCreateEntry struct {
 	// committing is non-nil only while the deferred empty commit runs; it is
 	// closed once that commit has finished and the entry reflects its result.
 	committing chan struct{}
-	// settled is set when the deferred empty commit failed. The placeholder
-	// then stays visible for the rest of the session and is never retried:
-	// plaintext drives cannot store empty files at all.
+	// A settled placeholder stays visible but cannot commit an empty file.
+	// A failed empty commit or an accepted range chunk settles the entry.
 	settled bool
 	commit  func(ctx context.Context) error
 }
@@ -141,8 +140,7 @@ func (s *pendingCreateStore) run(pollInterval time.Duration, cancel context.Canc
 
 // arm defers the empty commit of path until the grace window elapses without
 // a follow-up write. A second empty PUT for a still-uncommitted path extends
-// the window; a placeholder whose real content is uploading or whose commit
-// already failed is left as it is.
+// the window. Uploading and settled placeholders are left untouched.
 func (s *pendingCreateStore) arm(path string, commit func(ctx context.Context) error) {
 	if s == nil {
 		return
@@ -193,11 +191,22 @@ func (s *pendingCreateStore) beginWrite(path string) {
 	s.rearmIdleLocked()
 }
 
-// endWrite releases path after a real-content PUT returned. A successful PUT
-// has already removed the entry; otherwise the placeholder is armed again as
-// an idle create, without the content the client saw fail. The placeholders
-// still waiting start their grace window over, so the copy's next item finds
-// them in place.
+// settle keeps Finder's placeholder visible between accepted range chunks
+// without creating an empty file that would conflict with the final PUT.
+func (s *pendingCreateStore) settle(path string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.entries[path]; ok {
+		entry.settled = true
+	}
+}
+
+// endWrite releases path after a real-content PUT returned. A committed PUT
+// has already removed the entry. Any unsettled placeholders still waiting
+// start their grace window over, so the copy's next item finds them in place.
 func (s *pendingCreateStore) endWrite(path string) {
 	if s == nil {
 		return

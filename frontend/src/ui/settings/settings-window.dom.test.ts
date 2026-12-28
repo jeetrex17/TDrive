@@ -1,8 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { get } from 'svelte/store';
+import { get, writable, type Readable } from 'svelte/store';
+import type { MountStatusView } from '../../types';
+import { normalizeMountStatus } from '../../api/mount';
 
 vi.mock('../../modules/updates', () => ({ checkForUpdates: vi.fn(async () => undefined) }));
+
+const preference = vi.hoisted(() => ({
+    load: vi.fn(async () => ({ available: true, encrypt: true, scope: '42:73' })),
+    save: vi.fn(async (scope: string, encrypt: boolean) => ({ available: true, encrypt, scope })),
+}));
+vi.mock('../../api/mount', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../api/mount')>();
+    return { ...actual, getMountEncryptionPreference: preference.load, setMountEncryptionPreference: preference.save };
+});
 
 const letterApi = vi.hoisted(() => ({
     load: vi.fn(async () => ({ available: true, letter: 'T:' })),
@@ -24,7 +35,7 @@ import { updateState } from '../updates/update-store';
 let component: Record<string, unknown> | null = null;
 let host: HTMLElement | null = null;
 
-function setup(props: { updaterAvailable?: boolean } = {}) {
+function setup(props: { updaterAvailable?: boolean; mountController?: Readable<MountStatusView> } = {}) {
     const onEncryptionSettings = vi.fn();
     const onLogout = vi.fn();
     // ModalShell shows and hides its overlay host by id, as FeatureLayer's are.
@@ -61,6 +72,8 @@ afterEach(async () => {
     setLocalePreference('system');
     updateState.set(initialUpdateState());
     vi.mocked(checkForUpdates).mockClear();
+    preference.load.mockReset();
+    preference.save.mockReset();
 });
 
 describe('SettingsWindow', () => {
@@ -215,6 +228,117 @@ describe('SettingsWindow', () => {
         expect(onLogout).toHaveBeenCalledOnce();
         expect(get(settingsView).open).toBe(false);
         expect(onEncryptionSettings).not.toHaveBeenCalled();
+    });
+
+    it('toggles mount encryption directly, keeps manual uploads separate and distinguishes pending from active', async () => {
+        const status = { mounted: true, mode: 'read-write', drive_encrypted: true };
+        const mountController = writable(normalizeMountStatus(status));
+        setup({ mountController });
+        openSettings('encryption');
+        await settle();
+
+        const [manual, mounted] = [...host!.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
+        const manualChoice = manual.getAttribute('aria-checked');
+        expect(mounted?.textContent).toContain('Encrypt new files on mount');
+        expect(mounted.getAttribute('aria-checked')).toBe('true');
+        expect(mounted.textContent).toContain('temporary copies');
+        mounted.focus();
+        mounted.click();
+        await settle();
+        expect(document.activeElement).toBe(mounted);
+        expect(host?.querySelector('.mount-encryption button:not([role="switch"])')).toBeNull();
+        expect(preference.save).toHaveBeenCalledExactlyOnceWith('42:73', false);
+        expect(mounted.getAttribute('aria-checked')).toBe('false');
+        expect(manual.getAttribute('aria-checked')).toBe(manualChoice);
+        expect(host?.textContent).toContain('Eject and mount again to apply.');
+        expect(host?.textContent).not.toContain('New files are unencrypted');
+
+        mountController.set(normalizeMountStatus({ ...status, plaintext_new_files: true }));
+        await settle();
+        expect(host?.textContent).not.toContain('Eject and mount again');
+        expect(host?.textContent).toContain('New files are unencrypted');
+        mounted.click();
+        await settle();
+        expect(preference.save).toHaveBeenLastCalledWith('42:73', true);
+        expect(host?.textContent).toContain('Eject and mount again');
+        expect(host?.textContent).toContain('New files are unencrypted');
+    });
+
+    it('recovers a failed load and retains the previous choice after a failed save', async () => {
+        preference.load
+            .mockRejectedValueOnce(new Error('internal path'))
+            .mockRejectedValueOnce(new Error('internal path'));
+        preference.save.mockRejectedValueOnce(new Error('internal path'));
+        setup({ mountController: writable(normalizeMountStatus({})) });
+        openSettings('encryption');
+        await settle();
+        expect(host?.querySelector('[role="alert"]')?.textContent).toContain('Couldn’t load');
+        const retry = host?.querySelector<HTMLButtonElement>('#mount-encryption-retry');
+        retry?.focus();
+        retry?.click();
+        await settle();
+        await vi.waitFor(() => expect(document.activeElement?.id).toBe('mount-encryption-retry'));
+        host?.querySelector<HTMLButtonElement>('#mount-encryption-retry')?.click();
+        await settle();
+        const mounted = host!.querySelectorAll<HTMLButtonElement>('[role="switch"]')[1];
+        await vi.waitFor(() => expect(document.activeElement).toBe(mounted));
+        mounted.click();
+        await settle();
+        expect(host?.querySelector('[role="alert"]')?.textContent).toContain('Couldn’t save');
+        expect(host?.textContent).not.toContain('internal path');
+        const verified = host!.querySelectorAll<HTMLButtonElement>('[role="switch"]')[1];
+        expect(verified.getAttribute('aria-checked')).toBe('true');
+        expect(verified.disabled).toBe(false);
+    });
+
+    it('shows the active warning even if the saved choice cannot be read', async () => {
+        preference.load.mockRejectedValueOnce(new Error('bridge offline'));
+        const status = { mounted: true, mode: 'read-write', drive_encrypted: true, plaintext_new_files: true };
+        setup({ mountController: writable(normalizeMountStatus(status)) });
+        openSettings('encryption');
+        await settle();
+        expect(host?.textContent).toContain('New files are unencrypted');
+        expect(host?.textContent).not.toContain('Eject and mount again');
+        expect(host?.querySelector('#mount-encryption-retry')).not.toBeNull();
+        expect(host?.querySelectorAll('[role="switch"]')).toHaveLength(1);
+    });
+
+    it('hides an uncertain choice until it can verify a lost save reply', async () => {
+        const saved = { available: true, encrypt: false, scope: '42:73' };
+        preference.load
+            .mockResolvedValueOnce({ ...saved, encrypt: true })
+            .mockRejectedValueOnce(new Error('bridge offline'))
+            .mockResolvedValueOnce(saved);
+        preference.save.mockRejectedValueOnce(new Error('lost reply'));
+        setup({ mountController: writable(normalizeMountStatus({})) });
+        openSettings('encryption');
+        await settle();
+        host!.querySelectorAll<HTMLButtonElement>('[role="switch"]')[1].click();
+        await settle();
+        expect(host?.querySelectorAll('[role="switch"]')).toHaveLength(1);
+        expect(host?.querySelector('[role="alert"]')?.textContent).toContain('Couldn’t save');
+        host?.querySelector<HTMLButtonElement>('#mount-encryption-retry')?.click();
+        await settle();
+        const verified = host!.querySelectorAll('[role="switch"]')[1];
+        expect(verified.getAttribute('aria-checked')).toBe('false');
+        expect(preference.save).toHaveBeenCalledOnce();
+    });
+
+    it('skips the mount preference when the platform cannot mount', async () => {
+        setup();
+        openSettings('encryption');
+        await settle();
+        expect(preference.load).not.toHaveBeenCalled();
+        expect(host?.querySelectorAll('[role="switch"]')).toHaveLength(1);
+    });
+
+    it('does not offer the mount preference without a vault', async () => {
+        preference.load.mockResolvedValueOnce({ available: false, encrypt: true, scope: '' });
+        setup({ mountController: writable(normalizeMountStatus({})) });
+        openSettings('encryption');
+        await settle();
+        expect(preference.load).toHaveBeenCalledOnce();
+        expect(host?.querySelectorAll('[role="switch"]')).toHaveLength(1);
     });
 
     it('saves the Windows drive letter from the Mount section', async () => {

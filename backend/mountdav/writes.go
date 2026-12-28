@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -229,8 +228,7 @@ func (application *readApplication) servePut(response http.ResponseWriter, reque
 // from there. Non-final chunks are buffered on disk (see resumeStore) and
 // never reach the write coordinator; the final chunk assembles the complete
 // content and commits it through the exact same application.writer.Put path
-// a normal PUT uses, so mountwrite/mountadapter need no awareness this
-// chunking happened.
+// a normal PUT uses, with the original seed identity as a precondition.
 func (application *readApplication) servePutResume(
 	response http.ResponseWriter,
 	request *http.Request,
@@ -242,24 +240,8 @@ func (application *readApplication) servePutResume(
 		writeHTTPError(response, http.StatusBadRequest)
 		return
 	}
-	openCurrent := func() (io.ReadCloser, int64, error) {
-		file, err := application.fs.OpenFile(request.Context(), path, os.O_RDONLY, 0)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil, 0, nil
-			}
-			return nil, 0, err
-		}
-		info, statErr := file.Stat()
-		if statErr != nil {
-			_ = file.Close()
-			return nil, 0, statErr
-		}
-		if info.IsDir() {
-			_ = file.Close()
-			return nil, 0, os.ErrInvalid
-		}
-		return file, info.Size(), nil
+	openCurrent := func() (resumeSeed, error) {
+		return application.fs.openResumeSeed(request.Context(), path)
 	}
 	slog.Debug("mountdav: PUT resume chunk", "path", path, "start", rng.start, "end", rng.end, "total", rng.total)
 	assembled, complete, err := application.resume.appendResumeChunk(path, rng, conditions.LockTokens, openCurrent, request.Body)
@@ -269,11 +251,17 @@ func (application *readApplication) servePutResume(
 		return
 	}
 	if !complete {
+		application.pendingCreates.settle(path)
 		slog.Debug("mountdav: PUT resume chunk buffered, sequence not yet complete", "path", path, "end", rng.end, "total", rng.total)
 		response.WriteHeader(http.StatusNoContent)
 		return
 	}
-	defer closeAndRemoveResumeFile(assembled)
+	defer closeAndRemoveResumeFile(assembled.file)
+	if assembled.seedETag == "" {
+		// A new file must still be absent at commit. This is stricter
+		// than any list of entity tags supplied in If-None-Match.
+		conditions.IfNoneMatch = ETagConditions{Present: true, Any: true}
+	}
 
 	operationID, err := randomOperationID()
 	if err != nil {
@@ -287,9 +275,10 @@ func (application *readApplication) servePutResume(
 		OperationID:   operationID,
 		Path:          path,
 		ContentLength: rng.total,
+		SeedETag:      assembled.seedETag,
 		ContentType:   request.Header.Get("Content-Type"),
 		Conditions:    conditions,
-	}, assembled)
+	}, assembled.file)
 	stopHeartbeat()
 	if err != nil {
 		slog.Warn("mountdav: PUT resume assembled commit rejected by coordinator", "path", path, "total", rng.total, "error", err)

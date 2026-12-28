@@ -18,7 +18,8 @@ var ErrInvalidRequest = errors.New("invalid request")
 //
 // 2: personal-drive setup commands (v1.7.1).
 // 3: request-scoped drive IDs, ping, and machine-readable error codes.
-const ProtocolVersion = 3
+// 4: per-mount new-file encryption choices and drive-pinned prompts.
+const ProtocolVersion = 4
 
 const (
 	CommandPing               = "daemon.ping"
@@ -75,14 +76,15 @@ type Request struct {
 }
 
 type Frame struct {
-	ID        string          `json:"id,omitempty"`
-	Version   int             `json:"version"`
-	Type      string          `json:"type"`
-	OK        bool            `json:"ok,omitempty"`
-	Event     string          `json:"event,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	ErrorCode string          `json:"error_code,omitempty"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
+	ID           string          `json:"id,omitempty"`
+	Version      int             `json:"version"`
+	Type         string          `json:"type"`
+	OK           bool            `json:"ok,omitempty"`
+	Event        string          `json:"event,omitempty"`
+	Error        string          `json:"error,omitempty"`
+	ErrorCode    string          `json:"error_code,omitempty"`
+	ErrorDriveID int64           `json:"error_drive_id,omitempty"`
+	Payload      json.RawMessage `json:"payload,omitempty"`
 }
 
 type Status struct {
@@ -100,6 +102,7 @@ type PingResponse struct {
 }
 
 type RemoteError struct {
+	DriveID int64 // Mount continuation, never a selector inferred from the current drive.
 	Code    string
 	Message string
 }
@@ -365,25 +368,39 @@ type DownloadResponse struct {
 	SavedPath string `json:"saved_path"`
 }
 
+// MountNewFiles controls only the creation of files in a writable personal
+// mount. Empty preserves the current mount's policy or uses the safe default.
+type MountNewFiles string
+
+const (
+	MountAsk              MountNewFiles = "ask"
+	MountEncrypted        MountNewFiles = "encrypted"
+	MountPlaintext        MountNewFiles = "plaintext"
+	MountChoiceRequired                 = "mount_encryption_choice_required"
+	MountPasswordRequired               = "encryption_password_required"
+)
+
 type MountStartRequest struct {
-	Selector     string `json:"selector,omitempty"`
-	WindowsDrive string `json:"windows_drive,omitempty"`
-	Mode         string `json:"mode,omitempty"`
+	NewFiles     MountNewFiles `json:"new_files,omitempty"`
+	Selector     string        `json:"selector,omitempty"`
+	WindowsDrive string        `json:"windows_drive,omitempty"`
+	Mode         string        `json:"mode,omitempty"`
 }
 
 type MountResponse struct {
-	Running         bool   `json:"running"`
-	Mounted         bool   `json:"mounted"`
-	Phase           string `json:"phase,omitempty"`
-	Mode            string `json:"mode,omitempty"`
-	WriteState      string `json:"write_state,omitempty"`
-	AcceptingWrites bool   `json:"accepting_writes,omitempty"`
-	ActiveWrites    int    `json:"active_writes,omitempty"`
-	Label           string `json:"label,omitempty"`
-	Location        string `json:"location,omitempty"`
-	Error           string `json:"error,omitempty"`
-	Drive           Drive  `json:"drive,omitempty"`
-	WindowsDrive    string `json:"windows_drive,omitempty"`
+	NewFiles        MountNewFiles `json:"new_files,omitempty"`
+	Running         bool          `json:"running"`
+	Mounted         bool          `json:"mounted"`
+	Phase           string        `json:"phase,omitempty"`
+	Mode            string        `json:"mode,omitempty"`
+	WriteState      string        `json:"write_state,omitempty"`
+	AcceptingWrites bool          `json:"accepting_writes,omitempty"`
+	ActiveWrites    int           `json:"active_writes,omitempty"`
+	Label           string        `json:"label,omitempty"`
+	Location        string        `json:"location,omitempty"`
+	Error           string        `json:"error,omitempty"`
+	Drive           Drive         `json:"drive,omitempty"`
+	WindowsDrive    string        `json:"windows_drive,omitempty"`
 }
 
 type Event struct {
@@ -440,8 +457,10 @@ func ErrorResponse(id string, err error) Frame {
 		switch {
 		case errors.Is(err, ErrInvalidRequest):
 			code = "invalid_request"
+		case errors.Is(err, errMountChoiceRequired):
+			code = MountChoiceRequired
 		case errors.Is(err, mountcontroller.ErrEncryptionPasswordRequired):
-			code = "encryption_password_required"
+			code = MountPasswordRequired
 		}
 	}
 	return Frame{
@@ -463,7 +482,7 @@ func errorFromFrame(frame Frame) error {
 	if code == "" {
 		code = "operation_failed"
 	}
-	return &RemoteError{Code: code, Message: message}
+	return &RemoteError{Code: code, Message: message, DriveID: frame.ErrorDriveID}
 }
 
 func validateRequest(req Request) error {

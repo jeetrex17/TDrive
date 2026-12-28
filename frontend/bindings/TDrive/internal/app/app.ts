@@ -245,6 +245,10 @@ export function GetMountDriveLetter(): $CancellablePromise<$models.MountDriveLet
     return $Call.ByID(2224456067);
 }
 
+export function GetMountEncryptionPreference(): $CancellablePromise<$models.MountEncryptionPreferenceView> {
+    return $Call.ByID(3148198745);
+}
+
 export function GetPhotoBackupState(): $CancellablePromise<$models.PhotoBackupState> {
     return $Call.ByID(3024515271);
 }
@@ -635,6 +639,10 @@ export function SetFileSortPreference(preference: $models.FileSortPreference): $
  */
 export function SetMountDriveLetter(letter: string): $CancellablePromise<$models.MountDriveLetterView> {
     return $Call.ByID(2237315687, letter);
+}
+
+export function SetMountEncryptionPreference(scope: string, encrypt: boolean): $CancellablePromise<$models.MountEncryptionPreferenceView> {
+    return $Call.ByID(1922349277, scope, encrypt);
 }
 
 /**

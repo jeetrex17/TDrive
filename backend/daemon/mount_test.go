@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -40,9 +41,7 @@ func TestDaemonMountShutdownBudgetCoversDetachAndEndpointCleanup(t *testing.T) {
 }
 
 func TestStartMountPinsSelectedDriveAndReturnsCapabilityFreeStatus(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("APPDATA", t.TempDir())
+	configureDaemonPolicyTestHome(t)
 
 	const (
 		activeDriveID   int64 = 8_100_001
@@ -61,7 +60,7 @@ func TestStartMountPinsSelectedDriveAndReturnsCapabilityFreeStatus(t *testing.T)
 		}
 	})
 
-	started, err := server.startMount(context.Background(), fmt.Sprint(selectedDriveID), "q", "")
+	started, err := server.startMount(context.Background(), MountStartRequest{Selector: fmt.Sprint(selectedDriveID), WindowsDrive: "q"})
 	if err != nil {
 		t.Fatalf("start selected mount: %v (cause: %v)", err, errors.Unwrap(err))
 	}
@@ -78,7 +77,7 @@ func TestStartMountPinsSelectedDriveAndReturnsCapabilityFreeStatus(t *testing.T)
 		t.Fatalf("active drive changed to %d, want %d", got, activeDriveID)
 	}
 
-	repeated, err := server.startMount(context.Background(), "", "", "")
+	repeated, err := server.startMount(context.Background(), MountStartRequest{})
 	if err != nil {
 		t.Fatalf("repeat mount start: %v", err)
 	}
@@ -89,7 +88,7 @@ func TestStartMountPinsSelectedDriveAndReturnsCapabilityFreeStatus(t *testing.T)
 		t.Fatalf("Attach calls = %d, want 1", got)
 	}
 
-	if _, err := server.startMount(context.Background(), fmt.Sprint(activeDriveID), "", ""); !errors.Is(err, mountcontroller.ErrConflict) {
+	if _, err := server.startMount(context.Background(), MountStartRequest{Selector: fmt.Sprint(activeDriveID)}); !errors.Is(err, mountcontroller.ErrConflict) {
 		t.Fatalf("change pinned drive error = %v, want conflict", err)
 	}
 	if got := engine.ActiveChannelID(); got != activeDriveID {
@@ -129,9 +128,7 @@ func TestMountStatusWithoutControllerIsStopped(t *testing.T) {
 }
 
 func TestStartMountPropagatesEncryptedPersonalEligibility(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("APPDATA", t.TempDir())
+	configureDaemonPolicyTestHome(t)
 
 	const (
 		personalDriveID int64 = 8_200_001
@@ -147,12 +144,12 @@ func TestStartMountPropagatesEncryptedPersonalEligibility(t *testing.T) {
 	server := &Server{engine: engine, mountController: controller}
 	t.Cleanup(func() { _ = server.stopMountServer(context.Background()) })
 
-	if _, err := server.startMount(context.Background(), "", "", string(mountcontroller.ModeReadOnly)); !errors.Is(err, mountcontroller.ErrEncryptionPasswordRequired) {
+	if _, err := server.startMount(context.Background(), MountStartRequest{Mode: string(mountcontroller.ModeReadOnly)}); !errors.Is(err, mountcontroller.ErrEncryptionPasswordRequired) {
 		t.Fatalf("locked encrypted personal mount error = %v, want password required", err)
 	}
 	engine.EncryptionService().StoreMasterKey(bytes.Repeat([]byte{6}, 32))
 
-	if _, err := server.startMount(context.Background(), "", "", ""); err != nil {
+	if _, err := server.startMount(context.Background(), MountStartRequest{}); err != nil {
 		t.Fatalf("start unlocked encrypted personal mount: %v", err)
 	}
 	if status := controller.Status(); !status.DriveEncrypted || !status.DriveEncryptionUnlocked || status.Mode != mountcontroller.ModeReadWrite {
@@ -306,4 +303,99 @@ func (connector *daemonMountConnector) attachedEndpoint() string {
 	connector.mu.Lock()
 	defer connector.mu.Unlock()
 	return connector.endpoint
+}
+
+func TestInteractiveMountWaitsForNewFileChoice(t *testing.T) {
+	configureDaemonPolicyTestHome(t)
+	const personalID int64 = 8_200_011
+	engine := newDaemonMountEngine(t, personalID, personalID+1)
+	seedDaemonEncryptionPolicy(t, engine.ReadService().DB, personalID)
+	connector := &daemonMountConnector{}
+	controller, err := mountcontroller.NewWithConnector(engine, connector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{engine: engine, mountController: controller}
+	t.Cleanup(func() {
+		if err := server.stopMountServer(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	client := &Client{dial: func() (net.Conn, error) {
+		local, remote := net.Pipe()
+		go server.handleConn(t.Context(), remote)
+		return local, nil
+	}}
+	for _, choice := range []MountNewFiles{MountAsk, MountEncrypted, MountPlaintext} {
+		_, err = client.MountStart(MountStartRequest{NewFiles: choice})
+		checkMountChallenge(t, err, MountPasswordRequired, personalID)
+	}
+	if err := engine.EncryptionService().StoreMasterKey(bytes.Repeat([]byte{6}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	engine.SetActiveChannelID(personalID + 1)
+	selector := fmt.Sprint(personalID)
+	_, err = client.MountStart(MountStartRequest{Selector: selector, NewFiles: MountAsk})
+	checkMountChallenge(t, err, MountChoiceRequired, personalID)
+	if connector.attachCalls() != 0 {
+		t.Fatal("attached before choice")
+	}
+	started, err := client.MountStart(MountStartRequest{Selector: selector, NewFiles: MountPlaintext})
+	if err != nil || !started.Mounted || started.Drive.ID != personalID || started.NewFiles != MountPlaintext || !controller.Status().DriveEncrypted {
+		t.Fatalf("opt out: mount=%+v err=%v", started, err)
+	}
+	status, err := client.MountStatus()
+	if err != nil || status != started {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+	repeated, err := client.MountStart(MountStartRequest{NewFiles: MountAsk})
+	if err != nil || repeated != started || connector.attachCalls() != 1 {
+		t.Fatalf("repeated=%+v err=%v", repeated, err)
+	}
+	for _, conflict := range []MountStartRequest{{NewFiles: MountEncrypted}, {Mode: "read-only"}} {
+		if _, err = client.MountStart(conflict); err == nil || !strings.Contains(err.Error(), "eject") {
+			t.Fatalf("changing an attached mount with %+v must require eject, got %v", conflict, err)
+		}
+	}
+	if _, err = client.MountStop(); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := client.MountStart(MountStartRequest{Selector: selector})
+	if err != nil || restarted.NewFiles != MountEncrypted {
+		t.Fatalf("default after eject: mount=%+v err=%v", restarted, err)
+	}
+}
+
+func checkMountChallenge(t *testing.T, err error, code string, id int64) {
+	t.Helper()
+	var remote *RemoteError
+	if !errors.As(err, &remote) || remote.Code != code || remote.DriveID != id {
+		t.Fatalf("expected %q challenge for %d, got %#v", code, id, err)
+	}
+}
+
+func TestMountOptionsSkipOrRejectIneligibleChoices(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		drive mountcontroller.Drive
+		mode  string
+	}{
+		{drive: mountcontroller.Drive{Kind: projection.KindPersonal}},
+		{drive: mountcontroller.Drive{Kind: projection.KindShared}},
+		{drive: mountcontroller.Drive{Kind: projection.KindPersonal, Encrypted: true, EncryptionUnlocked: true}, mode: "read-only"},
+	} {
+		for _, choice := range []MountNewFiles{MountAsk, MountEncrypted, MountPlaintext, "invalid"} {
+			opts, err := mountOptions(MountStartRequest{NewFiles: choice, Mode: tc.mode}, tc.drive, mountcontroller.Status{})
+			if opts.PlaintextNewFiles || (choice == MountAsk && err != nil) || (choice != MountAsk && !errors.Is(err, ErrInvalidRequest)) {
+				t.Errorf("case=%+v choice=%q options=%+v err=%v", tc, choice, opts, err)
+			}
+		}
+	}
+}
+
+func TestMountChoiceRequiresVersionFour(t *testing.T) {
+	t.Parallel()
+	if err := validateRequest(Request{Version: 3, Command: CommandMountStart}); err == nil {
+		t.Fatal("old protocol could silently drop the mount encryption choice")
+	}
 }

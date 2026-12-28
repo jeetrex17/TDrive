@@ -104,6 +104,7 @@ func (client *recordingMachineClient) Sync(selector string) (daemon.MaintenanceR
 
 func (client *recordingMachineClient) MountStatus() (daemon.MountResponse, error) {
 	return daemon.MountResponse{
+		NewFiles: daemon.MountPlaintext,
 		Location: "http://localhost:1234/tdrive-token",
 		Error:    "failed at http://localhost:1234/tdrive-token",
 	}, nil
@@ -180,6 +181,10 @@ func TestMachineMountStatusRedactsEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := data.(daemon.MountResponse)
+	encoded, err := json.Marshal(out)
+	if err != nil || !strings.Contains(string(encoded), `"new_files":"plaintext"`) {
+		t.Fatalf("missing mount encryption in %s: %v", encoded, err)
+	}
 	if out.Location != "" || strings.Contains(out.Error, "localhost") || out.Error == "" {
 		t.Fatalf("mount data leaked endpoint: %+v", out)
 	}

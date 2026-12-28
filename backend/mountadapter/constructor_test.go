@@ -102,8 +102,8 @@ func TestNewAcceptsUnlockedEncryptedPersonalPolicy(t *testing.T) {
 		t.Fatalf("New encrypted: %v", err)
 	}
 	t.Cleanup(func() { _ = session.Close(context.Background()) })
-	if !session.encryptWrites || session.masterKeys == nil {
-		t.Fatalf("encrypted session policy/provider = %t/%T", session.encryptWrites, session.masterKeys)
+	if !session.vaultEnabled || session.masterKeys == nil {
+		t.Fatalf("encrypted session policy/provider = %t/%T", session.vaultEnabled, session.masterKeys)
 	}
 	owned, err := session.masterKeys.Key()
 	if err != nil || !bytes.Equal(owned, key) {

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -16,7 +17,9 @@ type daemonMountController interface {
 	Close(context.Context) error
 }
 
-func (s *Server) startMount(ctx context.Context, selector string, windowsDrive string, mode string) (MountResponse, error) {
+var errMountChoiceRequired = errors.New("choose encryption for new files on mounted My Drive")
+
+func (s *Server) startMount(ctx context.Context, request MountStartRequest) (MountResponse, error) {
 	release, err := s.acquireMountLifecycle(ctx)
 	if err != nil {
 		return MountResponse{}, fmt.Errorf("mount: wait for encryption transition: %w", err)
@@ -27,58 +30,102 @@ func (s *Server) startMount(ctx context.Context, selector string, windowsDrive s
 	if err != nil {
 		return MountResponse{}, err
 	}
-
 	existing := controller.Status()
-	selector = strings.TrimSpace(selector)
-	reusePinnedDrive := mountStatusOwnsPinnedDrive(existing) && selector == ""
-	var drive Drive
-	var encrypted bool
-	var encryptionUnlocked bool
-	if reusePinnedDrive {
-		drive = s.driveFromMountStatus(existing)
-		encrypted = existing.DriveEncrypted
-		encryptionUnlocked = existing.DriveEncryptionUnlocked
-		if windowsDrive == "" {
-			windowsDrive = existing.WindowsDrive
-		}
-	} else if selector == "" {
-		drive, err = s.activeDrive()
-	} else {
-		drive, err = s.resolveDrive(selector)
-	}
+	drive, err := s.mountDrive(ctx, request.Selector, existing)
 	if err != nil {
 		return MountResponse{}, err
 	}
-	if !reusePinnedDrive {
-		policy, policyErr := s.engine.ResolveMountEncryptionPolicy(
-			ctx,
-			drive.ID,
-			drive.Kind,
-			s.mountEncryptionPolicyRefresh,
-			s.warnf,
-		)
-		err = policyErr
-		if err != nil {
-			return MountResponse{}, err
-		}
-		encrypted = policy.Encrypted
-		encryptionUnlocked = policy.Unlocked
+	options, err := mountOptions(request, drive, existing)
+	if err != nil {
+		return MountResponse{Drive: Drive{ID: drive.ID}}, err
 	}
 
-	slog.Info("daemon: starting mount", "drive_id", drive.ID, "mode", mode, "encrypted", encrypted, "reuse_pinned", reusePinnedDrive)
-	status, err := controller.Start(ctx, mountcontroller.Drive{
-		ID:                 drive.ID,
-		Title:              drive.Title,
-		Kind:               drive.Kind,
-		Encrypted:          encrypted,
-		EncryptionUnlocked: encryptionUnlocked,
-	}, mountcontroller.StartOptions{WindowsDrive: windowsDrive, Mode: mountcontroller.Mode(mode)})
+	slog.Info("daemon: starting mount", "drive_id", drive.ID, "mode", options.Mode, "encrypted", drive.Encrypted)
+	status, err := controller.Start(ctx, drive, options)
+	if errors.Is(err, mountcontroller.ErrEncryptionPasswordRequired) {
+		// A prompt ends this request. Never hold the lifecycle gate while
+		// waiting for input or retry against a newly selected active drive.
+		return MountResponse{Drive: Drive{ID: drive.ID}}, err
+	}
 	if err != nil {
 		slog.Warn("daemon: mount start failed", "drive_id", drive.ID, "error", err)
 	} else {
 		slog.Info("daemon: mount start finished", "drive_id", drive.ID, "phase", status.Phase, "mounted", status.Mounted)
 	}
 	return mountResponse(status, s.driveFromMountStatus(status)), err
+}
+
+func (s *Server) mountDrive(ctx context.Context, selector string, existing mountcontroller.Status) (mountcontroller.Drive, error) {
+	pinned := mountStatusOwnsPinnedDrive(existing)
+	selector = strings.TrimSpace(selector)
+	var drive Drive
+	var err error
+	switch {
+	case selector != "":
+		drive, err = s.resolveDrive(selector)
+	case pinned:
+		drive = s.driveFromMountStatus(existing)
+	default:
+		drive, err = s.activeDrive()
+	}
+	if err != nil {
+		return mountcontroller.Drive{}, err
+	}
+
+	target := mountcontroller.Drive{ID: drive.ID, Title: drive.Title, Kind: drive.Kind}
+	if pinned {
+		if drive.ID != existing.DriveID {
+			return mountcontroller.Drive{}, fmt.Errorf("%w: eject the mounted drive first", mountcontroller.ErrConflict)
+		}
+		target.Encrypted = existing.DriveEncrypted
+		target.EncryptionUnlocked = existing.DriveEncryptionUnlocked
+		return target, nil
+	}
+	policy, err := s.engine.ResolveMountEncryptionPolicy(ctx, drive.ID, drive.Kind, s.mountEncryptionPolicyRefresh, s.warnf)
+	if err != nil {
+		return mountcontroller.Drive{}, err
+	}
+	target.Encrypted = policy.Encrypted
+	target.EncryptionUnlocked = policy.Unlocked
+	return target, nil
+}
+
+func mountOptions(in MountStartRequest, drive mountcontroller.Drive, existing mountcontroller.Status) (mountcontroller.StartOptions, error) {
+	opts := mountcontroller.StartOptions{Mode: mountcontroller.Mode(in.Mode), WindowsDrive: in.WindowsDrive}
+	pinned := mountStatusOwnsPinnedDrive(existing)
+	if pinned {
+		if opts.WindowsDrive == "" {
+			opts.WindowsDrive = existing.WindowsDrive
+		}
+		if opts.Mode == mountcontroller.ModeAuto {
+			opts.Mode = existing.Mode
+		} else if opts.Mode != existing.Mode {
+			return opts, fmt.Errorf("%w: eject the drive and mount it again to change the mount mode", mountcontroller.ErrConflict)
+		}
+		opts.PlaintextNewFiles = existing.PlaintextNewFiles
+	}
+	eligible := drive.Kind == mountcontroller.DriveKindPersonal && drive.Encrypted &&
+		(opts.Mode == mountcontroller.ModeAuto || opts.Mode == mountcontroller.ModeReadWrite)
+	switch in.NewFiles {
+	case "":
+	case MountAsk:
+		if !pinned && eligible && drive.EncryptionUnlocked {
+			return opts, errMountChoiceRequired
+		}
+	case MountEncrypted, MountPlaintext:
+		if !eligible {
+			return opts, fmt.Errorf("%w: the encryption choice requires a writable My Drive with a vault", ErrInvalidRequest)
+		}
+		// An explicit choice cannot be fulfilled by a read-only fallback.
+		opts.Mode = mountcontroller.ModeReadWrite
+		opts.PlaintextNewFiles = in.NewFiles == MountPlaintext
+		if pinned && opts.PlaintextNewFiles != existing.PlaintextNewFiles {
+			return opts, fmt.Errorf("%w: eject the drive and mount it again to change encryption for new files", mountcontroller.ErrConflict)
+		}
+	default:
+		return opts, fmt.Errorf("%w: unknown encryption choice for new files", ErrInvalidRequest)
+	}
+	return opts, nil
 }
 
 func mountStatusOwnsPinnedDrive(status mountcontroller.Status) bool {
@@ -190,7 +237,15 @@ func (s *Server) driveFromMountStatus(status mountcontroller.Status) Drive {
 }
 
 func mountResponse(status mountcontroller.Status, drive Drive) MountResponse {
+	var policy MountNewFiles
+	if status.Mode == mountcontroller.ModeReadWrite && mountStatusOwnsPinnedDrive(status) {
+		policy = MountPlaintext
+		if status.DriveEncrypted && !status.PlaintextNewFiles {
+			policy = MountEncrypted
+		}
+	}
 	return MountResponse{
+		NewFiles:        policy,
 		Running:         status.Running,
 		Mounted:         status.Mounted,
 		Phase:           string(status.Phase),

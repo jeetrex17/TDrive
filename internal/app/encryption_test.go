@@ -29,6 +29,9 @@ func setupEncryptionAppWithPolicyRefresh(t *testing.T, refresh func(context.Cont
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
 	t.Setenv("XDG_CONFIG_HOME", tempHome)
+	t.Setenv("XDG_CACHE_HOME", tempHome)
+	t.Setenv("AppData", tempHome)
+	t.Setenv("LocalAppData", tempHome)
 
 	oldDB := backend.DB
 	db, err := sql.Open("sqlite", ":memory:")

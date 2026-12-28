@@ -95,13 +95,17 @@ type Drive struct {
 // when a complete writer is supplied for an eligible personal drive; an
 // encrypted drive must also have an unlocked mount key lease.
 type StartOptions struct {
-	WindowsDrive string `json:"windows_drive,omitempty"`
-	Mode         Mode   `json:"mode,omitempty"`
+	// Only an explicit choice on a writable, unlocked vault may change
+	// the format of new files. The drive still needs its normal key lease.
+	PlaintextNewFiles bool   `json:"plaintext_new_files,omitempty"`
+	WindowsDrive      string `json:"windows_drive,omitempty"`
+	Mode              Mode   `json:"mode,omitempty"`
 }
 
 // Status is safe to return through daemon IPC or Wails. It deliberately has
 // no endpoint URL, capability token, command line, or opaque attachment data.
 type Status struct {
+	PlaintextNewFiles       bool       `json:"plaintext_new_files,omitempty"`
 	Phase                   Phase      `json:"phase"`
 	Running                 bool       `json:"running"`
 	Mounted                 bool       `json:"mounted"`
@@ -127,6 +131,7 @@ type ConflictError struct {
 	ActiveDriveID         int64
 	RequestedDriveID      int64
 	SelectionChanged      bool
+	EncryptionChanged     bool
 	ActiveWindowsDrive    string
 	RequestedWindowsDrive string
 	ActiveMode            Mode
@@ -144,6 +149,9 @@ func (err *ConflictError) Error() string {
 			err.ActiveDriveID,
 			err.RequestedDriveID,
 		)
+	}
+	if err.EncryptionChanged {
+		return fmt.Sprintf("%s: eject the drive before changing encryption for new files", ErrConflict)
 	}
 	if err.SelectionChanged {
 		return fmt.Sprintf("%s: a different drive selection is already mounted; eject it first", ErrConflict)
@@ -260,7 +268,7 @@ type WriteSession interface {
 // WriterBuilder creates one non-reusable writer per mounted drive. A drained
 // writer is never reused on a later mount.
 type WriterBuilder interface {
-	Build(context.Context, Drive, *mountfs.FS, MountKeyLease) (WriteSession, error)
+	Build(context.Context, Drive, *mountfs.FS, MountKeyLease, bool) (WriteSession, error)
 }
 
 type operationError struct {

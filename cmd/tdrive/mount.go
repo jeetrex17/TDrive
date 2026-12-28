@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"TDrive/backend/daemon"
-	"TDrive/backend/mountcontroller"
 	"TDrive/backend/mountsafe"
+
+	"golang.org/x/term"
 )
 
 func runMount(args []string) error {
@@ -29,13 +32,8 @@ func runMount(args []string) error {
 		if err != nil {
 			return err
 		}
-		readPassword := func() (string, error) {
-			if options.passwordStdin {
-				return readStdinLine()
-			}
-			return promptSecret("Encryption password: ")
-		}
-		out, err := mountStartWithUnlock(client, options, cliNonInteractive(), readPassword)
+		prompts := mountInput(options, cliCurrentOptions(), term.IsTerminal(int(os.Stdin.Fd())))
+		out, err := mountStartWithUnlock(client, options, prompts)
 		if err != nil {
 			return err
 		}
@@ -79,10 +77,11 @@ type mountStartOptions struct {
 	windowsDrive  string
 	mode          string
 	passwordStdin bool
+	newFiles      daemon.MountNewFiles
 }
 
 func parseMountStartArgs(args []string) (mountStartOptions, error) {
-	const usage = "usage: tdrive mount start [--drive <name|id>] [--windows-drive T:] [--read-only] [--password-stdin]"
+	const usage = "usage: tdrive mount start [--drive <name|id>] [--windows-drive T:] [--read-only | --encrypt | --no-encrypt] [--password-stdin]"
 	var options mountStartOptions
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
@@ -104,6 +103,14 @@ func parseMountStartArgs(args []string) (mountStartOptions, error) {
 			options.windowsDrive = windowsDrive
 		case "--read-only":
 			options.mode = "read-only"
+		case "--encrypt", "--no-encrypt":
+			if options.newFiles != "" {
+				return mountStartOptions{}, errors.New("specify only one of --encrypt or --no-encrypt, once")
+			}
+			options.newFiles = daemon.MountEncrypted
+			if args[index] == "--no-encrypt" {
+				options.newFiles = daemon.MountPlaintext
+			}
 		case "--password-stdin":
 			if options.passwordStdin {
 				return mountStartOptions{}, fmt.Errorf("--password-stdin may only be specified once")
@@ -113,41 +120,115 @@ func parseMountStartArgs(args []string) (mountStartOptions, error) {
 			return mountStartOptions{}, fmt.Errorf("unknown mount option %q", args[index])
 		}
 	}
+	if options.mode == "read-only" && options.newFiles != "" {
+		return mountStartOptions{}, errors.New("--read-only cannot be combined with --encrypt or --no-encrypt")
+	}
 	return options, nil
 }
 
 type mountStartClient interface {
-	MountStart(selector string, windowsDrive string, mode string) (daemon.MountResponse, error)
+	MountStart(daemon.MountStartRequest) (daemon.MountResponse, error)
 	VaultUnlock(password string) (daemon.VaultResponse, error)
 }
 
-func mountStartWithUnlock(client mountStartClient, options mountStartOptions, nonInteractive bool, readPassword func() (string, error)) (daemon.MountResponse, error) {
-	out, err := client.MountStart(options.selector, options.windowsDrive, options.mode)
-	if err == nil || !mountNeedsPassword(err) {
-		return out, err
+type mountPrompts struct {
+	password func() (string, error)
+	newFiles func() (daemon.MountNewFiles, error)
+}
+
+func mountInput(options mountStartOptions, cli cliOptions, terminal bool) mountPrompts {
+	var input mountPrompts
+	if options.passwordStdin {
+		input.password = readStdinLine
+	} else if !cli.NonInteractive {
+		input.password = func() (string, error) { return promptSecret("Encryption password: ") }
+		if terminal && !cli.Yes && options.newFiles == "" && options.mode != "read-only" {
+			input.newFiles = func() (daemon.MountNewFiles, error) { return promptMountEncryption(os.Stdin, os.Stderr) }
+		}
 	}
-	if nonInteractive && !options.passwordStdin {
-		return daemon.MountResponse{}, interactionRequired("encrypted drive is locked; retry with --password-stdin")
+	return input
+}
+
+func promptMountEncryption(input io.Reader, output io.Writer) (daemon.MountNewFiles, error) {
+	reader := bufio.NewReader(input)
+	fmt.Fprintln(output, "Choosing no sends new files, including temporary files, to Telegram without TDrive encryption.")
+	for {
+		fmt.Fprint(output, "Encrypt new files on mounted My Drive? [Y/n] ")
+		line, err := reader.ReadSlice('\n')
+		if err != nil {
+			return "", fmt.Errorf("mount canceled while reading encryption choice: %w", err)
+		}
+		switch strings.ToLower(strings.TrimSpace(string(line))) {
+		case "", "y", "yes":
+			return daemon.MountEncrypted, nil
+		case "n", "no":
+			return daemon.MountPlaintext, nil
+		default:
+			fmt.Fprintln(output, "Enter y or n.")
+		}
+	}
+}
+
+func mountStartWithUnlock(client mountStartClient, options mountStartOptions, prompts mountPrompts) (daemon.MountResponse, error) {
+	req := daemon.MountStartRequest{
+		Selector: options.selector, WindowsDrive: options.windowsDrive, Mode: options.mode, NewFiles: options.newFiles,
+	}
+	if req.NewFiles == "" && prompts.newFiles != nil {
+		req.NewFiles = daemon.MountAsk
+	}
+
+	// A start can request one unlock and one choice. Keep both pinned to the
+	// daemon's original drive even if another client changes the active drive.
+	var pinned int64
+	unlocked := false
+	for {
+		out, err := client.MountStart(req)
+		var remote *daemon.RemoteError
+		if !errors.As(err, &remote) || remote.DriveID <= 0 || (pinned != 0 && remote.DriveID != pinned) {
+			return out, err
+		}
+		pinned = remote.DriveID
+		req.Selector = strconv.FormatInt(pinned, 10)
+		switch remote.Code {
+		case daemon.MountPasswordRequired:
+			if unlocked {
+				return out, err
+			}
+			if err := unlockMount(client, prompts.password); err != nil {
+				return daemon.MountResponse{}, err
+			}
+			unlocked = true
+		case daemon.MountChoiceRequired:
+			if req.NewFiles != daemon.MountAsk || prompts.newFiles == nil {
+				return out, err
+			}
+			choice, err := prompts.newFiles()
+			if err != nil {
+				return daemon.MountResponse{}, err
+			}
+			if choice != daemon.MountEncrypted && choice != daemon.MountPlaintext {
+				return daemon.MountResponse{}, errors.New("invalid mount encryption choice")
+			}
+			req.NewFiles = choice
+		default:
+			return out, err
+		}
+	}
+}
+
+func unlockMount(client mountStartClient, readPassword func() (string, error)) error {
+	if readPassword == nil {
+		return interactionRequired("encrypted drive is locked; retry with --password-stdin")
 	}
 	password, err := readPassword()
 	if err != nil {
-		return daemon.MountResponse{}, fmt.Errorf("read encryption password: %w", err)
+		return fmt.Errorf("read encryption password: %w", err)
 	}
 	if password == "" {
-		return daemon.MountResponse{}, fmt.Errorf("encryption password is empty")
+		return errors.New("encryption password is empty")
 	}
-	if _, err := client.VaultUnlock(password); err != nil {
-		return daemon.MountResponse{}, err
-	}
-	return client.MountStart(options.selector, options.windowsDrive, options.mode)
-}
-
-func mountNeedsPassword(err error) bool {
-	if errors.Is(err, mountcontroller.ErrEncryptionPasswordRequired) {
-		return true
-	}
-	var remote *daemon.RemoteError
-	return errors.As(err, &remote) && remote.Code == "encryption_password_required"
+	_, err = client.VaultUnlock(password)
+	return err
 }
 
 func normalizeWindowsDriveArg(value string) (string, error) {
@@ -200,6 +281,12 @@ func printMountResponse(writer io.Writer, out daemon.MountResponse) {
 		return
 	}
 	fmt.Fprintf(writer, "mounted: %s (%s)\n", label, mode)
+	switch out.NewFiles {
+	case daemon.MountEncrypted:
+		fmt.Fprintln(writer, "new files: encrypted")
+	case daemon.MountPlaintext:
+		fmt.Fprintln(writer, "new files: unencrypted")
+	}
 	if out.Location != "" && !containsSensitiveMountDetail(out.Location) {
 		fmt.Fprintf(writer, "location: %s\n", terminalSafeText(out.Location))
 	}

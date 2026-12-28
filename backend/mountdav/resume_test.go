@@ -3,8 +3,11 @@ package mountdav
 import (
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -44,7 +47,7 @@ func (r *sliceReader) Read(buffer []byte) (int, error) {
 	return n, nil
 }
 
-func noSeedOpenCurrent() (io.ReadCloser, int64, error) { return nil, 0, nil }
+func noSeedOpenCurrent() (resumeSeed, error) { return resumeSeed{}, nil }
 
 // TestResumeStoreConflictingTotalCannotCorruptARacingReplacementEntry proves
 // the fix for a logic race in claim/discardLocked: an entry can be discarded
@@ -98,7 +101,7 @@ func TestResumeStoreConflictingTotalCannotCorruptARacingReplacementEntry(t *test
 	if !g2Complete {
 		t.Fatalf("G2 should complete in one shot (its single chunk is the whole 50-byte total)")
 	}
-	closeAndRemoveResumeFile(g2File)
+	closeAndRemoveResumeFile(g2File.file)
 
 	// Release G1: its Read now delivers the remaining bytes, io.Copy writes
 	// them to entry.file -- but G2's claim already closed and removed that
@@ -240,7 +243,7 @@ func TestResumeStoreMapsAggregateQuotaAndReleasesCompletedReservation(t *testing
 	if err != nil || !complete || assembled == nil {
 		t.Fatalf("final chunk = file %v, complete %v, error %v", assembled, complete, err)
 	}
-	closeAndRemoveResumeFile(assembled)
+	closeAndRemoveResumeFile(assembled.file)
 	if got := store.scratch.UsedBytes(); got != 0 {
 		t.Fatalf("completed sequence retained %d bytes", got)
 	}
@@ -269,5 +272,124 @@ func TestResumeStoreRollsBackQuotaWhenExclusiveCreateFails(t *testing.T) {
 	}
 	if got := store.scratch.UsedBytes(); got != 0 {
 		t.Fatalf("create failure retained %d reserved bytes", got)
+	}
+}
+
+func TestPUTResumeKeepsFinderPlaceholderBetweenChunks(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	pending := newTestPendingCreateStore(t, defaultPendingCreateGrace, func() time.Time { return now })
+	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
+	handler, fs := newWritableTestHandlerWithPendingCreates(t, writer, pending)
+	const path = "/Docs/movie.mov"
+	if code := putEmpty(t, handler, path); code != http.StatusCreated {
+		t.Fatalf("empty PUT status = %d, want 201", code)
+	}
+	putRange := func(header, data string) int {
+		request := trustedRequest(http.MethodPut, testCapability+path, strings.NewReader(data))
+		request.Header.Set("Content-Range", header)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response.Code
+	}
+	if code := putRange("bytes 0-3/8", "AAAA"); code != http.StatusNoContent {
+		t.Fatalf("first chunk status = %d, want 204", code)
+	}
+
+	now = now.Add(defaultPendingCreateGrace + time.Second)
+	pending.reapDue(t.Context())
+	if writer.putCalls != 0 {
+		t.Fatal("reaper committed an empty file during an active resume sequence")
+	}
+	if _, err := fs.Stat(t.Context(), path); err != nil {
+		t.Fatalf("Finder placeholder disappeared between chunks: %v", err)
+	}
+
+	if code := putRange("bytes 4-7/8", "BBBB"); code != http.StatusCreated {
+		t.Fatalf("final chunk status = %d, want 201", code)
+	}
+	if writer.putCalls != 1 || !writer.putRequest.Conditions.IfNoneMatch.Any || string(writer.putBody) != "AAAABBBB" {
+		t.Fatalf("expected a single create-only PUT, got %d calls, request %+v, body %q", writer.putCalls, writer.putRequest, writer.putBody)
+	}
+	if pending.has(path) {
+		t.Fatal("placeholder survived committed upload")
+	}
+}
+
+func TestPUTResumePinsFirstSeedWhenPathChanges(t *testing.T) {
+	writer := &recordingWriteCoordinator{}
+	fs := testFSWithSeedRevision(t, 7, []byte("AAAA"), "movie.mov")
+	handler := newWritableTestHandlerFull(t, writer, newTestResumeStore(t), fs)
+	path := testCapability + "/Docs/movie.mov"
+
+	chunk := trustedRequest(http.MethodPut, path, strings.NewReader("BBBB"))
+	chunk.Header.Set("Content-Range", "bytes 4-7/12")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, chunk)
+	if response.Code != http.StatusNoContent || writer.putCalls != 0 {
+		t.Fatalf("first chunk status = %d, writer calls = %d", response.Code, writer.putCalls)
+	}
+
+	// Another client replaced the seed between chunks. The adapter needs
+	// the original revision, even if the last request accepts any file.
+	fs.fs = testFSWithSeedRevision(t, 8, []byte("XXXX"), "movie.mov").fs
+	writer.err = ErrWritePreconditionFailed
+	chunk = trustedRequest(http.MethodPut, path, strings.NewReader("CCCC"))
+	chunk.Header.Set("Content-Range", "bytes 8-11/12")
+	chunk.Header.Set("If-Match", "*")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, chunk)
+	if response.Code != http.StatusPreconditionFailed || writer.putCalls != 1 || string(writer.putBody) != "AAAABBBBCCCC" {
+		t.Fatalf("final chunk status = %d, writer calls = %d, bytes = %q", response.Code, writer.putCalls, writer.putBody)
+	}
+	want, err := ResourceETag(t.Context(), 42, "f:seed:movie.mov", 7, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := writer.putRequest; got.SeedETag != want || !got.Conditions.IfMatch.Any {
+		t.Fatalf("seed ETag = %q, want %q with client's If-Match preserved", got.SeedETag, want)
+	}
+}
+
+func TestPUTResumeMissingSeedRequiresCreate(t *testing.T) {
+	writer := &recordingWriteCoordinator{putResult: MutationResult{Created: true}}
+	handler := newWritableTestHandlerWithResume(t, writer, newTestResumeStore(t))
+	chunk := trustedRequest(http.MethodPut, testCapability+"/Docs/new.mov", strings.NewReader("new"))
+	chunk.Header.Set("Content-Range", "bytes 0-2/3")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, chunk)
+	condition := writer.putRequest.Conditions.IfNoneMatch
+	if response.Code != http.StatusCreated || !condition.Present || !condition.Any || writer.putRequest.SeedETag != "" {
+		t.Fatalf("new file status = %d, expected create-only with no seed, got %+v", response.Code, writer.putRequest)
+	}
+}
+
+func TestPUTResumeEmptySeedStillPinsRevision(t *testing.T) {
+	writer := &recordingWriteCoordinator{}
+	fs := testFSWithSeedRevision(t, 7, nil, "movie.mov")
+	handler := newWritableTestHandlerFull(t, writer, newTestResumeStore(t), fs)
+	chunk := trustedRequest(http.MethodPut, testCapability+"/Docs/movie.mov", strings.NewReader("new"))
+	chunk.Header.Set("Content-Range", "bytes 0-2/3")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, chunk)
+	want, err := ResourceETag(t.Context(), 42, "f:seed:movie.mov", 7, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusNoContent || writer.putRequest.SeedETag != want || writer.putRequest.Conditions.IfNoneMatch.Present {
+		t.Fatalf("empty file status = %d, expected replacement of %q, got %+v", response.Code, want, writer.putRequest)
+	}
+}
+
+func TestPUTResumeRejectsSeedWithoutRevision(t *testing.T) {
+	writer := &recordingWriteCoordinator{}
+	fs := testFSWithSeedRevision(t, 0, []byte("AAAA"), "movie.mov")
+	resume := newTestResumeStore(t)
+	handler := newWritableTestHandlerFull(t, writer, resume, fs)
+	chunk := trustedRequest(http.MethodPut, testCapability+"/Docs/movie.mov", strings.NewReader("BBBB"))
+	chunk.Header.Set("Content-Range", "bytes 4-7/8")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, chunk)
+	if response.Code != http.StatusConflict || writer.putCalls != 0 || resume.scratch.UsedBytes() != 0 {
+		t.Fatalf("missing revision status = %d, writer calls = %d, reserved = %d", response.Code, writer.putCalls, resume.scratch.UsedBytes())
 	}
 }

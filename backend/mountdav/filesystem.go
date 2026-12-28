@@ -93,6 +93,40 @@ func (fs *FileSystem) committedEntry(ctx context.Context, name string) (mountfs.
 	return fs.fs.Stat(ctx, clean)
 }
 
+// openResumeSeed uses the committed file's own pinned metadata. A separate
+// Stat could name a different revision or an uncommitted Finder placeholder.
+func (fs *FileSystem) openResumeSeed(ctx context.Context, name string) (resumeSeed, error) {
+	if fs == nil || fs.fs == nil {
+		return resumeSeed{}, ErrWriteUnavailable
+	}
+	clean, err := cleanWebDAVName(name)
+	if err != nil {
+		return resumeSeed{}, err
+	}
+	file, err := fs.fs.Open(ctx, clean)
+	if errors.Is(err, mountfs.ErrNotFound) {
+		return resumeSeed{}, nil
+	}
+	if err != nil {
+		return resumeSeed{}, err
+	}
+	entry := file.Entry()
+	if entry.ChannelID <= 0 || entry.ID == "" || entry.Revision <= 0 {
+		_ = file.Close()
+		return resumeSeed{}, ErrResumeOffsetMismatch
+	}
+	etag, err := EntryETag(ctx, entry)
+	if err != nil {
+		_ = file.Close()
+		return resumeSeed{}, err
+	}
+	return resumeSeed{
+		content: newRandomAccessFile(ctx, file, newFileInfo(entry)),
+		size:    entry.Size,
+		etag:    etag,
+	}, nil
+}
+
 // pendingEntry materializes an uncommitted empty create as a virtual
 // zero-byte file. macOS Finder creates an empty placeholder and then verifies
 // it with PROPFIND before sending the real content; without this projection

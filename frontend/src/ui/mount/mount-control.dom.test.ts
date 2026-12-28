@@ -145,6 +145,23 @@ describe('MountControl', () => {
         expect(mountDrives).toHaveBeenCalledWith([11, 22]);
     });
 
+    it('indicates unencrypted new files until the active mount is ejected', async () => {
+        const controller = createMountController({
+            mountDrive: vi.fn(),
+            mountStatus: vi.fn(async () => writableMountedStatus({ encryptNewFiles: false })),
+            unmountDrive: vi.fn(async () => status()),
+        });
+        host = document.createElement('div');
+        document.body.appendChild(host);
+        component = mount(MountControl, { target: host, props: { controller, variant: 'sidebar' } });
+        await settle();
+
+        expect(host.textContent).toContain('New files are unencrypted');
+        click('#disconnect-mounted-drive-button');
+        await settle();
+        expect(host.textContent).not.toContain('New files are unencrypted');
+    });
+
     it('keeps the eject action single-line after eject fails', async () => {
         const api: MountApi = {
             mountDrive: vi.fn(async () => writableMountedStatus()),

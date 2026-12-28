@@ -400,15 +400,18 @@ tdrive vault lock
 Forget the in-memory vault key from the daemon.
 `,
 	"mount start": `
-tdrive mount [start] [--drive <name|id>] [--windows-drive T:] [--read-only] [--password-stdin]
+tdrive mount [start] [--drive <name|id>] [--windows-drive T:] [--read-only | --encrypt | --no-encrypt] [--password-stdin]
 
-Attach one TDrive as a desktop drive. Eligible personal plaintext drives use
+Attach one TDrive as a desktop drive. Eligible personal drives use
 read/write mode when the installed backend supports safe writes.
 
 Options:
   --drive <name|id>       Pin this drive; defaults to the current active drive
   --windows-drive T:      Windows Explorer drive letter, default T:
   --read-only             Always mount without write access
+  --encrypt               Encrypt new files on this mount of My Drive
+  --no-encrypt            Send new files, including temporary files, to Telegram
+                          without TDrive encryption for this mount only
   --password-stdin        Read an encrypted-drive password from stdin if locked
 
 If an encrypted drive is locked, mount prompts for its existing vault password.
@@ -419,8 +422,12 @@ Selecting --drive does not change the active drive used by other CLI commands.
 TDrive attaches the drive automatically: Finder on macOS, T: in Windows
 Explorer, or the current GVfs/GIO desktop session on Linux.
 
-Shared or encrypted drives fall back to read-only mode. Mount status always
-reports the mode actually attached by the operating system.
+Shared drives are read-only. Encryption flags require a writable My Drive
+with a vault. After unlock, mount asks whether to encrypt new files.
+Press Enter to keep encryption on. With redirected input, --non-interactive,
+--yes or --password-stdin, the default applies unless you specify a flag.
+Encrypted files stay encrypted.
+Eject and mount again to change this choice.
 
 Close the TDrive GUI before starting this CLI-owned mount. Keep the daemon
 running until "tdrive mount stop" has completed.
@@ -428,7 +435,7 @@ running until "tdrive mount stop" has completed.
 	"mount status": `
 tdrive mount status
 
-Show the pinned drive and its safe OS location.
+Show the pinned drive, its safe OS location and encryption for new files on writable mounts.
 `,
 	"mount stop": `
 tdrive mount stop

@@ -17,6 +17,7 @@
     import { forgetPendingFileFocus, goToDrivePath } from '../modules/path-navigation';
     import { folderHistoryState } from '../modules/folder-history';
     import { cancelTransfersInDirection, cancelUploadFile, clearHistory } from '../modules/notif-bell';
+    import { notify } from '../modules/notifications';
     import { ensureProfileLoaded } from '../modules/profile-menu';
     import { askEmptyTrash, openTrash, trashBusyKey, trashEntries } from '../modules/trash/controller';
     import {
@@ -54,6 +55,7 @@
     import NotifBell from './notifications/NotifBell.svelte';
     import SelectionBar from './selection/SelectionBar.svelte';
     import DriveList from './sidebar/DriveList.svelte';
+    import { createMountController, defaultMountApi } from './mount/mount-controller';
     import MountControl from './mount/MountControl.svelte';
     import FeatureLayer from './app/FeatureLayer.svelte';
     import ChannelNav from './channels/ChannelNav.svelte';
@@ -69,7 +71,7 @@
     let channelHeaderHost = $state<HTMLElement | null>(null);
 
     // OS mounts are desktop-only; the phone builds ship no WebDAV connector.
-    const mountAvailable = !isMobilePlatform();
+    const mountController = !isMobilePlatform() ? createMountController(defaultMountApi, notify) : undefined;
     // Desktop-only chrome: phones update through their app stores.
     const updaterAvailable = !isMobilePlatform();
 
@@ -189,8 +191,8 @@
                     <Link2Icon class="icon" size={16} strokeWidth={2} aria-hidden="true" />
                     <span dir="auto">{workspaceText('joinWithLink', $locale)}</span>
                 </button>
-                {#if dashboardVisible && mountAvailable}
-                    <MountControl variant="sidebar" loadDrives={listMountableDrives} />
+                {#if dashboardVisible && mountController}
+                    <MountControl controller={mountController} variant="sidebar" loadDrives={listMountableDrives} />
                 {/if}
             </div>
         </nav>
@@ -377,6 +379,7 @@
     {#if dashboardVisible}
         <SettingsWindow
             {updaterAvailable}
+            {mountController}
             onEncryptionSettings={openEncryptionSettingsModal}
             onLogout={openLogoutModal}
         />

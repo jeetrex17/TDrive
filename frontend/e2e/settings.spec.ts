@@ -304,3 +304,49 @@ test('Hindi applies to shared-drive forms, notifications, and Activity', async (
     await page.locator('#notif-bell').click();
     await expect(page.locator('.activity-panel[role="dialog"]')).toHaveAttribute('lang', 'hi');
 });
+
+function mountedVault(encrypt: boolean) {
+    return {
+        EncryptionStatus: resolves({ available: true, password_set: true, password_remembered: true, hint: '' }),
+        MountStatus: resolves({
+            mounted: true, phase: 'mounted', mode: 'read-write', label: 'Tdrive personal',
+            drive_encrypted: true, plaintext_new_files: !encrypt,
+        }),
+        GetMountEncryptionPreference: resolves({ available: true, encrypt, scope: '42:73' }),
+        SetMountEncryptionPreference: resolves({ available: true, encrypt: !encrypt, scope: '42:73' }),
+    };
+}
+
+test('one toggle changes mount encryption and leaves in-app uploads alone', async ({ page }) => {
+    const mock = await bootTDrive(page, mountedVault(true));
+    const settings = await openSettingsSection(page, 'Encryption');
+    const mounted = settings.getByRole('switch', { name: 'Encrypt new files on mount' });
+    const uploads = settings.getByRole('switch', { name: 'Encrypt uploads' });
+    await expect(mounted).toBeChecked();
+    const previous = await uploads.getAttribute('aria-checked');
+    await expect(mounted).toHaveAccessibleDescription(/temporary copies/);
+    await page.screenshot({ path: test.info().outputPath('mount-encryption.png') });
+    await mounted.press('Space');
+    await expect(mounted).not.toBeChecked();
+    await expect(mounted).toBeFocused();
+    await expect(settings.getByRole('button', { name: 'Turn off', exact: true })).toHaveCount(0);
+    await expect(settings.getByText('Eject and mount again to apply.')).toBeVisible();
+    expect((await mock.calls('SetMountEncryptionPreference')).map((call) => call.args)).toEqual([['42:73', false]]);
+    expect(await uploads.getAttribute('aria-checked')).toBe(previous);
+});
+
+test('a mounted drive warns about unencrypted writes until the next mount', async ({ page }) => {
+    const mock = await bootTDrive(page, mountedVault(false));
+    const warning = page.locator('#mount-encryption-status');
+    await expect(warning).toHaveText('New files are unencrypted');
+    const settings = await openSettingsSection(page, 'Encryption');
+    const mounted = settings.getByRole('switch', { name: 'Encrypt new files on mount' });
+    await expect(mounted).not.toBeChecked();
+    await mounted.click();
+    await expect(mounted).toBeChecked();
+    await expect(settings.getByText('New files are unencrypted')).toBeVisible();
+    await expect(settings.getByText('Eject and mount again to apply.')).toBeVisible();
+    expect((await mock.calls('SetMountEncryptionPreference')).map((call) => call.args)).toEqual([['42:73', true]]);
+    await page.keyboard.press('Escape');
+    await expect(warning).toBeVisible();
+});

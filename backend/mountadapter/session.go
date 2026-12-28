@@ -26,13 +26,15 @@ const (
 // Session adapts path-based WebDAV mutations to stable projection identities.
 // A Session owns its mutation engine and must be closed during mount teardown.
 type Session struct {
-	driveID        int64
-	resolver       Resolver
-	engine         Engine
-	maxObjectBytes int64
-	recoveryReport mountwrite.RecoveryReport
-	encryptWrites  bool
-	masterKeys     MasterKeyProvider
+	driveID           int64
+	resolver          Resolver
+	engine            Engine
+	maxObjectBytes    int64
+	recoveryReport    mountwrite.RecoveryReport
+	vaultEnabled      bool
+	plaintextNewFiles bool
+	protected         protectedNames
+	masterKeys        MasterKeyProvider
 }
 
 func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.Reader) (mountdav.MutationResult, error) {
@@ -42,10 +44,7 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		}
 		return mountdav.MutationResult{}, mountdav.ErrWriteInvalid
 	}
-	if s.encryptWrites && request.ContentLength < 0 {
-		return mountdav.MutationResult{}, mountdav.ErrWriteLengthRequired
-	}
-	slog.Debug("mountadapter: Session.Put", "path", request.Path, "content_length", request.ContentLength, "encrypt_writes", s.encryptWrites)
+	slog.Debug("mountadapter: Session.Put", "path", request.Path, "content_length", request.ContentLength, "vault_enabled", s.vaultEnabled)
 	parent, name, target, found, err := s.resolveDestination(ctx, request.Path)
 	if err != nil {
 		return mountdav.MutationResult{}, err
@@ -54,13 +53,16 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		slog.Debug("mountadapter: Put conflict, target is not a file", "path", request.Path)
 		return mountdav.MutationResult{}, mountdav.ErrWriteConflict
 	}
-	if found && target.Encrypted && !s.encryptWrites {
+	if found && target.Encrypted && !s.vaultEnabled {
 		slog.Debug("mountadapter: Put forbidden, target is encrypted but this session cannot write encrypted content", "path", request.Path)
 		return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
 	}
 	resource, err := resourceForNode(ctx, s.driveID, target, found)
 	if err != nil {
 		return mountdav.MutationResult{}, err
+	}
+	if request.SeedETag != "" && request.SeedETag != resource.etag {
+		return mountdav.MutationResult{}, mountdav.ErrWritePreconditionFailed
 	}
 	if err := evaluateMutationConditions(request.Conditions, resource, map[string]conditionResource{request.Path: resource}); err != nil {
 		return mountdav.MutationResult{}, err
@@ -75,7 +77,10 @@ func (s *Session) Put(ctx context.Context, request mountdav.PutRequest, body io.
 		ContentLength: request.ContentLength,
 		MaxBytes:      s.maxObjectBytes,
 	}
-	if s.encryptWrites {
+	if s.vaultEnabled && (!s.plaintextNewFiles || target.Encrypted || s.protected.contains(parent.ObjectID, name)) {
+		if request.ContentLength < 0 {
+			return mountdav.MutationResult{}, mountdav.ErrWriteLengthRequired
+		}
 		key, keyErr := s.masterKeys.Key()
 		if keyErr != nil {
 			return mountdav.MutationResult{}, mountdav.ErrWriteUnavailable
@@ -157,14 +162,14 @@ func (s *Session) Move(ctx context.Context, request mountdav.MoveRequest) (mount
 	if !found {
 		return mountdav.MutationResult{}, mountdav.ErrWriteNotFound
 	}
-	if source.Encrypted && !s.encryptWrites {
+	if source.Encrypted && !s.vaultEnabled {
 		return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
 	}
 	parent, name, destination, destinationFound, err := s.resolveDestination(ctx, request.DestinationPath)
 	if err != nil {
 		return mountdav.MutationResult{}, err
 	}
-	if destinationFound && destination.Encrypted && !s.encryptWrites {
+	if destinationFound && destination.Encrypted && !s.vaultEnabled {
 		return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
 	}
 	if destinationFound && destination.ObjectID != source.ObjectID {
@@ -195,6 +200,13 @@ func (s *Session) Move(ctx context.Context, request mountdav.MoveRequest) (mount
 		return mountdav.MutationResult{Created: false, ETag: sourceResource.etag}, nil
 	}
 
+	// MOVE changes only the namespace. A plain temp file cannot take the
+	// place of an encrypted document, even after automatic encryption resumes.
+	if source.Kind == mountfs.KindFile && !source.Encrypted &&
+		(destination.Encrypted || s.protected.contains(parent.ObjectID, name)) {
+		return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
+	}
+
 	domainRequest := mountwrite.MoveRequest{
 		OperationID:            request.OperationID,
 		DriveID:                s.driveID,
@@ -208,6 +220,7 @@ func (s *Session) Move(ctx context.Context, request mountdav.MoveRequest) (mount
 		domainRequest.OverwriteTargetID = destination.ObjectID
 		domainRequest.ExpectedTargetRevision = destination.Revision
 	}
+	s.protected.remember(source)
 	result, err := s.engine.Move(ctx, domainRequest)
 	if err != nil {
 		return mountdav.MutationResult{}, mapWriteError(err)
@@ -235,7 +248,7 @@ func (s *Session) Delete(ctx context.Context, request mountdav.DeleteRequest) (m
 	if !found {
 		return mountdav.MutationResult{}, mountdav.ErrWriteNotFound
 	}
-	if target.Encrypted && !s.encryptWrites {
+	if target.Encrypted && !s.vaultEnabled {
 		return mountdav.MutationResult{}, mountdav.ErrWriteForbidden
 	}
 	resource, err := resourceForNode(ctx, s.driveID, target, true)
@@ -245,6 +258,7 @@ func (s *Session) Delete(ctx context.Context, request mountdav.DeleteRequest) (m
 	if err := evaluateMutationConditions(request.Conditions, resource, map[string]conditionResource{request.Path: resource}); err != nil {
 		return mountdav.MutationResult{}, err
 	}
+	s.protected.remember(target)
 	result, err := s.engine.HardDelete(ctx, mountwrite.HardDeleteRequest{
 		OperationID:      request.OperationID,
 		DriveID:          s.driveID,
@@ -290,7 +304,7 @@ func (s *Session) ready(ctx context.Context) error {
 	if s == nil || s.driveID == 0 || s.resolver == nil || s.engine == nil || s.maxObjectBytes <= 0 || ctx == nil {
 		return mountdav.ErrWriteUnavailable
 	}
-	if s.encryptWrites && s.masterKeys == nil {
+	if s.vaultEnabled && s.masterKeys == nil {
 		return mountdav.ErrWriteUnavailable
 	}
 	if err := ctx.Err(); err != nil {

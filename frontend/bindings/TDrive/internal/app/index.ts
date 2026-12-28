@@ -33,6 +33,7 @@ export type {
     JoinRequestInfo,
     MountDriveLetterView,
     MountDriveView,
+    MountEncryptionPreferenceView,
     MountResult,
     MountView,
     NativeMediaRange,

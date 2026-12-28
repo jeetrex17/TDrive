@@ -134,6 +134,7 @@ const DEFAULT_METHODS: Record<string, MockPlan> = {
         mount: { mounted: true, phase: 'mounted', label: 'Tdrive' },
     }),
     MountStatus: resolves({ mounted: false, phase: 'idle', label: 'Tdrive personal' }),
+    GetMountEncryptionPreference: resolves({ available: false, encrypt: true, scope: '' }),
     GetMountDriveLetter: resolves({ available: false, letter: 'T:' }),
     SetMountDriveLetter: resolves({ available: false, letter: 'T:' }),
     MyUserID: resolves(7),

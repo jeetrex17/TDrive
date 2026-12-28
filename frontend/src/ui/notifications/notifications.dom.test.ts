@@ -10,6 +10,13 @@ import { activityView, closeActivity, openActivity } from './activity-store';
 import { get } from 'svelte/store';
 import { cancelSingleUpload } from '../../modules/notif-bell';
 
+// Happy DOM 21 implements Web Animations. Test the dismissal deadline
+// independently of the browser's exit animation.
+vi.mock('../mobile/motion', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../mobile/motion')>(),
+    prefersReducedMotion: () => true,
+}));
+
 // The row talks to the backend itself when it can stop just this one upload;
 // the rest of the module stays real so the stores behave as they do in the app.
 vi.mock('../../modules/notif-bell', async (importOriginal) => {

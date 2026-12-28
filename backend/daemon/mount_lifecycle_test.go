@@ -40,7 +40,7 @@ func TestVaultLockSerializesKeyClearWithRacingMountStart(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		_, err := server.startMount(context.Background(), "", "", "")
+		_, err := server.startMount(context.Background(), MountStartRequest{})
 		startDone <- err
 	}()
 	close(controller.releaseStop)
@@ -87,7 +87,7 @@ func TestAuthLogoutMakesMountLifecycleTerminal(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		_, err := server.startMount(context.Background(), "", "", "")
+		_, err := server.startMount(context.Background(), MountStartRequest{})
 		startDone <- err
 	}()
 	close(controller.releaseStop)
@@ -128,7 +128,7 @@ func TestDaemonMountCloseMakesLifecycleTerminal(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		_, err := server.startMount(context.Background(), "", "", "")
+		_, err := server.startMount(context.Background(), MountStartRequest{})
 		startDone <- err
 	}()
 	close(controller.releaseClose)
@@ -169,7 +169,7 @@ func TestMountStartAndVaultUnlockRejectAlreadyCanceledContext(t *testing.T) {
 	for iteration := 0; iteration < 100; iteration++ {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if _, err := server.startMount(ctx, "", "", ""); !errors.Is(err, context.Canceled) {
+		if _, err := server.startMount(ctx, MountStartRequest{}); !errors.Is(err, context.Canceled) {
 			t.Fatalf("startMount() iteration %d error = %v, want context canceled", iteration, err)
 		}
 		if _, err := server.vaultUnlock(ctx, "password"); !errors.Is(err, context.Canceled) {
@@ -240,9 +240,7 @@ func seedDaemonEncryptionPolicy(t *testing.T, db *sql.DB, channelID int64) {
 
 func prepareDaemonLifecycleTest(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("APPDATA", t.TempDir())
+	configureDaemonPolicyTestHome(t)
 }
 
 type barrierDaemonMountController struct {

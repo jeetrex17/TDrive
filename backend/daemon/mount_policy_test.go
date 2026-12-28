@@ -31,7 +31,7 @@ func TestDaemonMountFailsClosedWhenPersonalPolicyCannotBeProven(t *testing.T) {
 		},
 	}
 
-	_, err := server.startMount(context.Background(), "", "", "")
+	_, err := server.startMount(context.Background(), MountStartRequest{})
 	if !errors.Is(err, mountpolicy.ErrEncryptionPolicyUnavailable) || errors.Is(err, detail) {
 		t.Fatalf("startMount() error = %v, want sanitized policy unavailable", err)
 	}
@@ -67,7 +67,7 @@ func TestDaemonMountUsesEncryptedPolicyRestoredByAuthoritativeRefresh(t *testing
 				}
 			}
 
-			if _, err := server.startMount(context.Background(), "", "", ""); err != nil {
+			if _, err := server.startMount(context.Background(), MountStartRequest{}); err != nil {
 				t.Fatalf("startMount() error = %v", err)
 			}
 			if controller.startCalls != 1 || !controller.drive.Encrypted || controller.drive.EncryptionUnlocked != unlocked {
@@ -95,7 +95,7 @@ func TestDaemonMountAllowsPlaintextOnlyAfterAuthoritativeRefresh(t *testing.T) {
 		},
 	}
 
-	if _, err := server.startMount(context.Background(), "", "", ""); err != nil {
+	if _, err := server.startMount(context.Background(), MountStartRequest{}); err != nil {
 		t.Fatalf("startMount() error = %v", err)
 	}
 	if refreshCalls != 1 || controller.startCalls != 1 || controller.drive.Encrypted {
@@ -172,6 +172,9 @@ func configureDaemonPolicyTestHome(t *testing.T) {
 	t.Setenv("HOME", configHome)
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("APPDATA", configHome)
+	cacheHome := t.TempDir()
+	t.Setenv("LOCALAPPDATA", cacheHome)
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
 }
 
 type daemonPolicyController struct {

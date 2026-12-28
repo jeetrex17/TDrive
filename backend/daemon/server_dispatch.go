@@ -563,9 +563,13 @@ func (s *Server) handleRequest(ctx context.Context, req Request) (result Frame) 
 		if err := decodePayload(req.Payload, &in); err != nil {
 			return ErrorResponse(req.ID, err)
 		}
-		out, err := s.startMount(ctx, in.Selector, in.WindowsDrive, in.Mode)
+		out, err := s.startMount(ctx, in)
 		if err != nil {
-			return ErrorResponse(req.ID, err)
+			frame := ErrorResponse(req.ID, err)
+			if frame.ErrorCode == MountChoiceRequired || frame.ErrorCode == MountPasswordRequired {
+				frame.ErrorDriveID = out.Drive.ID
+			}
+			return frame
 		}
 		frame, err := Response(req.ID, out)
 		if err != nil {

@@ -1363,15 +1363,16 @@ func (endpoint *fakeEndpoint) Start(_ context.Context, config EndpointConfig) (E
 }
 
 type fakeWriterBuilder struct {
-	mu         sync.Mutex
-	events     *eventLog
-	session    WriteSession
-	drive      Drive
-	fs         *mountfs.FS
-	buildErr   error
-	buildCalls int
-	entered    chan struct{}
-	release    <-chan struct{}
+	plaintextNewFiles bool
+	mu                sync.Mutex
+	events            *eventLog
+	session           WriteSession
+	drive             Drive
+	fs                *mountfs.FS
+	buildErr          error
+	buildCalls        int
+	entered           chan struct{}
+	release           <-chan struct{}
 }
 
 type fakeMountKeyLeaser struct {
@@ -1401,8 +1402,9 @@ func (lease *fakeMountKeyLease) Close() {
 	clear(lease.key)
 }
 
-func (builder *fakeWriterBuilder) Build(ctx context.Context, drive Drive, fs *mountfs.FS, _ MountKeyLease) (WriteSession, error) {
+func (builder *fakeWriterBuilder) Build(ctx context.Context, drive Drive, fs *mountfs.FS, _ MountKeyLease, plaintextNewFiles bool) (WriteSession, error) {
 	builder.mu.Lock()
+	builder.plaintextNewFiles = plaintextNewFiles
 	builder.drive = drive
 	builder.fs = fs
 	builder.buildCalls++

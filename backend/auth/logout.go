@@ -41,7 +41,7 @@ func ClearUserData(mode LogoutMode) error {
 		if err := removeSavedSession(filepath.Join(dir, "session.json")); err != nil {
 			return err
 		}
-		files = []string{"config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
+		files = []string{mountPreferenceFile, "config.json", "tdrive.db", "imp_config.json", "photo-backup.db", "photo-backup.db-wal", "photo-backup.db-shm"}
 	default:
 		return fmt.Errorf("auth: unknown logout mode %q", mode)
 	}
