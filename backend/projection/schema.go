@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 14
+const currentSchemaVersion = 15
 
 func EnsureSchema(db *sql.DB) error {
 	if db == nil {
@@ -109,6 +109,7 @@ func EnsureSchema(db *sql.DB) error {
 			name_key     TEXT NOT NULL,
 			revision     INTEGER NOT NULL DEFAULT 1,
 			tombstoned   INTEGER NOT NULL DEFAULT 0,
+			tombstone_msg_id INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY (channel_id, object_id)
 		);`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_dirents_live_sibling_name
@@ -365,6 +366,14 @@ func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
 			return err
 		}
 	}
+	// The v8 migration already runs the current projector.
+	if v < 15 {
+		if err := addWritableColumns(tx, "dirents", map[string]string{
+			"tombstone_msg_id": `ALTER TABLE dirents ADD COLUMN tombstone_msg_id INTEGER NOT NULL DEFAULT 0`,
+		}); err != nil {
+			return err
+		}
+	}
 	if v < 8 {
 		if err := migrateWritableProjection(tx); err != nil {
 			return err
@@ -391,6 +400,11 @@ func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
 	}
 	if v < 14 {
 		if err := migrateRenditionReferences(tx); err != nil {
+			return err
+		}
+	}
+	if v < 15 {
+		if err := backfillTombstoneOrder(tx); err != nil {
 			return err
 		}
 	}

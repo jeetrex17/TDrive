@@ -408,7 +408,7 @@ func insertStrictDirent(tx *sql.Tx, channelID int64, objectID, kind, parentID, n
 	return nil
 }
 
-func applyRelocate(tx *sql.Tx, channelID int64, op Op) error {
+func applyRelocate(tx *sql.Tx, channelID, msgID int64, op Op) error {
 	if op.ExpectedRevision <= 0 {
 		return fmt.Errorf("%w: relocate requires expected revision", ErrBadOp)
 	}
@@ -483,7 +483,7 @@ func applyRelocate(tx *sql.Tx, channelID int64, op Op) error {
 		}
 		slog.Info("projection: relocate overwriting existing destination, trashing victim",
 			"channel_id", channelID, "destination_object_id", destinationID)
-		if err := trashExactFile(tx, channelID, destinationID, op.OpID, op.DeletedAt, op.PurgeAfter); err != nil {
+		if err := trashExactFile(tx, channelID, msgID, op); err != nil {
 			return err
 		}
 	case errors.Is(err, sql.ErrNoRows):
@@ -528,7 +528,8 @@ func applyRelocate(tx *sql.Tx, channelID int64, op Op) error {
 	return nil
 }
 
-func trashExactFile(tx *sql.Tx, channelID int64, objectID, opID string, deletedAt, purgeAfter int64) error {
+func trashExactFile(tx *sql.Tx, channelID, msgID int64, op Op) error {
+	objectID := op.DestinationObj
 	fileMsgID, err := parseFileMsgID(objectID)
 	if err != nil {
 		return err
@@ -545,28 +546,13 @@ func trashExactFile(tx *sql.Tx, channelID int64, objectID, opID string, deletedA
 	if err != nil {
 		return fmt.Errorf("projection: read overwrite victim: %w", err)
 	}
-	if err := upsertTrashEntry(tx, channelID, objectID, "file", parentID, name, revision, deletedAt, purgeAfter, opID); err != nil {
+	if err := upsertTrashEntry(tx, channelID, objectID, "file", parentID, name, revision, op.DeletedAt, op.PurgeAfter, op.OpID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`
-		UPDATE files SET tombstoned=1, revision=revision+1
-		WHERE channel_id=? AND msg_id=? AND tombstoned=0
-	`, channelID, fileMsgID); err != nil {
-		return fmt.Errorf("projection: trash overwrite victim: %w", err)
-	}
-	if err := advanceActiveFileRevision(tx, channelID, fileMsgID, revision, revision+1); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`
-		UPDATE dirents SET tombstoned=1, revision=revision+1
-		WHERE channel_id=? AND object_id=? AND tombstoned=0
-	`, channelID, objectID); err != nil {
-		return fmt.Errorf("projection: trash overwrite dirent: %w", err)
-	}
-	return nil
+	return trashFileTreeRoot(tx, channelID, msgID, objectID, revision)
 }
 
-func applyTrashTree(tx *sql.Tx, channelID int64, op Op) error {
+func applyTrashTree(tx *sql.Tx, channelID, msgID int64, op Op) error {
 	if op.ExpectedRevision <= 0 || op.DeletedAt <= 0 || op.PurgeAfter <= op.DeletedAt {
 		return fmt.Errorf("%w: trash requires revision, deletion time, and later purge deadline", ErrBadOp)
 	}
@@ -593,9 +579,9 @@ func applyTrashTree(tx *sql.Tx, channelID int64, op Op) error {
 		return err
 	}
 	if kind == "file" {
-		return trashFileTreeRoot(tx, channelID, op.Obj, revision)
+		return trashFileTreeRoot(tx, channelID, msgID, op.Obj, revision)
 	}
-	return trashFolderTree(tx, channelID, op.Obj)
+	return trashFolderTree(tx, channelID, msgID, op.Obj)
 }
 
 func upsertTrashEntry(tx *sql.Tx, channelID int64, objectID, kind, parentID, name string, revision, deletedAt, purgeAfter int64, opID string) error {
@@ -619,7 +605,7 @@ func upsertTrashEntry(tx *sql.Tx, channelID int64, objectID, kind, parentID, nam
 	return nil
 }
 
-func trashFileTreeRoot(tx *sql.Tx, channelID int64, objectID string, currentRevision int64) error {
+func trashFileTreeRoot(tx *sql.Tx, channelID, msgID int64, objectID string, currentRevision int64) error {
 	fileMsgID, err := parseFileMsgID(objectID)
 	if err != nil {
 		return err
@@ -634,15 +620,15 @@ func trashFileTreeRoot(tx *sql.Tx, channelID int64, objectID string, currentRevi
 		return err
 	}
 	if _, err := tx.Exec(`
-		UPDATE dirents SET tombstoned=1, revision=revision+1
+		UPDATE dirents SET tombstoned=1, tombstone_msg_id=?, revision=revision+1
 		WHERE channel_id=? AND object_id=? AND tombstoned=0
-	`, channelID, objectID); err != nil {
+	`, msgID, channelID, objectID); err != nil {
 		return fmt.Errorf("projection: trash file dirent: %w", err)
 	}
 	return nil
 }
 
-func trashFolderTree(tx *sql.Tx, channelID int64, rootID string) error {
+func trashFolderTree(tx *sql.Tx, channelID, msgID int64, rootID string) error {
 	fileCount, err := countTrashDescendantFiles(tx, channelID, rootID)
 	if err != nil {
 		return err
@@ -675,7 +661,7 @@ func trashFolderTree(tx *sql.Tx, channelID int64, rootID string) error {
 			JOIN subtree parent ON child.parent_id=parent.id
 			WHERE child.channel_id=? AND child.tombstoned=0
 		)
-		UPDATE dirents SET tombstoned=1, revision=revision+1
+		UPDATE dirents SET tombstoned=1, tombstone_msg_id=?, revision=revision+1
 		WHERE channel_id=? AND tombstoned=0 AND (
 			object_id IN (SELECT id FROM subtree)
 			OR object_id IN (
@@ -683,7 +669,7 @@ func trashFolderTree(tx *sql.Tx, channelID int64, rootID string) error {
 				WHERE channel_id=? AND parent_id IN (SELECT id FROM subtree)
 			)
 		)
-	`, rootID, channelID, channelID, channelID); err != nil {
+	`, rootID, channelID, msgID, channelID, channelID); err != nil {
 		return fmt.Errorf("projection: trash descendant dirents: %w", err)
 	}
 	if _, err := tx.Exec(`

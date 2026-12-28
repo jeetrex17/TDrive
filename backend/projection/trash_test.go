@@ -265,6 +265,22 @@ func TestRestoreFolderBringsBackTheLastHolderOfEachName(t *testing.T) {
 			live: []string{"f:111", "d:sub", "f:102"}, gone: []string{"f:101"},
 		},
 		{
+			name: "older file purged after replacement was deleted",
+			ops: []Op{
+				trash("f:101", 1), upload("report.txt"),
+				HardDeleteOp("", "f:111", 1), HardDeleteOp("", "f:101", 2),
+			},
+			live: []string{"f:111", "d:sub", "f:102"}, gone: []string{"f:101"},
+		},
+		{
+			name: "repeated legacy tomb after replacement was deleted",
+			ops: []Op{
+				{Type: OpTomb, Obj: "f:101"}, upload("report.txt"),
+				{Type: OpTomb, Obj: "f:111"}, {Type: OpTomb, Obj: "f:101"},
+			},
+			live: []string{"f:111", "d:sub", "f:102"}, gone: []string{"f:101"},
+		},
+		{
 			name: "file replaced twice",
 			ops: []Op{
 				HardDeleteOp("", "f:101", 1), upload("report.txt"),

@@ -110,6 +110,24 @@ or other unexpected application errors fail the transaction. Consequently,
 "message recorded" and "requested namespace change applied" are different facts;
 mounted commits inspect the operation outcome before reporting success.
 
+## Restoring folders with reused names
+
+When a live entry becomes hidden, the projector records the operation's message
+ID in `dirents.tombstone_msg_id`. A later purge or duplicate operation leaves
+that ID intact. [Folder restore](../../backend/projection/restore_apply.go)
+skips independently trashed branches. For each reused sibling name it prefers
+the member hidden by this parent trash, then the last member to lose the name.
+This keeps a replacement visible even if sync pauses before ordered repair.
+Uncontested names keep their historical restore behavior so later uploads into
+previously restored folders remain reachable.
+
+[Schema v15](../../backend/projection/tombstone_migration.go) replays local
+history only for drives with duplicate hidden sibling names below the root.
+It rolls back the replay to a savepoint, then copies deletion IDs onto matching
+entries. This preserves the existing namespace, sync state and cleanup plans.
+If history cannot identify a single winner, the restore records a name
+conflict and leaves the parent in Trash. Later messages can still sync.
+
 ## Send first, project second
 
 [`core.Engine`](../../backend/core/engine.go) sends a control operation and then

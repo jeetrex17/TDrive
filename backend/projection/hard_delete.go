@@ -79,9 +79,9 @@ func applyHardDeleteTree(tx *sql.Tx, channelID, markerMsgID int64, op Op) error 
 		return nil
 	}
 	if scope.objectKind == ObjectKindFile {
-		return trashFileTreeRoot(tx, channelID, scope.objectID, scope.revision)
+		return trashFileTreeRoot(tx, channelID, markerMsgID, scope.objectID, scope.revision)
 	}
-	return trashFolderTree(tx, channelID, scope.objectID)
+	return trashFolderTree(tx, channelID, markerMsgID, scope.objectID)
 }
 
 func validateHardDeleteChannel(tx *sql.Tx, channelID int64) error {
