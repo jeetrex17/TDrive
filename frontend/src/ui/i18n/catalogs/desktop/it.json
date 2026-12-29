@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "Impossibile caricare l'elenco delle unità.",
   "The drive will appear after an admin approves you.": "L'unità apparirà dopo che un amministratore ti avrà approvato.",
   "The embedded player could not continue playing this video. Try again.": "Il lettore incorporato non poteva continuare a riprodurre questo video. Riprova.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "Il file è cambiato durante il caricamento. Elimina queste parti, quindi inizia un nuovo caricamento.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "Il file è cambiato o le parti caricate non corrispondono al file originale. Elimina queste parti e avvia un nuovo caricamento.",
   "The file is verified. Save it to your Downloads folder.": "Il file è verificato. Salvalo nella cartella dei download.",
   "The import stopped before it could finish.": "L'importazione si è interrotta prima che potesse finire.",
   "The items are already in this folder.": "Gli elementi sono già in questa cartella.",

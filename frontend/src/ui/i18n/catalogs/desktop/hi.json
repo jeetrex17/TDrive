@@ -613,7 +613,7 @@
   "The drive list could not be loaded.": "ड्राइव सूची लोड नहीं की जा सकी।",
   "The drive will appear after an admin approves you.": "किसी व्यवस्थापक की मंज़ूरी के बाद ड्राइव दिखने लगेगी।",
   "The embedded player could not continue playing this video. Try again.": "ऐप के प्लेयर में यह वीडियो बीच में रुक गया। फिर कोशिश करें।",
-  "The file changed during upload. Discard these parts, then start a new upload.": "अपलोड के दौरान फाइल बदल गई। इन भागों को छोड़ दें, फिर एक नया अपलोड शुरू करें।",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "फ़ाइल बदल गई है या अपलोड किए गए हिस्से मूल फ़ाइल से मेल नहीं खाते। इन हिस्सों को हटाएँ और फिर से अपलोड शुरू करें।",
   "The file is verified. Save it to your Downloads folder.": "फ़ाइल सत्यापित है। इसे अपने डाउनलोड फ़ोल्डर में सहेजें।",
   "The import stopped before it could finish.": "समाप्त होने से पहले आयात बंद हो गया।",
   "The items are already in this folder.": "आइटम पहले से इसी फ़ोल्डर में हैं।",

@@ -608,7 +608,7 @@
   "The drive list could not be loaded.": "ڈرائیو فہرست کو لوڈ نہیں کیا جا سکا۔",
   "The drive will appear after an admin approves you.": "منتظم کی منظوری کے بعد ڈرائیو دکھائی دے گی۔",
   "The embedded player could not continue playing this video. Try again.": "اندر سموٹڈ پلے پارٹر اس ویڈیو کو جاری نہیں رکھ سکا۔ دوبارہ کوشش کریں۔",
-  "The file changed during upload. Discard these parts, then start a new upload.": "لوڈنگ کے دوران فائل تبدیل ہو گئی۔ ان حصوں کو چھوڑ دیں، پھر نئی لوڈنگ شروع کریں۔",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "فائل تبدیل ہو گئی ہے یا اپ لوڈ کیے گئے حصے اصل فائل سے میل نہیں کھاتے۔ ان حصوں کو حذف کریں اور دوبارہ اپ لوڈ شروع کریں۔",
   "The file is verified. Save it to your Downloads folder.": "فائل کی تصدیق ہو گئی ہے۔ اسے آپ کے ڈاؤنلوڈ فولڈر میں محفوظ کریں۔",
   "The import stopped before it could finish.": "انپلیکشن پوری ہونے سے پہلے رک گیا۔",
   "The items are already in this folder.": "آئٹمز پہلے ہی اس فولڈر میں موجود ہیں۔",

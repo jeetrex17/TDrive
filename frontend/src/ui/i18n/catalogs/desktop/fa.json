@@ -608,7 +608,7 @@
   "The drive list could not be loaded.": "لیست درایو نتوانست بارگذاری شود.",
   "The drive will appear after an admin approves you.": "پس از تأیید مدیر، درایو نمایش داده می‌شود.",
   "The embedded player could not continue playing this video. Try again.": "پلیر نصب‌شده نتوانست این ویدیو را ادامه دهد. دوباره تلاش کنید.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "فایل در حین بارگذاری تغییر کرد. این بخش‌ها را کنار بگذارید و سپس بارگذاری جدیدی شروع کنید.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "فایل تغییر کرده است یا بخش‌های بارگذاری‌شده با فایل اصلی مطابقت ندارند. این بخش‌ها را کنار بگذارید و بارگذاری را از نو شروع کنید.",
   "The file is verified. Save it to your Downloads folder.": "فایل تأیید شده است. آن را در پوشه Downloads خود ذخیره کنید.",
   "The import stopped before it could finish.": "ورود به فایل قبل از تکمیل متوقف شد.",
   "The items are already in this folder.": "آیتم‌ها قبلاً در این پوشه هستند.",

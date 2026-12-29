@@ -25,7 +25,7 @@
         : job.status === 'uncertain' ? $desktopCopy('Checking needed')
         : job.status === 'uncertain_manifest' ? $desktopCopy('Needs review')
         : job.status === 'restart_required' ? $desktopCopy('Restart needed')
-        : job.status === 'canceling' ? $desktopCopy('Discarding…')
+        : job.status === 'canceling' ? (busy ? $desktopCopy('Discarding…') : $desktopCopy('Ready to retry'))
         : $desktopCopy('Paused'),
     );
     const detail = $derived([stateLabel, $desktopCopy('{size} confirmed', { size: formatSizePair(job.confirmedBytes, job.size, $desktopCopy) })].join(' · '));
@@ -39,7 +39,7 @@
                 : job.status === 'uncertain'
                     ? $desktopCopy('The last part needs checking before the upload can continue.')
                 : job.status === 'restart_required'
-                    ? $desktopCopy('The file changed during upload. Discard these parts, then start a new upload.')
+                    ? $desktopCopy('The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.')
                 : '',
     );
 
@@ -70,7 +70,11 @@
         {#if guidance}<div class="notif-row-note">{guidance}</div>{/if}
     </div>
     <div class="notif-row-meta"><div class="notif-row-state">{detail}</div></div>
-    {#if job.status !== 'canceling'}
+    {#if job.status === 'canceling'}
+        <div class="actions">
+            <button class="notif-row-copy danger" type="button" disabled={busy} aria-label={$desktopCopy('Discard {name}', { name: job.name })} onclick={() => void act(() => discardUpload(job.jobId))}>{$desktopCopy('Discard parts')}</button>
+        </div>
+    {:else}
         <div class="actions">
             {#if job.status === 'paused' || job.status === 'uncertain' || job.status === 'waiting_network'}
                 <button class="notif-row-copy" type="button" disabled={busy} aria-label={job.status === 'waiting_network' ? $desktopCopy('Retry {name}', { name: job.name }) : $desktopCopy('Resume {name}', { name: job.name })} onclick={() => resumeUpload(job.jobId)}>{job.status === 'waiting_network' ? $desktopCopy('Retry now') : $desktopCopy('Resume')}</button>

@@ -66,6 +66,7 @@ type uploadJob struct {
 	// reconstruct this from the journal, even if its stored mtime matches.
 	plannedSource os.FileInfo
 	scanStarted   time.Time
+	previousPath  string // Only set while claiming a verified replacement source.
 }
 
 // ensureUploadJournal is called before every journal read/write. The startup
@@ -108,6 +109,28 @@ func (s *Service) ensureUploadJournal() error {
 	return s.resumeErr
 }
 
+// A picker may return a different path on every selection. A destination and
+// name identify the user's intent, and the full digest identifies the source.
+const matchingUpload = `FROM resumable_uploads AS u
+ WHERE account_namespace = ? AND channel_id = ? AND actor_id = ?
+ AND parent_id = ? AND name = ? AND source_size = ? AND source_sha256 = ?
+ AND status IN (?, ?, ?, ?, ?, ?)`
+
+func (s *Service) matchingUploadJob(ctx context.Context, match []any) (uploadJob, error) {
+	// Older clients could leave several attempts. Resolve a possible commit
+	// before sending more data, then prefer the largest confirmed prefix.
+	var id string
+	err := s.DB.QueryRowContext(ctx, `SELECT job_id `+matchingUpload+`
+		ORDER BY status = ? DESC, status = ? DESC,
+			(SELECT COALESCE(SUM(size), 0) FROM file_parts
+			 WHERE channel_id = u.channel_id AND upload_uuid = u.job_id) DESC,
+			u.rowid DESC LIMIT 1`, append(match, resumeUploading, resumeManifestUncertain)...).Scan(&id)
+	if err != nil {
+		return uploadJob{}, err
+	}
+	return s.loadUploadJob(ctx, id)
+}
+
 func (s *Service) createUploadJob(ctx context.Context, source *os.File, name, parent string, size int64, channelID, actorID int64, plan uploadPartPlan, peer tgclient.InputPeer) (uploadJob, error) {
 	if actorID <= 0 || channelID == 0 {
 		return uploadJob{}, fmt.Errorf("upload account or channel is unavailable")
@@ -122,9 +145,19 @@ func (s *Service) createUploadJob(ctx context.Context, source *os.File, name, pa
 	if err != nil {
 		return uploadJob{}, err
 	}
-	partHashesJSON, err := json.Marshal(partHashes)
-	if err != nil {
-		return uploadJob{}, err
+	match := []any{s.CacheNamespace, channelID, actorID, parent, name, size, hash,
+		resumePaused, resumeNeedsFile, resumeUncertain, resumeWaitingNetwork, resumeManifestUncertain, resumeUploading}
+	existing, err := s.matchingUploadJob(ctx, match)
+	if err == nil {
+		if existing.Path != source.Name() {
+			existing.previousPath = existing.Path
+			existing.Path = source.Name()
+			existing.ModTimeNS = info.ModTime().UnixNano()
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return uploadJob{}, fmt.Errorf("find previous upload: %w", err)
 	}
 	history, err := s.TG.GetHistory(ctx, peer, 0, 0, 1)
 	if err != nil {
@@ -142,17 +175,35 @@ func (s *Service) createUploadJob(ctx context.Context, source *os.File, name, pa
 		UploadTime: s.now().Unix(), ActorID: actorID, Status: resumePaused,
 		plannedSource: info, scanStarted: scanStarted,
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO resumable_uploads
+	return job, s.insertUploadJob(ctx, job, match)
+}
+
+// Another selection may have created the same job during GetHistory.
+// Test and insert in a single statement without holding a transaction over I/O.
+func (s *Service) insertUploadJob(ctx context.Context, job uploadJob, match []any) error {
+	partHashesJSON, err := json.Marshal(job.PartHashes)
+	if err != nil {
+		return err
+	}
+	values := []any{job.ID, job.ChannelID, job.Namespace, job.Path, job.Name, job.Parent,
+		job.Size, job.Hash, string(partHashesJSON), job.ModTimeNS, job.PartSize, job.PartCount,
+		job.HistoryBase, job.UploadTime, job.ActorID, job.Status}
+	result, err := s.DB.ExecContext(ctx, `INSERT INTO resumable_uploads
 		(job_id, channel_id, account_namespace, source_path, name, parent_id, source_size,
 		source_sha256, part_hashes_json, source_mtime_ns, part_size, part_count, history_base, upload_time,
-		actor_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		job.ID, job.ChannelID, job.Namespace, job.Path, job.Name, job.Parent,
-		job.Size, job.Hash, string(partHashesJSON), job.ModTimeNS, job.PartSize, job.PartCount,
-		job.HistoryBase, job.UploadTime, job.ActorID, job.Status)
+		actor_id, status) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE NOT EXISTS (SELECT 1 `+matchingUpload+`)`, append(values, match...)...)
 	if err != nil {
-		return uploadJob{}, fmt.Errorf("save upload job: %w", err)
+		return fmt.Errorf("save upload job: %w", err)
 	}
-	return job, nil
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: matching upload already started", errUploadResumable)
+	}
+	return nil
 }
 
 func hashUploadPlan(ctx context.Context, f *os.File, size int64, plan uploadPartPlan) (string, []string, os.FileInfo, error) {
@@ -276,6 +327,59 @@ func (s *Service) setUploadJobStatus(ctx context.Context, jobID, status, detail 
 	_, err := s.DB.ExecContext(ctx, `UPDATE resumable_uploads SET status = ?, error = ?
 		WHERE job_id = ? AND account_namespace = ?`, status, detail, jobID, s.CacheNamespace)
 	return err
+}
+
+// Resume and discard can start from the same view of a job. Only one can
+// transition it, and neither can take over work that has since committed.
+func (s *Service) claimUploadJob(ctx context.Context, job uploadJob, next string) error {
+	switch job.Status {
+	case resumePaused, resumeNeedsFile, resumeUncertain, resumeWaitingNetwork:
+	case resumeManifestUncertain:
+		if next != resumeUploading {
+			return fmt.Errorf("manifest may already be published")
+		}
+	case resumeRestartRequired:
+		if next != resumeCanceling {
+			return fmt.Errorf("upload must be discarded before restarting")
+		}
+	default:
+		return fmt.Errorf("upload is already active or no longer resumable")
+	}
+	// Adopt an already-hashed picker copy before the history read. If the
+	// network goes away the next retry still has a durable source.
+	expectedPath := job.Path
+	if job.previousPath != "" {
+		expectedPath = job.previousPath
+	}
+	result, err := s.DB.ExecContext(ctx, `UPDATE resumable_uploads
+		SET status = ?, error = '', source_path = ?, source_mtime_ns = ?
+		WHERE job_id = ? AND account_namespace = ? AND channel_id = ? AND status = ? AND source_path = ?`,
+		next, job.Path, job.ModTimeNS, job.ID, s.CacheNamespace, job.ChannelID, job.Status, expectedPath)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("upload status changed, refresh and try again")
+	}
+	return nil
+}
+
+type previousUploadSourceKey struct{}
+
+// WithPreviousUploadSource lets the native staging owner check a displaced
+// picker copy after a reselect. Callbacks from different files can overlap.
+func WithPreviousUploadSource(ctx context.Context, release func(string)) context.Context {
+	return context.WithValue(ctx, previousUploadSourceKey{}, release)
+}
+
+func releasePreviousUploadSource(ctx context.Context, path string) {
+	if release, _ := ctx.Value(previousUploadSourceKey{}).(func(string)); release != nil {
+		release(path)
+	}
 }
 
 func (s *Service) resumableUploadView(ctx context.Context, job uploadJob) (ResumableUpload, error) {

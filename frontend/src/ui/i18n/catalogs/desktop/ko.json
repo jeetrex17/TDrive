@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "드라이브 목록을 로드할 수 없습니다.",
   "The drive will appear after an admin approves you.": "관리자가 승인한 후에 드라이브가 나타납니다.",
   "The embedded player could not continue playing this video. Try again.": "임베디드 플레이어가 이 동영상을 계속 재생할 수 없습니다. 다시 시도하십시오.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "업로드하는 동안 파일이 변경되었습니다. 이러한 부분을 버리고 새 업로드를 시작합니다.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "파일이 변경되었거나 업로드한 부분이 원본 파일과 일치하지 않습니다. 이 부분을 삭제한 다음 새로 업로드하세요.",
   "The file is verified. Save it to your Downloads folder.": "파일이 확인되었습니다. 다운로드 폴더에 저장합니다.",
   "The import stopped before it could finish.": "가져오기가 완료되기 전에 중지되었습니다.",
   "The items are already in this folder.": "항목이 이미 이 폴더에 있습니다.",

@@ -24,7 +24,7 @@ type partHashWriter struct {
 
 func (w *partHashWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > w.limit-w.count {
-		return 0, fmt.Errorf("upload part exceeds expected size")
+		return 0, fmt.Errorf("%w: part exceeds expected size", errResumablePartMismatch)
 	}
 	n, err := w.writer.Write(p)
 	w.count += int64(n)
@@ -63,7 +63,6 @@ func (s *Service) startResumableUpload(ctx context.Context, uploadID int, source
 	if err != nil {
 		return Metadata{}, projection.Op{}, "", err
 	}
-	s.emitUploadJob(ctx, job, &uploadID)
 	meta, err := s.runResumableUpload(ctx, job, job.Path, source, peer, observer, &uploadID)
 	if meta.MsgID > 0 {
 		meta.resumableJobID = job.ID
@@ -161,15 +160,11 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 		return Metadata{}, fmt.Errorf("invalid resumable upload part plan")
 	}
 	previousStatus := job.Status
-	claim, err := s.DB.ExecContext(ctx, `UPDATE resumable_uploads SET status = ?, error = ''
-		WHERE job_id = ? AND account_namespace = ? AND status IN (?, ?, ?, ?, ?)`,
-		resumeUploading, job.ID, s.CacheNamespace, resumePaused, resumeNeedsFile, resumeUncertain, resumeManifestUncertain, resumeWaitingNetwork)
-	if err != nil {
+	if err := s.claimUploadJob(ctx, job, resumeUploading); err != nil {
 		return Metadata{}, err
 	}
-	rows, err := claim.RowsAffected()
-	if err != nil || rows != 1 {
-		return Metadata{}, fmt.Errorf("upload is already active or no longer resumable")
+	if job.previousPath != "" {
+		defer releasePreviousUploadSource(ctx, job.previousPath)
 	}
 	job.Status = resumeUploading
 	s.emitUploadJob(ctx, job, uploadID)
@@ -194,10 +189,10 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 		return Metadata{}, cause
 	}
 
-	parts, manifest, err := s.reconcileUploadMessages(runCtx, job, peer, true)
+	parts, manifest, err := s.reconcileUploadMessages(runCtx, job, peer, false)
 	if err != nil {
 		status := resumeUncertain
-		if previousStatus == resumeManifestUncertain {
+		if previousStatus == resumeManifestUncertain || manifest != 0 {
 			status = resumeManifestUncertain
 		} else if errors.Is(err, errResumablePartMismatch) {
 			status = resumeRestartRequired
@@ -206,6 +201,13 @@ func (s *Service) runResumableUpload(ctx context.Context, job uploadJob, sourceP
 	}
 	if manifest != 0 {
 		return s.finishResumableUpload(job, manifest, uploadID)
+	}
+	if uploadID != nil && len(parts) > 0 && len(parts) < job.PartCount {
+		var confirmed int64
+		for _, part := range parts {
+			confirmed += part.Size
+		}
+		observer.Progress(*uploadID, float64(confirmed)/float64(job.Size)*100)
 	}
 	if previousStatus == resumeManifestUncertain {
 		if len(parts) != job.PartCount {
@@ -367,176 +369,6 @@ func (s *Service) finishResumableUpload(job uploadJob, manifestID int64, uploadI
 		UploadTime: job.UploadTime, PlaintextSize: job.Size}, nil
 }
 
-// reconcileUploadMessages verifies the entire confirmed prefix against direct
-// Telegram history and projects at most one accepted, unrecorded part. It also
-// detects an accepted manifest before any new send or cleanup.
-func (s *Service) reconcileUploadMessages(ctx context.Context, job uploadJob, peer tgclient.InputPeer, verifyContent bool) ([]projection.FilePart, int64, error) {
-	projected, err := projection.PartsForUUIDContext(ctx, s.DB, job.ChannelID, job.ID)
-	if err != nil {
-		return nil, 0, err
-	}
-	plan := uploadPartPlan{partSize: job.PartSize, partCount: job.PartCount}
-	if _, err := validateHiddenPartPrefix(projected, plan, job.Size); err != nil {
-		return nil, 0, err
-	}
-	seenParts := make(map[int]tgclient.HistoryMessage, job.PartCount)
-	var manifest tgclient.HistoryMessage
-	var offset int64
-	for {
-		page, err := s.TG.GetHistory(ctx, peer, job.HistoryBase, offset, 100)
-		if err != nil {
-			return nil, 0, fmt.Errorf("reconcile upload history: %w", err)
-		}
-		for _, msg := range page {
-			if msg.Placeholder {
-				continue
-			}
-			op, err := projection.Parse(msg.Text)
-			if err != nil || op.UploadUUID != job.ID {
-				continue
-			}
-			if !uploadMessageIsOwn(msg, job.ActorID) {
-				return nil, 0, fmt.Errorf("upload message %d belongs to another sender", msg.MsgID)
-			}
-			switch op.Type {
-			case projection.OpFilePart:
-				if op.PartIndex < 0 || op.PartIndex >= job.PartCount || !msg.HasMedia {
-					return nil, 0, fmt.Errorf("invalid remote part for upload")
-				}
-				_, size, err := plan.window(job.Size, op.PartIndex)
-				if err != nil || op.FileSize != size || msg.MediaSize != size ||
-					msg.DocumentName != partAttachmentName(job.Name, op.PartIndex, job.PartCount) {
-					return nil, 0, fmt.Errorf("remote part %d does not match job", op.PartIndex)
-				}
-				if previous, ok := seenParts[op.PartIndex]; ok && previous.MsgID != msg.MsgID {
-					return nil, 0, fmt.Errorf("duplicate remote part %d", op.PartIndex)
-				}
-				seenParts[op.PartIndex] = msg
-			case projection.OpFileManifest:
-				if op.Parent != job.Parent || op.Name != job.Name || op.FileSize != job.Size ||
-					op.PartCount != job.PartCount || op.FileUploadTime != job.UploadTime {
-					return nil, 0, fmt.Errorf("remote manifest does not match job")
-				}
-				if manifest.MsgID != 0 && manifest.MsgID != msg.MsgID {
-					return nil, 0, fmt.Errorf("duplicate remote manifest")
-				}
-				manifest = msg
-			}
-		}
-		if len(page) == 0 {
-			break
-		}
-		nextOffset := page[len(page)-1].MsgID
-		if nextOffset == offset {
-			return nil, 0, fmt.Errorf("channel history did not advance during upload reconciliation")
-		}
-		offset = nextOffset
-		if offset <= job.HistoryBase {
-			break
-		}
-	}
-	for i, part := range projected {
-		msg, ok := seenParts[i]
-		if !ok || msg.MsgID != part.MsgID {
-			return nil, 0, fmt.Errorf("confirmed remote part %d is missing or replaced", i)
-		}
-	}
-	for i := len(projected); i < len(seenParts); i++ {
-		msg, ok := seenParts[i]
-		if !ok {
-			return nil, 0, fmt.Errorf("remote part receipts are not contiguous")
-		}
-		_, size, err := plan.window(job.Size, i)
-		if err != nil {
-			return nil, 0, err
-		}
-		if verifyContent {
-			if err := s.verifyRemotePart(ctx, peer, msg.MsgID, size, job.PartHashes[i]); err != nil {
-				return nil, 0, err
-			}
-		}
-		op := projection.Op{Type: projection.OpFilePart, UploadUUID: job.ID, PartIndex: i, FileSize: size}
-		if _, err := projection.ProjectFromOp(s.DB, job.ChannelID, msg.MsgID, op, job.ActorID, projection.Format(op)); err != nil {
-			return nil, 0, fmt.Errorf("project recovered part: %w", err)
-		}
-		projected = append(projected, projection.FilePart{PartIndex: i, MsgID: msg.MsgID, Size: size})
-	}
-	if manifest.MsgID != 0 {
-		if len(projected) != job.PartCount {
-			return nil, 0, fmt.Errorf("remote manifest exists but parts are incomplete")
-		}
-		if !verifyContent {
-			// Cleanup only needs the manifest identity to refuse deletion. Its
-			// parts may be corrupt, so publishing it here would expose bad data.
-			return projected, manifest.MsgID, nil
-		}
-		op := uploadJobManifest(job)
-		if _, err := projection.ProjectFromOp(s.DB, job.ChannelID, manifest.MsgID, op, job.ActorID, projection.Format(op)); err != nil {
-			return nil, 0, fmt.Errorf("project recovered manifest: %w", err)
-		}
-		return projected, manifest.MsgID, nil
-	}
-	return projected, 0, nil
-}
-
-func (s *Service) verifiedCancelIDs(ctx context.Context, job uploadJob, peer tgclient.InputPeer, parts []projection.FilePart) ([]int64, error) {
-	plan := uploadPartPlan{partSize: job.PartSize, partCount: job.PartCount}
-	wanted := make(map[int64]projection.FilePart, len(parts))
-	for _, part := range parts {
-		if part.MsgID <= 0 || part.PartIndex < 0 || part.PartIndex >= job.PartCount {
-			return nil, fmt.Errorf("invalid saved part receipt")
-		}
-		_, size, err := plan.window(job.Size, part.PartIndex)
-		if err != nil || size != part.Size {
-			return nil, fmt.Errorf("invalid saved part size")
-		}
-		if _, duplicate := wanted[part.MsgID]; duplicate {
-			return nil, fmt.Errorf("duplicate saved part message ID")
-		}
-		wanted[part.MsgID] = part
-	}
-	var ids []int64
-	var offset int64
-	for {
-		page, err := s.TG.GetHistory(ctx, peer, job.HistoryBase, offset, 100)
-		if err != nil {
-			return nil, err
-		}
-		for _, msg := range page {
-			op, parseErr := projection.Parse(msg.Text)
-			if parseErr == nil && op.UploadUUID == job.ID && op.Type == projection.OpFileManifest {
-				return nil, fmt.Errorf("upload manifest may already be published")
-			}
-			part, ok := wanted[msg.MsgID]
-			if !ok {
-				continue
-			}
-			if msg.Placeholder {
-				continue // Already deleted; deleting it again is unnecessary.
-			}
-			if parseErr != nil || op.Type != projection.OpFilePart || op.UploadUUID != job.ID ||
-				op.PartIndex != part.PartIndex || op.FileSize != part.Size || !msg.HasMedia ||
-				msg.MediaSize != part.Size || msg.DocumentName != partAttachmentName(job.Name, part.PartIndex, job.PartCount) ||
-				!uploadMessageIsOwn(msg, job.ActorID) {
-				return nil, fmt.Errorf("saved part message %d no longer belongs to this upload", msg.MsgID)
-			}
-			ids = append(ids, msg.MsgID)
-		}
-		if len(page) == 0 {
-			break
-		}
-		nextOffset := page[len(page)-1].MsgID
-		if nextOffset == offset {
-			return nil, fmt.Errorf("channel history did not advance during cleanup")
-		}
-		offset = nextOffset
-		if offset <= job.HistoryBase {
-			break
-		}
-	}
-	return ids, nil
-}
-
 // CancelResumableUpload removes only messages whose upload UUID and structure
 // have been verified in channel history. A discovered manifest blocks cleanup.
 func (s *Service) CancelResumableUpload(ctx context.Context, expectedChannelID int64, jobID string) error {
@@ -581,14 +413,14 @@ func (s *Service) CancelResumableUpload(ctx context.Context, expectedChannelID i
 		}
 	} else {
 		var manifest int64
-		parts, manifest, err = s.reconcileUploadMessages(ctx, job, peer, job.Status != resumeRestartRequired)
+		parts, manifest, err = s.reconcileUploadMessages(ctx, job, peer, true)
 		if err != nil {
 			return err
 		}
 		if manifest != 0 || job.Status == resumeManifestUncertain {
 			return fmt.Errorf("manifest may already be published; reconcile it before canceling")
 		}
-		if err := s.setUploadJobStatus(ctx, job.ID, resumeCanceling, ""); err != nil {
+		if err := s.claimUploadJob(ctx, job, resumeCanceling); err != nil {
 			return err
 		}
 	}

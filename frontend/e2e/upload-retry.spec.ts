@@ -58,3 +58,38 @@ for (const platform of ['desktop', 'android']) {
         expect(await mock.calls('UploadToDriveFS')).toHaveLength(0);
     });
 }
+
+test('phone transfers can resume a saved upload and retry an interrupted discard', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const resume = {
+        job_id: 'first', channel_id: 1, name: 'movie.mkv', size: 3650722202,
+        confirmed_bytes: 3221225472, status: 'uncertain', error: 'remote part 5 does not match job',
+    };
+    const discard = { ...resume, job_id: 'second', name: 'archive.bin' };
+    const mock = await bootTDrive(page, {
+        ListResumableUploads: resolves([resume, discard]),
+        ResumeResumableUpload: resolves({ result: { ok: true }, files: [] }),
+        CancelResumableUpload: resolves({ ok: false, error: { code: 'network_unavailable', message: 'Connection lost' } }),
+    }, { url: '/?mobile=android' });
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: /^Transfers/ }).click();
+    const resumeButton = page.getByRole('button', { name: 'Resume movie.mkv' });
+    await expect(resumeButton).toBeVisible();
+    await mock.setPlan('ListResumableUploads', resolves([discard]));
+    await resumeButton.click();
+    await expect(resumeButton).toBeHidden();
+    expect(await mock.calls('ResumeResumableUpload')).toMatchObject([{ args: ['first', ''] }]);
+    await page.getByRole('button', { name: 'Discard archive.bin' }).click();
+    await page.getByRole('button', { name: 'Keep archive.bin' }).click();
+    expect(await mock.calls('CancelResumableUpload')).toHaveLength(0);
+    await mock.setPlan('ListResumableUploads', resolves([{ ...discard, status: 'canceling' }]));
+    await page.getByRole('button', { name: 'Discard archive.bin' }).click();
+    await page.getByRole('button', { name: 'Discard parts for archive.bin' }).click();
+    const retry = page.getByRole('button', { name: 'Retry discard for archive.bin' });
+    await expect(retry).toBeEnabled();
+    await mock.setPlan('CancelResumableUpload', resolves({ ok: true }));
+    await mock.setPlan('ListResumableUploads', resolves([]));
+    await retry.click();
+    await expect(page.getByText('archive.bin', { exact: true })).toBeHidden();
+    expect(await mock.calls('CancelResumableUpload')).toMatchObject([{ args: ['second'] }, { args: ['second'] }]);
+    expect(await mock.calls('RetryUploadToDriveFS')).toHaveLength(0);
+});

@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "Не вдалося завантажити список дисків.",
   "The drive will appear after an admin approves you.": "Диск з’явиться після того, як адміністратор схвалить вас.",
   "The embedded player could not continue playing this video. Try again.": "Вбудований програвач не зміг продовжити відтворення цього відео. Спробуйте ще раз.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "Під час завантаження файл змінився. Відкиньте ці частини, а потім почніть нове завантаження.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "Файл змінився або завантажені частини не відповідають вихідному файлу. Видаліть ці частини та почніть завантаження заново.",
   "The file is verified. Save it to your Downloads folder.": "Файл перевірено. Збережіть його в папці завантажень.",
   "The import stopped before it could finish.": "Імпорт припинився до того, як встиг закінчити.",
   "The items are already in this folder.": "Елементи вже є в цій папці.",

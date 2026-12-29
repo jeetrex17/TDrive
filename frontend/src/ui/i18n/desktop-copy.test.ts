@@ -25,6 +25,13 @@ describe('desktop copy', () => {
         }
     });
 
+    it('explains when a saved upload must restart in every desktop language', () => {
+        const warning = 'The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.';
+        for (const { id } of localeOptions) {
+            if (id !== 'en') expect(desktopCopyFor(id)(warning), id).not.toBe(warning);
+        }
+    });
+
     it('uses the active locale for notification copy and live dialogs', () => {
         setLocalePreference('en');
         const titles: string[] = [];

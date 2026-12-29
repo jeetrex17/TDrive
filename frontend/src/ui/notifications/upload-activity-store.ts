@@ -92,6 +92,20 @@ export function mergeUploadActivityFiles(id: string, updates: ReadonlyArray<Pick
 export function updateUploadActivity(id: string, update: Partial<UploadActivity>): void {
     uploadActivities.update((current) => current.map((entry) => entry.id === id ? { ...entry, ...update } : entry));
 }
+
+/** Reselecting a file moves its live recovery controls, preserving earlier attempts as history. */
+export function linkUploadActivityJob(id: string, driveId: number, jobId: string): void {
+    uploadActivities.update((current) => {
+        const target = current.find((entry) => entry.id === id && entry.driveId === driveId);
+        if (!target || target.resumableJobIds?.includes(jobId)) return current;
+        return current.map((entry) => {
+            if (entry === target) return { ...entry, resumableJobIds: [...(entry.resumableJobIds ?? []), jobId] };
+            if (entry.driveId !== driveId || !entry.resumableJobIds?.includes(jobId)) return entry;
+            return { ...entry, resumableJobIds: entry.resumableJobIds.filter((previous) => previous !== jobId) };
+        });
+    });
+}
+
 export function startUploadActivity(id: string): void {
     updateUploadActivity(id, { status: 'active', startedAt: Date.now(), error: undefined });
 }

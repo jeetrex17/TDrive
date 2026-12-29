@@ -27,7 +27,7 @@
         : job.status === 'uncertain' ? 'Part needs checking'
         : job.status === 'uncertain_manifest' ? 'Publication needs checking'
         : job.status === 'restart_required' ? 'Restart needed'
-        : job.status === 'canceling' ? 'Discarding…'
+        : job.status === 'canceling' ? (busy ? 'Discarding…' : 'Discard pending')
         : 'Paused',
     );
     const guidance = $derived(
@@ -40,7 +40,7 @@
                 : job.status === 'uncertain'
                     ? 'The last part needs checking before this upload can continue.'
                     : job.status === 'restart_required'
-                        ? 'The file changed during upload. Discard these parts, then start a new upload.'
+                        ? 'The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.'
                         : '',
     );
 
@@ -67,7 +67,11 @@
     </div>
     <div class="detail">{stateLabel} · {formatSizePair(job.confirmedBytes, job.size)} confirmed</div>
     {#if guidance}<p class="note">{guidance}</p>{/if}
-    {#if job.status !== 'canceling'}
+    {#if job.status === 'canceling'}
+        <div class="actions">
+            <button type="button" class="danger" disabled={busy} aria-label={`Retry discard for ${job.name}`} onclick={() => void act(() => discardUpload(job.jobId))}>Retry discard</button>
+        </div>
+    {:else}
         <div class="actions">
             {#if job.status === 'paused' || job.status === 'uncertain' || job.status === 'waiting_network'}
                 <button type="button" disabled={busy} aria-label={`Resume ${job.name}`} onclick={() => resumeUpload(job.jobId)}>{job.status === 'waiting_network' ? 'Retry now' : 'Resume'}</button>

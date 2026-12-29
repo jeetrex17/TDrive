@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "Sürücü listesi yüklenemedi.",
   "The drive will appear after an admin approves you.": "Bir yönetici sizi onayladıktan sonra sürücü görünecektir.",
   "The embedded player could not continue playing this video. Try again.": "Gömülü oynatıcı bu videoyu oynatmaya devam edemedi. Tekrar deneyin.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "Dosya yükleme sırasında değişti. Bu parçaları atın, ardından yeni bir yükleme başlatın.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "Dosya değişti veya yüklenen parçalar özgün dosyayla eşleşmiyor. Bu parçaları silin ve yeni bir yükleme başlatın.",
   "The file is verified. Save it to your Downloads folder.": "dosya doğrulanır. İndirilenler klasörünüze kaydedin.",
   "The import stopped before it could finish.": "İthalat tamamlanmadan durdu.",
   "The items are already in this folder.": "Öğeler zaten bu klasörde.",

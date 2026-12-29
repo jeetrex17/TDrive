@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "Невозможно загрузить список дисков.",
   "The drive will appear after an admin approves you.": "Диск появится после того, как администратор одобрит вас.",
   "The embedded player could not continue playing this video. Try again.": "Встроенный проигрыватель не мог продолжить воспроизведение этого видео. Попробуйте еще раз.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "Файл изменился во время загрузки. Сбросьте эти части, затем начните новую загрузку.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "Файл изменился или загруженные части не соответствуют исходному файлу. Удалите эти части и начните загрузку заново.",
   "The file is verified. Save it to your Downloads folder.": "Файл проверен. Сохраните его в папку «Загрузки».",
   "The import stopped before it could finish.": "Импорт остановился до того, как он смог закончить.",
   "The items are already in this folder.": "Элементы уже находятся в этой папке.",

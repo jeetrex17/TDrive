@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "تعذر تحميل قائمة محركات الأقراص.",
   "The drive will appear after an admin approves you.": "سيظهر محرك الأقراص بعد موافقة المسؤول عليك.",
   "The embedded player could not continue playing this video. Try again.": "لم يتمكن المشغل المضمن من متابعة تشغيل هذا الفيديو. حاول مرة أخرى.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "تم تغيير الملف أثناء التحميل. تجاهل هذه الأجزاء ، ثم ابدأ تحميلًا جديدًا.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "تغيّر الملف أو أن الأجزاء المرفوعة لا تطابق الملف الأصلي. تجاهل هذه الأجزاء، ثم ابدأ عملية رفع جديدة.",
   "The file is verified. Save it to your Downloads folder.": "تم التحقق من الملف. احفظه في مجلد التنزيلات.",
   "The import stopped before it could finish.": "توقف الاستيراد قبل أن ينتهي.",
   "The items are already in this folder.": "العناصر موجودة بالفعل في هذا المجلد.",
