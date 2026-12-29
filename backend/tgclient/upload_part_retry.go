@@ -15,6 +15,7 @@ type uploadPartRunner func(context.Context, func(uploader.Client) error) error
 type retryingUploadClient struct {
 	policy FloodWaitRetryPolicy
 	window *uploadWindow
+	writes *writeCoordinator
 	run    uploadPartRunner
 }
 
@@ -35,20 +36,21 @@ func (c *retryingUploadClient) UploadSaveBigFilePart(ctx context.Context, reques
 func (c *retryingUploadClient) savePart(ctx context.Context, action func(uploader.Client) (bool, error)) (bool, error) {
 	var accepted bool
 	err := c.policy.Do(ctx, func() (attemptErr error) {
-		// A throttled account must queue locally without tying up the
-		// shared slots available to other accounts.
-		if c.window != nil {
-			epoch, err := c.window.acquire(ctx)
-			if err != nil {
-				return err
-			}
-			defer func() { c.window.finish(epoch, accepted, attemptErr) }()
-		}
-		release, err := acquireUploadPartSlot(ctx)
+		epoch, release, err := c.acquireSlot(ctx)
 		if err != nil {
 			return err
 		}
 		defer release()
+		// Publish the cooldown and reduced window before waking another caller.
+		if c.window != nil {
+			defer func() { c.window.finish(epoch, accepted, attemptErr) }()
+		}
+		if c.writes != nil {
+			defer func() { c.writes.observe(attemptErr) }()
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return c.run(ctx, func(client uploader.Client) error {
 			var err error
 			accepted, err = action(client)
@@ -56,4 +58,36 @@ func (c *retryingUploadClient) savePart(ctx context.Context, action func(uploade
 		})
 	})
 	return accepted, err
+}
+
+// Queue locally first. A flood wait or a drop in capacity can arrive while
+// waiting for the global budget. Requeue without spending a network retry.
+func (c *retryingUploadClient) acquireSlot(ctx context.Context) (uint64, func(), error) {
+	for {
+		if c.writes != nil {
+			if err := c.writes.waitForCooldown(ctx); err != nil {
+				return 0, nil, err
+			}
+		}
+		var epoch uint64
+		var err error
+		if c.window != nil {
+			epoch, err = c.window.acquire(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
+		}
+		release, err := acquireUploadPartSlot(ctx)
+		if err == nil && (c.window == nil || c.window.current(epoch)) &&
+			(c.writes == nil || c.writes.cooldownRemaining() <= 0) {
+			return epoch, release, nil
+		}
+		if c.window != nil {
+			c.window.finish(epoch, false, nil)
+		}
+		if err != nil {
+			return 0, nil, err
+		}
+		release()
+	}
 }

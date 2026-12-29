@@ -3,6 +3,7 @@ package tgclient
 import (
 	"bytes"
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -55,8 +56,13 @@ func (l *uploadTestLink) pool(ctx context.Context, maxOpen int64) telegram.Close
 }
 
 func uploadPipelineFixture(t testing.TB, link *uploadTestLink) *retryingUploadClient {
+	return uploadPipelineWithPrimary(t, link, nil)
+}
+
+func uploadPipelineWithPrimary(t testing.TB, link *uploadTestLink, primary uploader.Client) *retryingUploadClient {
 	g := NewGotd(nil)
 	g.uploads = testUploadPool(t, link)
+	g.uploads.primary = primary
 	g.conn = newLiveConn(func(ctx context.Context, ready func()) error {
 		ready()
 		<-ctx.Done()
@@ -203,5 +209,112 @@ func TestUploadPipelineWaitsForCooldownBeforeRetry(t *testing.T) {
 		if n := attempts.Load(); n != 3 {
 			t.Fatalf("got %d requests, want 2 parts + 1 retry", n)
 		}
+	})
+}
+
+func TestUploadPipelineUsesPrimaryOnlyWhenPoolIsBusy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		blocked := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+		dedicated, primary := newUploadTestLink(blocked), newUploadTestLink(blocked)
+		client := uploadPipelineWithPrimary(t, dedicated, tg.NewClient(primary))
+		done := make(chan error, UploadThreads+1)
+		send := func() { _, err := client.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{}); done <- err }
+		for range 4 {
+			go send()
+		}
+		synctest.Wait()
+		if dedicated.active.Load() != 4 || primary.active.Load() != 0 {
+			t.Fatal("used the primary while dedicated connections were available")
+		}
+		for range 5 {
+			go send()
+		}
+		synctest.Wait()
+		if dedicated.connections.Load() != 4 || dedicated.active.Load() != 4 || primary.active.Load() != 4 {
+			t.Fatalf("connections=%d, dedicated calls=%d, primary calls=%d, want four of each", dedicated.connections.Load(), dedicated.active.Load(), primary.active.Load())
+		}
+		cancel()
+		for range 9 {
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("after cancellation: %v", err)
+			}
+		}
+		if client.window.active != 0 || !uploadPartSlots.TryAcquire(UploadThreads) {
+			t.Fatal("cancellation leaked upload capacity")
+		}
+		uploadPartSlots.Release(UploadThreads)
+	})
+}
+
+func TestUploadPipelineCooldownLeavesOtherAccountsCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		g := NewGotd(nil)
+		defer g.Close()
+		client := g.uploadPartClient()
+		g.writes.observe(NewFloodWaitError(time.Minute))
+		done := make(chan error, UploadThreads)
+		for range UploadThreads {
+			go func() {
+				_, err := client.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{})
+				done <- err
+			}()
+		}
+		synctest.Wait()
+		if !uploadPartSlots.TryAcquire(UploadThreads) {
+			t.Error("account serving a flood wait held global slots")
+		} else {
+			uploadPartSlots.Release(UploadThreads)
+		}
+		cancel()
+		for range UploadThreads {
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("during cooldown: %v", err)
+			}
+		}
+	})
+}
+
+func TestUploadPipelineRechecksBackoffAfterWaitingForSharedSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if !uploadPartSlots.TryAcquire(UploadThreads - 1) {
+			t.Fatal("failed to reserve competing slots")
+		}
+		first := make(chan struct{})
+		var n atomic.Int32
+		link := newUploadTestLink(func(ctx context.Context) error {
+			if n.Add(1) == 1 {
+				<-first
+				return NewFloodWaitError(5 * time.Second)
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		client := uploadPipelineWithPrimary(t, link, tg.NewClient(link))
+		for range UploadThreads {
+			go func() { _, _ = client.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{}) }()
+		}
+		synctest.Wait()
+		close(first)
+		synctest.Wait()
+		uploadPartSlots.Release(UploadThreads - 1)
+		synctest.Wait()
+		if !uploadPartSlots.TryAcquire(UploadThreads) {
+			t.Error("queued parts retained shared slots during cooldown")
+		} else {
+			uploadPartSlots.Release(UploadThreads)
+		}
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		if got := link.active.Load(); got != 2 {
+			t.Errorf("calls after cooldown = %d, want 2", got)
+		}
+		cancel()
+		synctest.Wait()
 	})
 }

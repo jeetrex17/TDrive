@@ -85,11 +85,15 @@ func (c *writeCoordinator) Do(ctx context.Context, class writeClass, action func
 	return err
 }
 
+func (c *writeCoordinator) cooldownRemaining() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.blockedUntil.Sub(c.now())
+}
+
 func (c *writeCoordinator) waitForCooldown(ctx context.Context) error {
 	for {
-		c.mu.Lock()
-		wait := c.blockedUntil.Sub(c.now())
-		c.mu.Unlock()
+		wait := c.cooldownRemaining()
 		if wait <= 0 {
 			return nil
 		}

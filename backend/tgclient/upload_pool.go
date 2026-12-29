@@ -11,9 +11,8 @@ import (
 	"github.com/gotd/td/tg"
 )
 
-// gotd reserves a connection for a whole RPC. Keep the previous four
-// upload connections independent of playback. More sockets can increase
-// contention even when every part is acknowledged successfully.
+// gotd checks out a dedicated connection until the RPC returns. The primary
+// can multiplex the remaining requests without opening more sockets.
 const uploadPoolSize = 4
 
 // One lazy upload pool per live client. gotd dials on demand in Invoke.
@@ -35,6 +34,8 @@ type uploadConnections struct {
 
 const uploadPoolIdle = time.Minute
 
+// A nil group with no error selects the primary. It belongs to the live
+// client, so cancellation of that call must not retire the dedicated pool.
 func (p *uploadPool) borrow() (*uploadConnections, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -52,6 +53,9 @@ func (p *uploadPool) borrow() (*uploadConnections, error) {
 		}
 	}
 	group := p.current
+	if group.users >= uploadPoolSize && p.primary != nil {
+		return nil, nil
+	}
 	if group.idle != nil {
 		group.idle.Stop()
 		group.idle = nil
@@ -65,10 +69,10 @@ func (p *uploadPool) run(ctx context.Context, action func(uploader.Client) error
 		return err
 	}
 	group, err := p.borrow()
-	if err != nil {
-		if err == pool.ErrConnDead || p.primary == nil {
-			return err
-		}
+	if err != nil && (err == pool.ErrConnDead || p.primary == nil) {
+		return err
+	}
+	if group == nil {
 		return action(p.primary)
 	}
 	defer func() { p.release(group, ctx.Err() != nil) }()
@@ -127,16 +131,15 @@ func (g *Gotd) uploadPartClient() *retryingUploadClient {
 	return &retryingUploadClient{
 		policy: DefaultUploadNetworkRetryPolicy(),
 		window: &g.uploadWindow,
+		writes: g.writes,
 		run: func(ctx context.Context, action func(uploader.Client) error) error {
-			return g.writes.Do(ctx, writeClassUploadPart, func() error {
-				if err := g.conn.acquire(ctx); err != nil {
-					return normalizeError(err)
-				}
-				g.mu.Lock()
-				uploads := g.uploads
-				g.mu.Unlock()
-				return normalizeError(uploads.run(ctx, action))
-			})
+			if err := g.conn.acquire(ctx); err != nil {
+				return normalizeError(err)
+			}
+			g.mu.Lock()
+			uploads := g.uploads
+			g.mu.Unlock()
+			return normalizeError(uploads.run(ctx, action))
 		},
 	}
 }

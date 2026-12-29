@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Admit at most one RPC per upload connection. Back off once per burst of
+// Bound pooled and primary RPCs together. Back off once per burst of
 // errors and use clean replies only to recover previously lost capacity.
 type uploadWindow struct {
 	mu                   sync.Mutex
@@ -40,7 +40,7 @@ func (w *uploadWindow) acquire(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	if w.limit == 0 {
-		w.limit = uploadPoolSize
+		w.limit = UploadThreads
 	} else if w.clean > 0 && w.active == 0 && time.Since(w.lastIdle) >= uploadPoolIdle {
 		// A long server cooldown must not undo a reduction in concurrency.
 		w.clean = 0
@@ -64,6 +64,12 @@ func (w *uploadWindow) acquire(ctx context.Context) (uint64, error) {
 	return w.epoch, nil
 }
 
+func (w *uploadWindow) current(epoch uint64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return epoch == w.epoch
+}
+
 func (w *uploadWindow) finish(epoch uint64, accepted bool, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -71,11 +77,12 @@ func (w *uploadWindow) finish(epoch uint64, accepted bool, err error) {
 		switch {
 		case err != nil:
 			if _, flood := FloodWaitDuration(err); flood || IsTransientTransport(err) {
-				w.limit = max(1, w.limit/2)
+				// Drop primary traffic first, then halve dedicated capacity.
+				w.limit = max(1, min(w.limit, uploadPoolSize)/2)
 				w.clean = 0
 				w.epoch++
 			}
-		case accepted && w.limit < uploadPoolSize:
+		case accepted && w.limit < UploadThreads:
 			w.clean = min(w.clean+1, uploadRecoveryAcks)
 			if w.clean == uploadRecoveryAcks && w.active == w.limit {
 				w.limit++
