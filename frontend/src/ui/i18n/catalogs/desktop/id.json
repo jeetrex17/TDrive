@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "Daftar drive tidak dapat dimuat.",
   "The drive will appear after an admin approves you.": "Drive akan muncul setelah admin menyetujui Anda.",
   "The embedded player could not continue playing this video. Try again.": "Pemutar yang disematkan tidak dapat terus memutar video ini. Coba lagi.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "File berubah selama pengunggahan. Buang bagian-bagian ini, lalu mulai upload baru.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "File telah berubah atau bagian yang diunggah tidak cocok dengan file asli. Buang bagian tersebut, lalu mulai unggahan baru.",
   "The file is verified. Save it to your Downloads folder.": "File diverifikasi. Simpan ke folder Unduhan Anda.",
   "The import stopped before it could finish.": "Impor berhenti sebelum selesai.",
   "The items are already in this folder.": "Item sudah ada di folder ini.",

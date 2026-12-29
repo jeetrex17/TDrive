@@ -1033,6 +1033,29 @@ describe('a multi-file upload reports as one transfer', () => {
         await uploadWithParentID('');
     }
 
+    it('moves recovery controls to the latest batch when reselecting a saved upload', async () => {
+        const { get } = await import('svelte/store');
+        const { uploadActivities } = await import('../ui/notifications/upload-activity-store');
+        const changed = (job: string, index = 0, channel = 1) => handlers.get('resumable_upload_changed')?.({
+            upload_id: index, job_id: job, channel_id: channel, status: 'uploading',
+        });
+        await runBatch(['/tmp/video.mkv', '/tmp/other.mkv'], () => {
+            changed('resumed');
+            changed('unrelated', 1);
+            handlers.get('upload_error')?.(0, 'video.mkv', 'Interrupted');
+        });
+        await runBatch(['/tmp/new-picker/video.mkv'], () => {
+            changed('resumed');
+            changed('resumed');
+            changed('unrelated', 0, 2);
+        });
+
+        const [latest, earlier] = get(uploadActivities);
+        expect(latest.resumableJobIds).toEqual(['resumed']);
+        expect(earlier.resumableJobIds).toEqual(['unrelated']);
+        expect(earlier.files[0].status).toBe('failed');
+    });
+
     it('opens one aggregate row for the batch and lists only the files in flight', async () => {
         await runBatch(Array.from({ length: 200 }, (_, index) => `/tmp/file-${index}.bin`), () => {
             for (let id = 0; id < 3; id++) handlers.get('upload_start')?.(id, `file-${id}.bin`, 1_000, '');

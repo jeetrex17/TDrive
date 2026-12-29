@@ -507,6 +507,25 @@ still has its own digest check and publication still requires a final full
 source verification. Debug timings separate the initial hash, optional
 pre-send recheck, transfer and final verification.
 
+For resumable plaintext uploads, selecting a file again looks for a saved
+attempt with the same account, actor, drive, folder, filename, size and full
+SHA-256 digest. The picker path can change. The runner keeps the original
+upload ID, part plan and send IDs, and adopts the verified source when it
+claims the job. An active attempt prevents a competing send. A possible
+manifest commit takes priority over partial attempts. Otherwise the attempt
+with the most confirmed bytes wins. Other attempts remain available for
+explicit cleanup. Completed, invalidated and discarding jobs are excluded.
+
+During [recovery](../../backend/services/file/resumable_history.go), the
+sender, upload ID, part index and saved message ID must agree. The runner
+streams unrecorded or suspect parts through a length and digest check before
+reuse. It rechecks a conflicting caption directly because other devices use
+the caption to reconstruct part sizes. A persistent invalid length or bad
+digest prevents publication. Discard rechecks ownership and the absence of a
+manifest before deleting parts. A changed attachment name or size cannot
+strand an otherwise identified saved receipt. Interrupted cleanup can be
+retried from Activity or Transfers.
+
 Resume verifies the selected source and accepted remote parts before sending
 missing parts. It does not continue an unfinished Telegram document at a byte
 offset. An uncertain manifest must be reconciled before deciding whether its

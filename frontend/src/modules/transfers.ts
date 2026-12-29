@@ -57,7 +57,7 @@ import {
 
 import { sidebarState } from '../ui/sidebar/sidebar-store';
 import { createUploadQueue, nextUploadActivityId } from './upload-queue';
-import { clearUploadActivities, finishUploadActivity, mergeUploadActivityFiles, updateUploadActivity, uploadActivities, uploadsPaused, updateUploadActivityFile, type NewUploadActivity, type UploadActivityFile } from '../ui/notifications/upload-activity-store';
+import { clearUploadActivities, finishUploadActivity, linkUploadActivityJob, mergeUploadActivityFiles, updateUploadActivity, uploadsPaused, updateUploadActivityFile, type NewUploadActivity, type UploadActivityFile } from '../ui/notifications/upload-activity-store';
 import { desktopText } from '../ui/i18n/desktop-copy';
 import { noticeList, noticeMessage, renderNoticeText, type NoticeMessage } from '../ui/notifications/notice-copy';
 
@@ -1825,10 +1825,8 @@ export function activateTransferSurfaces(): () => void {
     activateUploadProgressEvents();
     transferUnsubscribers.push(onRuntimeEvent('resumable_upload_changed', (payload) => {
         const value = asObjectRecord(payload);
-        if (!activeUploadActivityId || value.upload_id === undefined || typeof value.job_id !== 'string') return;
-        const current = get(uploadActivities).find((entry) => entry.id === activeUploadActivityId);
-        if (!current || current.driveId !== Number(value.channel_id)) return;
-        updateUploadActivity(current.id, { resumableJobIds: [...new Set([...(current.resumableJobIds ?? []), value.job_id])] });
+        if (!activeUploadActivityId || value.upload_id === undefined || typeof value.job_id !== 'string' || !value.job_id) return;
+        linkUploadActivityJob(activeUploadActivityId, Number(value.channel_id), value.job_id);
     }));
     activateFileDropEvents();
     // Makes the phone's copy-out-of-the-picker wait visible; silent everywhere

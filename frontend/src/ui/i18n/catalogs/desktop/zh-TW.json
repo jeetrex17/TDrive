@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "無法載入磁碟機清單。",
   "The drive will appear after an admin approves you.": "在管理員批准您之後，驅動器將出現。",
   "The embedded player could not continue playing this video. Try again.": "嵌入式播放器無法繼續播放此影片。 再試一次。",
-  "The file changed during upload. Discard these parts, then start a new upload.": "文件在上傳期間更改。 丟棄這些部分，然後開始新的上傳。",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "檔案已變更，或已上傳的分段與原始檔案不符。請捨棄這些分段，然後重新上傳。",
   "The file is verified. Save it to your Downloads folder.": "該文件已驗證。 將其保存到您的下載資料夾。",
   "The import stopped before it could finish.": "導入在完成之前就停止了。",
   "The items are already in this folder.": "項目已經在這個資料夾中。",

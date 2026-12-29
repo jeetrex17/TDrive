@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "לא ניתן היה לטעון את רשימת הכוננים.",
   "The drive will appear after an admin approves you.": "הכונן יופיע לאחר שמנהל מערכת יאשר אותך.",
   "The embedded player could not continue playing this video. Try again.": "הנגן המוטבע לא יכול היה להמשיך להפעיל את הסרטון הזה. נסה שוב.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "הקובץ השתנה במהלך ההעלאה. הסר את החלקים האלה ואז התחל העלאה חדשה.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "הקובץ השתנה או שהחלקים שהועלו אינם תואמים לקובץ המקורי. יש להסיר את החלקים האלה ואז להתחיל העלאה חדשה.",
   "The file is verified. Save it to your Downloads folder.": "הקובץ מאומת. שמור אותו בתיקיית ההורדות שלך.",
   "The import stopped before it could finish.": "הייבוא נעצר לפני שהצליח להסתיים.",
   "The items are already in this folder.": "הפריטים כבר נמצאים בתיקייה זו.",

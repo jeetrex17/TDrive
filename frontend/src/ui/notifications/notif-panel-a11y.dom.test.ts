@@ -235,8 +235,25 @@ describe('notification panel keyboard reachability', () => {
         }]);
         await settle();
         expect(open?.textContent).toContain('start a new upload');
+        expect(open?.textContent).toContain('do not match the original file');
         expect(open?.textContent).not.toContain('Resume');
         expect(open?.textContent).not.toContain('Choose file');
+    });
+
+    it('offers only a discard retry for a job already being removed', async () => {
+        resumableUploads.set([{
+            jobId: 'job-7', channelId: 1, name: 'archive.bin', size: 1_000,
+            confirmedBytes: 400, status: 'canceling', error: '',
+        }]);
+        notifPanelOpen.set(true);
+        await settle();
+
+        const actions = panel()?.querySelectorAll<HTMLButtonElement>('.resumable-row .actions button');
+        expect(actions).toHaveLength(1);
+        expect(panel()?.textContent).toContain('Ready to retry');
+        expect(actions?.[0].getAttribute('aria-label')).toBe('Discard archive.bin');
+        expect(actions?.[0].textContent).toBe('Discard parts');
+        expect(actions?.[0].disabled).toBe(false);
     });
 });
 

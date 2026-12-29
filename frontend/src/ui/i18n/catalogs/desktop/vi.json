@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "Không thể tải danh sách ổ đĩa.",
   "The drive will appear after an admin approves you.": "Ổ đĩa sẽ xuất hiện sau khi quản trị viên phê duyệt bạn.",
   "The embedded player could not continue playing this video. Try again.": "Trình phát được nhúng không thể tiếp tục phát video này. Thử lại.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "Tệp đã thay đổi trong quá trình tải lên. Loại bỏ các phần này, sau đó bắt đầu tải lên mới.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "Tệp đã thay đổi hoặc các phần đã tải lên không khớp với tệp gốc. Hãy loại bỏ các phần này rồi bắt đầu tải lên lại.",
   "The file is verified. Save it to your Downloads folder.": "Tệp được xác minh. Lưu nó vào thư mục Tải xuống của bạn.",
   "The import stopped before it could finish.": "quá trình nhập khẩu dừng trước khi nó có thể kết thúc.",
   "The items are already in this folder.": "Các mục đã có trong thư mục này.",

@@ -336,6 +336,11 @@ func (a *App) uploadToDriveFS(filePaths []string, parentIDs []string, encrypt bo
 		return UploadResult{Result: operationFailure(err), Failures: fileservice.NotSentFailures(sources, err)}
 	}
 	defer a.releaseUnreferencedUploadSources(svc, staged)
+	if len(staged) > 0 {
+		ctx = fileservice.WithPreviousUploadSource(ctx, func(path string) {
+			a.releaseUnreferencedUploadSources(svc, []string{path})
+		})
+	}
 	a.sweepOrphanParts(ctx, channelID)
 	files, failures, err := svc.UploadWithFailures(ctx, channelID, filePaths, parentIDs, encrypt)
 	return uploadOperationResult(files, failures, err)

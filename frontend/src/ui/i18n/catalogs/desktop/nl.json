@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "De rijlijst kon niet worden geladen.",
   "The drive will appear after an admin approves you.": "De schijf verschijnt nadat een beheerder u goedkeurt.",
   "The embedded player could not continue playing this video. Try again.": "De ingesloten speler kon deze video niet verder afspelen. Probeer het opnieuw.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "Het bestand is gewijzigd tijdens het uploaden. Gooi deze onderdelen weg en start een nieuwe upload.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "Het bestand is gewijzigd of de geüploade delen komen niet overeen met het oorspronkelijke bestand. Verwijder deze delen en start een nieuwe upload.",
   "The file is verified. Save it to your Downloads folder.": "Het bestand wordt geverifieerd. Sla het op in uw downloadmap.",
   "The import stopped before it could finish.": "Het importeren stopte voordat het kon eindigen.",
   "The items are already in this folder.": "De items staan al in deze map.",

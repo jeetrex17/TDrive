@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "ไม่สามารถโหลดรายการไดรฟ์ได้",
   "The drive will appear after an admin approves you.": "ไดรฟ์จะปรากฏขึ้นหลังจากที่ผู้ดูแลระบบอนุมัติคุณ",
   "The embedded player could not continue playing this video. Try again.": "เครื่องเล่นที่ฝังไว้ไม่สามารถเล่นวิดีโอนี้ต่อไปได้ ลองอีกครั้ง",
-  "The file changed during upload. Discard these parts, then start a new upload.": "ไฟล์เปลี่ยนระหว่างอัปโหลด ทิ้งส่วนเหล่านี้แล้วเริ่มอัปโหลดใหม่",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "ไฟล์มีการเปลี่ยนแปลงหรือส่วนที่อัปโหลดไม่ตรงกับไฟล์ต้นฉบับ ให้ลบส่วนเหล่านี้แล้วเริ่มอัปโหลดใหม่",
   "The file is verified. Save it to your Downloads folder.": "ไฟล์ได้รับการยืนยันแล้ว บันทึกลงในโฟลเดอร์ดาวน์โหลดของคุณ",
   "The import stopped before it could finish.": "การนำเข้าหยุดก่อนที่จะเสร็จสิ้น",
   "The items are already in this folder.": "รายการอยู่ในโฟลเดอร์นี้แล้ว",

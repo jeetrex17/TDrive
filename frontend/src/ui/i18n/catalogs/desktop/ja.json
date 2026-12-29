@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "ドライブ リストをロードできませんでした。",
   "The drive will appear after an admin approves you.": "管理者が承認すると、ドライブが表示されます。",
   "The embedded player could not continue playing this video. Try again.": "埋め込みプレーヤーは、このビデオを再生し続けることができませんでした。 もう一度やり直してください。",
-  "The file changed during upload. Discard these parts, then start a new upload.": "アップロード中にファイルが変更されました。 これらのパーツを破棄してから、新しいアップロードを開始します。",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "ファイルが変更されたか、アップロード済みのパーツが元のファイルと一致しません。これらのパーツを破棄してから、もう一度アップロードしてください。",
   "The file is verified. Save it to your Downloads folder.": "ファイルが検証されます。 ダウンロード フォルダに保存します。",
   "The import stopped before it could finish.": "インポートは終了する前に停止しました。",
   "The items are already in this folder.": "アイテムはすでにこのフォルダーにあります。",

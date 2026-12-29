@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "La liste des lecteurs n'a pas pu être chargée.",
   "The drive will appear after an admin approves you.": "Le lecteur apparaîtra après qu'un administrateur vous aura approuvé.",
   "The embedded player could not continue playing this video. Try again.": "Le lecteur intégré n'a pas pu continuer à lire cette vidéo. Réessayez.",
-  "The file changed during upload. Discard these parts, then start a new upload.": "Le fichier a changé lors du téléchargement. Jetez ces parties, puis lancez un nouveau téléchargement.",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "Le fichier a changé ou les parties envoyées ne correspondent pas au fichier d’origine. Supprimez ces parties, puis relancez l’envoi.",
   "The file is verified. Save it to your Downloads folder.": "Le fichier est vérifié. Enregistrez-le dans votre dossier de téléchargements.",
   "The import stopped before it could finish.": "L'importation s'est arrêtée avant de pouvoir terminer.",
   "The items are already in this folder.": "Les éléments sont déjà dans ce dossier.",

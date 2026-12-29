@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "ড্রাইভ তালিকা লোড করা যায়নি.",
   "The drive will appear after an admin approves you.": "একজন প্রশাসক আপনাকে অনুমোদন করার পরে ড্রাইভটি উপস্থিত হবে।",
   "The embedded player could not continue playing this video. Try again.": "এমবেডেড প্লেয়ার এই ভিডিও চালানো চালিয়ে যেতে পারেনি। আবার চেষ্টা করুন।",
-  "The file changed during upload. Discard these parts, then start a new upload.": "আপলোডের সময় ফাইলটি পরিবর্তিত হয়েছে। এই অংশগুলি বাতিল করুন, তারপর একটি নতুন আপলোড শুরু করুন।",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "ফাইলটি বদলে গেছে অথবা আপলোড করা অংশগুলো মূল ফাইলের সঙ্গে মিলছে না। এই অংশগুলো বাতিল করে নতুন করে আপলোড শুরু করুন।",
   "The file is verified. Save it to your Downloads folder.": "ফাইলটি যাচাই করা হয়েছে। এটি আপনার ডাউনলোড ফোল্ডারে সংরক্ষণ করুন।",
   "The import stopped before it could finish.": "শেষ হওয়ার আগেই আমদানি বন্ধ হয়ে যায়।",
   "The items are already in this folder.": "আইটেম ইতিমধ্যে এই ফোল্ডারে আছে.",

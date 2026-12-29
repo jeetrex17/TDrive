@@ -192,6 +192,17 @@ describe('durable large uploads', () => {
         expect(resumeActions.discardUpload).toHaveBeenCalledExactlyOnceWith(job.jobId);
     });
 
+    it('lets the user finish an interrupted discard without resuming the upload', () => {
+        resumableUploads.set([{ ...job, status: 'canceling' }]);
+        render([]);
+
+        expect(host.querySelector('button[aria-label="Resume archive.zip"]')).toBeNull();
+        const retry = host.querySelector<HTMLButtonElement>('button[aria-label="Retry discard for archive.zip"]');
+        retry?.click();
+        retry?.click();
+        expect(resumeActions.discardUpload).toHaveBeenCalledExactlyOnceWith(job.jobId);
+    });
+
     it('offers source recovery, uncertain manifest checking and restart guidance', () => {
         resumableUploads.set([{ ...job, status: 'needs_source' }]);
         render([]);
@@ -207,6 +218,7 @@ describe('durable large uploads', () => {
         resumableUploads.set([{ ...job, status: 'restart_required' }]);
         flushSync();
         expect(host.querySelector('button[aria-label="Resume archive.zip"]')).toBeNull();
+        expect(host.textContent).toContain('do not match the original file');
         expect(host.textContent).toContain('start a new upload');
     });
 });

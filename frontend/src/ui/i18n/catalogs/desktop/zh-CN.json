@@ -602,7 +602,7 @@
   "The drive list could not be loaded.": "无法加载驱动器列表。",
   "The drive will appear after an admin approves you.": "在管理员批准您之后，该驱动器将出现。",
   "The embedded player could not continue playing this video. Try again.": "嵌入式播放器无法继续播放此视频。 再试一次。",
-  "The file changed during upload. Discard these parts, then start a new upload.": "上传时文件已更改。 丢弃这些部分，然后开始新的上传。",
+  "The file changed or the uploaded parts do not match the original file. Discard these parts, then start a new upload.": "文件已更改，或已上传的分片与原文件不匹配。请丢弃这些分片，然后重新上传。",
   "The file is verified. Save it to your Downloads folder.": "文件已验证。 将其保存到您的下载文件夹。",
   "The import stopped before it could finish.": "导入在完成之前就停止了。",
   "The items are already in this folder.": "项目已在此文件夹中。",
