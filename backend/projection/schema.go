@@ -9,6 +9,10 @@ import (
 const currentSchemaVersion = 15
 
 func EnsureSchema(db *sql.DB) error {
+	return migrateSchema(db, 0)
+}
+
+func ensureBaseSchema(db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("projection: db is nil")
 	}
@@ -300,20 +304,26 @@ func currentVersion(db *sql.DB) (int, error) {
 }
 
 func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
-	if db == nil {
-		return fmt.Errorf("projection: db is nil")
-	}
 	if personalChannelID == 0 {
 		return fmt.Errorf("projection: personal channel id required")
 	}
+	return migrateSchema(db, personalChannelID)
+}
 
-	if err := EnsureSchema(db); err != nil {
+func migrateSchema(db *sql.DB, personalChannelID int64) error {
+	if err := ensureBaseSchema(db); err != nil {
 		return err
 	}
 
 	v, err := currentVersion(db)
 	if err != nil {
 		return fmt.Errorf("projection: read schema version: %w", err)
+	}
+	// A saved drive can be used before the personal drive is selected.
+	// From v8 the writable namespace is channel-scoped. Earlier layouts
+	// still require the personal ID to assign ownership of legacy rows.
+	if personalChannelID == 0 && (v < 8 || v >= currentSchemaVersion) {
+		return nil
 	}
 
 	tx, err := db.Begin()
@@ -322,8 +332,10 @@ func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := upsertChannel(tx, personalChannelID); err != nil {
-		return err
+	if personalChannelID != 0 {
+		if err := upsertChannel(tx, personalChannelID); err != nil {
+			return err
+		}
 	}
 	if v >= currentSchemaVersion {
 		if err := tx.Commit(); err != nil {

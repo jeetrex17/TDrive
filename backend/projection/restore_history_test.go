@@ -2,6 +2,7 @@ package projection
 
 import (
 	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -198,6 +199,44 @@ func useV14Dirents(t *testing.T, db *sql.DB) {
 	}
 }
 
+// A daemon can reopen a saved shared drive even when config.json is missing.
+// Only startup's EnsureSchema runs before the first rebuild in that case.
+func TestEnsureSchemaUpgradesWithoutPersonalDriveConfig(t *testing.T) {
+	for _, version := range []int{13, 14} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			db := newTestDB(t)
+			db.SetMaxOpenConns(1)
+			const sharedID = 2002
+			if err := InsertChannel(db, Channel{ChannelID: sharedID, Kind: KindShared, Title: "Shared"}); err != nil {
+				t.Fatal(err)
+			}
+			create := Op{Type: OpMkdir, Obj: "d:docs", Name: "Docs"}
+			if _, err := ProjectFromOp(db, sharedID, 1, create, 0, Format(create)); err != nil {
+				t.Fatal(err)
+			}
+			useV14Dirents(t, db)
+			if _, err := db.Exec("UPDATE schema_version SET version=?", version); err != nil {
+				t.Fatal(err)
+			}
+			if err := EnsureSchema(db); err != nil {
+				t.Fatal(err)
+			}
+			if err := RebuildProjection(db, sharedID); err != nil {
+				t.Fatalf("rebuild before personal drive selection: %v", err)
+			}
+			if !FolderExists(db, sharedID, "d:docs") {
+				t.Fatal("saved shared drive lost Docs")
+			}
+			if ch, err := GetChannel(db, sharedID); err != nil || ch.Kind != KindShared {
+				t.Fatalf("shared channel after startup = %+v, err=%v", ch, err)
+			}
+			if v, err := currentVersion(db); err != nil || v != currentSchemaVersion {
+				t.Fatalf("schema version after startup = %d, err=%v", v, err)
+			}
+		})
+	}
+}
+
 func TestTombstoneMigrationRollsBackAndCanRetry(t *testing.T) {
 	db := newTestDB(t)
 	projectTrashOp(t, db, 1, Op{Type: OpMkdir, Obj: "d:docs", Name: "Docs"})
@@ -220,7 +259,7 @@ func TestTombstoneMigrationRollsBackAndCanRetry(t *testing.T) {
 				BEGIN SELECT RAISE(ABORT, 'interrupted migration'); END`); err != nil {
 				t.Fatal(err)
 			}
-			if err := MigratePersonalChannel(db, testChan); err == nil || !strings.Contains(err.Error(), "interrupted migration") {
+			if err := EnsureSchema(db); err == nil || !strings.Contains(err.Error(), "interrupted migration") {
 				t.Fatalf("migration error = %v", err)
 			}
 			if version, err := currentVersion(db); err != nil || version != 14 {
@@ -234,7 +273,7 @@ func TestTombstoneMigrationRollsBackAndCanRetry(t *testing.T) {
 			}
 		})
 	}
-	if err := MigratePersonalChannel(db, testChan); err != nil {
+	if err := EnsureSchema(db); err != nil {
 		t.Fatal(err)
 	}
 	projectTrashOp(t, db, 6, RestoreOp("d:docs", 2, RootParent, "Docs"))
