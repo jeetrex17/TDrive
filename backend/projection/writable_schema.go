@@ -82,13 +82,14 @@ func addWritableColumns(tx *sql.Tx, table string, statements map[string]string) 
 }
 
 type legacyDirentRow struct {
-	channelID   int64
-	objectID    string
-	objectKind  string
-	parentID    string
-	displayName string
-	revision    int64
-	tombstoned  int
+	channelID      int64
+	objectID       string
+	objectKind     string
+	parentID       string
+	displayName    string
+	revision       int64
+	tombstoned     int
+	tombstoneMsgID int64
 }
 
 func backfillDirents(tx *sql.Tx) error {
@@ -159,11 +160,11 @@ func insertLegacyDirent(tx *sql.Tx, entry legacyDirentRow) error {
 		_, err = tx.Exec(`
 			INSERT INTO dirents
 			  (channel_id, object_id, object_kind, parent_id, display_name,
-			   name_key, revision, tombstoned)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			   name_key, revision, tombstoned, tombstone_msg_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(channel_id, object_id) DO NOTHING
 		`, entry.channelID, entry.objectID, entry.objectKind, entry.parentID,
-			name, key, entry.revision, entry.tombstoned)
+			name, key, entry.revision, entry.tombstoned, entry.tombstoneMsgID)
 		if err != nil {
 			return fmt.Errorf("projection: insert legacy dirent %s: %w", entry.objectID, err)
 		}
@@ -299,7 +300,7 @@ func allocateRepairedLegacyCollisionAlias(
 	return "", "", fmt.Errorf("projection: allocate repaired legacy alias for %s", entry.objectID)
 }
 
-func syncLegacyFolderDirent(tx *sql.Tx, channelID int64, folderID string) error {
+func syncLegacyFolderDirent(tx *sql.Tx, channelID int64, folderID string, deleteMsgID int64) error {
 	entry := legacyDirentRow{
 		channelID: channelID, objectID: folderID, objectKind: "folder",
 	}
@@ -315,10 +316,10 @@ func syncLegacyFolderDirent(tx *sql.Tx, channelID int64, folderID string) error 
 	if err != nil {
 		return fmt.Errorf("projection: read folder namespace row: %w", err)
 	}
-	return replaceLegacyDirent(tx, entry)
+	return replaceLegacyDirent(tx, entry, deleteMsgID)
 }
 
-func syncLegacyFileDirent(tx *sql.Tx, channelID, fileMsgID int64) error {
+func syncLegacyFileDirent(tx *sql.Tx, channelID, fileMsgID, deleteMsgID int64) error {
 	entry := legacyDirentRow{
 		channelID:  channelID,
 		objectID:   FileIDPrefix + fmt.Sprint(fileMsgID),
@@ -336,11 +337,20 @@ func syncLegacyFileDirent(tx *sql.Tx, channelID, fileMsgID int64) error {
 	if err != nil {
 		return fmt.Errorf("projection: read file namespace row: %w", err)
 	}
-	return replaceLegacyDirent(tx, entry)
+	return replaceLegacyDirent(tx, entry, deleteMsgID)
 }
 
-func replaceLegacyDirent(tx *sql.Tx, entry legacyDirentRow) error {
-	if _, err := tx.Exec(`DELETE FROM dirents WHERE channel_id=? AND object_id=?`, entry.channelID, entry.objectID); err != nil {
+func replaceLegacyDirent(tx *sql.Tx, entry legacyDirentRow, deleteMsgID int64) error {
+	const remove = `DELETE FROM dirents WHERE channel_id=? AND object_id=?`
+	if entry.tombstoned != 0 {
+		// Legacy metadata refreshes and repeated deletes can reinsert an
+		// already hidden row. Only a live entry loses its name here.
+		err := tx.QueryRow(remove+` RETURNING CASE WHEN tombstoned=1 THEN tombstone_msg_id ELSE ? END`,
+			entry.channelID, entry.objectID, deleteMsgID).Scan(&entry.tombstoneMsgID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("projection: read legacy deletion: %w", err)
+		}
+	} else if _, err := tx.Exec(remove, entry.channelID, entry.objectID); err != nil {
 		return fmt.Errorf("projection: replace legacy dirent: %w", err)
 	}
 	return insertLegacyDirent(tx, entry)

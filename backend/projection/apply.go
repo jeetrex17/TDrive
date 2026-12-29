@@ -73,9 +73,9 @@ func ApplyOp(tx *sql.Tx, channelID int64, msgID int64, op Op, actorID int64) (er
 		case OpFolderCommit:
 			applyErr = applyFolderCommit(tx, channelID, op)
 		case OpRelocate:
-			applyErr = applyRelocate(tx, channelID, op)
+			applyErr = applyRelocate(tx, channelID, msgID, op)
 		case OpTrashTree:
-			applyErr = applyTrashTree(tx, channelID, op)
+			applyErr = applyTrashTree(tx, channelID, msgID, op)
 		case OpHardDeleteTree:
 			applyErr = applyHardDeleteTree(tx, channelID, msgID, op)
 		case OpRestoreTree:
@@ -100,9 +100,9 @@ func ApplyOp(tx *sql.Tx, channelID int64, msgID int64, op Op, actorID int64) (er
 	case OpMove:
 		return applyMove(tx, channelID, op)
 	case OpRmdir:
-		return applyRmdir(tx, channelID, op)
+		return applyRmdir(tx, channelID, msgID, op)
 	case OpTomb:
-		return applyTomb(tx, channelID, op)
+		return applyTomb(tx, channelID, msgID, op)
 	case OpEncConfig:
 		return applyEncConfig(tx, channelID, op)
 	default:
@@ -131,7 +131,7 @@ func applyMkdir(tx *sql.Tx, channelID int64, op Op) error {
 	if err != nil {
 		return err
 	}
-	return syncLegacyFolderDirent(tx, channelID, op.Obj)
+	return syncLegacyFolderDirent(tx, channelID, op.Obj, 0)
 }
 
 func applyFileMeta(tx *sql.Tx, channelID int64, msgID int64, op Op, actorID int64) error {
@@ -186,7 +186,7 @@ func applyFileMeta(tx *sql.Tx, channelID int64, msgID int64, op Op, actorID int6
 	if err != nil {
 		return err
 	}
-	if err := syncLegacyFileDirent(tx, channelID, fileMsgID); err != nil {
+	if err := syncLegacyFileDirent(tx, channelID, fileMsgID, 0); err != nil {
 		return err
 	}
 	return ensureLegacyFileRevision(tx, channelID, fileMsgID, actorID)
@@ -269,7 +269,7 @@ func applyManifest(tx *sql.Tx, channelID int64, msgID int64, op Op, actorID int6
 	if err != nil {
 		return err
 	}
-	if err := syncLegacyFileDirent(tx, channelID, msgID); err != nil {
+	if err := syncLegacyFileDirent(tx, channelID, msgID, 0); err != nil {
 		return err
 	}
 	return ensureLegacyFileRevision(tx, channelID, msgID, actorID)
@@ -294,7 +294,7 @@ func applyRename(tx *sql.Tx, channelID int64, op Op) error {
 		if err != nil {
 			return err
 		}
-		return syncLegacyFolderDirent(tx, channelID, op.Obj)
+		return syncLegacyFolderDirent(tx, channelID, op.Obj, 0)
 	default:
 		return fmt.Errorf("%w: rename obj must be f: or d:", ErrBadOp)
 	}
@@ -331,13 +331,13 @@ func applyMove(tx *sql.Tx, channelID int64, op Op) error {
 		if err != nil {
 			return err
 		}
-		return syncLegacyFolderDirent(tx, channelID, op.Obj)
+		return syncLegacyFolderDirent(tx, channelID, op.Obj, 0)
 	default:
 		return fmt.Errorf("%w: move obj must be f: or d:", ErrBadOp)
 	}
 }
 
-func applyRmdir(tx *sql.Tx, channelID int64, op Op) error {
+func applyRmdir(tx *sql.Tx, channelID, msgID int64, op Op) error {
 	if !IsFolderID(op.Obj) {
 		return fmt.Errorf("%w: rmdir requires d: obj", ErrBadOp)
 	}
@@ -348,10 +348,10 @@ func applyRmdir(tx *sql.Tx, channelID int64, op Op) error {
 	if err != nil {
 		return err
 	}
-	return syncLegacyFolderDirent(tx, channelID, op.Obj)
+	return syncLegacyFolderDirent(tx, channelID, op.Obj, msgID)
 }
 
-func applyTomb(tx *sql.Tx, channelID int64, op Op) error {
+func applyTomb(tx *sql.Tx, channelID, msgID int64, op Op) error {
 	if !IsFileID(op.Obj) {
 		return fmt.Errorf("%w: tomb requires f: obj", ErrBadOp)
 	}
@@ -359,7 +359,7 @@ func applyTomb(tx *sql.Tx, channelID int64, op Op) error {
 	if err != nil {
 		return err
 	}
-	return applyLegacyFileTomb(tx, channelID, fileMsgID)
+	return applyLegacyFileTomb(tx, channelID, fileMsgID, msgID)
 }
 
 func applyEncConfig(tx *sql.Tx, channelID int64, op Op) error {

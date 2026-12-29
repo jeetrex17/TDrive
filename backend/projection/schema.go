@@ -6,9 +6,13 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 14
+const currentSchemaVersion = 15
 
 func EnsureSchema(db *sql.DB) error {
+	return migrateSchema(db, 0)
+}
+
+func ensureBaseSchema(db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("projection: db is nil")
 	}
@@ -109,6 +113,7 @@ func EnsureSchema(db *sql.DB) error {
 			name_key     TEXT NOT NULL,
 			revision     INTEGER NOT NULL DEFAULT 1,
 			tombstoned   INTEGER NOT NULL DEFAULT 0,
+			tombstone_msg_id INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY (channel_id, object_id)
 		);`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_dirents_live_sibling_name
@@ -299,20 +304,26 @@ func currentVersion(db *sql.DB) (int, error) {
 }
 
 func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
-	if db == nil {
-		return fmt.Errorf("projection: db is nil")
-	}
 	if personalChannelID == 0 {
 		return fmt.Errorf("projection: personal channel id required")
 	}
+	return migrateSchema(db, personalChannelID)
+}
 
-	if err := EnsureSchema(db); err != nil {
+func migrateSchema(db *sql.DB, personalChannelID int64) error {
+	if err := ensureBaseSchema(db); err != nil {
 		return err
 	}
 
 	v, err := currentVersion(db)
 	if err != nil {
 		return fmt.Errorf("projection: read schema version: %w", err)
+	}
+	// A saved drive can be used before the personal drive is selected.
+	// From v8 the writable namespace is channel-scoped. Earlier layouts
+	// still require the personal ID to assign ownership of legacy rows.
+	if personalChannelID == 0 && (v < 8 || v >= currentSchemaVersion) {
+		return nil
 	}
 
 	tx, err := db.Begin()
@@ -321,8 +332,10 @@ func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := upsertChannel(tx, personalChannelID); err != nil {
-		return err
+	if personalChannelID != 0 {
+		if err := upsertChannel(tx, personalChannelID); err != nil {
+			return err
+		}
 	}
 	if v >= currentSchemaVersion {
 		if err := tx.Commit(); err != nil {
@@ -365,6 +378,14 @@ func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
 			return err
 		}
 	}
+	// The v8 migration already runs the current projector.
+	if v < 15 {
+		if err := addWritableColumns(tx, "dirents", map[string]string{
+			"tombstone_msg_id": `ALTER TABLE dirents ADD COLUMN tombstone_msg_id INTEGER NOT NULL DEFAULT 0`,
+		}); err != nil {
+			return err
+		}
+	}
 	if v < 8 {
 		if err := migrateWritableProjection(tx); err != nil {
 			return err
@@ -391,6 +412,11 @@ func MigratePersonalChannel(db *sql.DB, personalChannelID int64) error {
 	}
 	if v < 14 {
 		if err := migrateRenditionReferences(tx); err != nil {
+			return err
+		}
+	}
+	if v < 15 {
+		if err := backfillTombstoneOrder(tx); err != nil {
 			return err
 		}
 	}

@@ -7,19 +7,10 @@ import (
 	"log/slog"
 )
 
-// applyRestoreTree is the exact inverse of applyTrashTree.
-//
-// Two rules make it deterministic, which is what replay convergence needs:
-//
-//  1. The destination is carried on the wire, not inferred. The original parent
-//     may have been deleted or renamed since, so the emitting client picks a
-//     live parent and a free name once and every replica applies that same
-//     choice instead of each guessing a fallback.
-//  2. Only the objects this trash entry took down come back. trashFolderTree
-//     tombstoned exactly the subtree members that were live at the time, so the
-//     inverse walk skips anything carrying a trash entry of its own: a file or
-//     folder trashed separately *before* its parent stays trashed, with its own
-//     entry still restorable.
+// applyRestoreTree uses the destination carried on the wire. Even when the
+// original parent is gone, every replica restores to the same free name and
+// parent chosen by the emitting client. Independently trashed branches retain
+// their own trash entries and are never reopened here.
 func applyRestoreTree(tx *sql.Tx, channelID int64, op Op) error {
 	if op.ExpectedRevision <= 0 {
 		return fmt.Errorf("%w: restore requires expected revision", ErrBadOp)
@@ -81,11 +72,16 @@ func applyRestoreTree(tx *sql.Tx, channelID int64, op Op) error {
 // restoreScope is the identity a restore was planned against: the trashed root
 // and the CAS revision its tombstone left behind.
 type restoreScope struct {
-	channelID int64
-	objectID  string
-	kind      string
-	fileMsgID int64
-	revision  int64
+	channelID   int64
+	objectID    string
+	kind        string
+	fileMsgID   int64
+	revision    int64
+	trashMsgID  int64
+	legacyTrash bool
+	// superseded is a JSON array of the members that stay deleted when
+	// their name was reused. See supersededMembers.
+	superseded string
 }
 
 func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) {
@@ -96,11 +92,20 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 	// The trash entry is the authority on what may be restored: it is written
 	// only by a trash operation and removed by a restore or a hard delete, so
 	// its presence is also what stops a restore resurrecting a purged object.
+	// A folder already in Trash at upgrade may have no dirent stamp.
+	// Its trash entry still identifies the original applied operation.
 	var entryKind string
+	var revision, trashMsgID int64
+	var legacyTrash bool
 	err = tx.QueryRow(`
-		SELECT object_kind FROM trash_entries
-		WHERE channel_id=? AND object_id=?
-	`, channelID, op.Obj).Scan(&entryKind)
+		SELECT entry.object_kind, d.revision, d.tombstone_msg_id=0,
+		       COALESCE(NULLIF(d.tombstone_msg_id, 0), applied.msg_id, 0)
+		FROM trash_entries entry
+		JOIN dirents d USING (channel_id, object_id)
+		LEFT JOIN projection_operations applied ON applied.channel_id=entry.channel_id
+		  AND applied.op_id=entry.op_id AND applied.outcome='applied'
+		WHERE entry.channel_id=? AND entry.object_id=? AND d.tombstoned=1
+	`, channelID, op.Obj).Scan(&entryKind, &revision, &legacyTrash, &trashMsgID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return restoreScope{}, ErrObjectNotFound
 	}
@@ -111,22 +116,14 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 		return restoreScope{}, fmt.Errorf("%w: trash entry kind %q does not match object", ErrBadOp, entryKind)
 	}
 
-	var revision int64
-	err = tx.QueryRow(`
-		SELECT revision FROM dirents
-		WHERE channel_id=? AND object_id=? AND tombstoned=1
-	`, channelID, op.Obj).Scan(&revision)
-	if errors.Is(err, sql.ErrNoRows) {
-		return restoreScope{}, ErrObjectNotFound
-	}
-	if err != nil {
-		return restoreScope{}, fmt.Errorf("projection: read restore root: %w", err)
-	}
 	if revision != op.ExpectedRevision {
 		return restoreScope{}, ErrRevisionConflict
 	}
 
-	scope := restoreScope{channelID: channelID, objectID: op.Obj, kind: kind, revision: revision}
+	scope := restoreScope{
+		channelID: channelID, objectID: op.Obj, kind: kind, revision: revision,
+		trashMsgID: trashMsgID, legacyTrash: legacyTrash, superseded: "[]",
+	}
 	if kind == ObjectKindFile {
 		scope.fileMsgID, err = parseFileMsgID(op.Obj)
 		if err != nil {
@@ -136,11 +133,46 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 	return scope, nil
 }
 
+// A reused name can have no live owner when the parent is trashed. Restore
+// only the member hidden by this trash operation, even if another local
+// receipt is newer. When both were permanently deleted, neither may return.
+// Keep uncontested historical restores intact: later writes can depend on
+// the restored object and its revision.
+func supersededMembers(tx *sql.Tx, scope restoreScope) (string, error) {
+	query, args := scope.withRestorable(`
+		, members AS (
+			SELECT object_id, tombstone_msg_id,
+			       COUNT(*) OVER siblings AS owners,
+			       COUNT(*) FILTER (WHERE tombstone_msg_id=?) OVER siblings AS matches
+			FROM dirents
+			WHERE channel_id=? AND tombstoned=1
+			  AND object_id IN (SELECT object_id FROM restorable)
+			WINDOW siblings AS (PARTITION BY parent_id, name_key)
+		)
+		SELECT json_group_array(object_id) FILTER (WHERE tombstone_msg_id<>?),
+		       COUNT(*) FILTER (WHERE matches>1 OR ?=0 OR (? AND matches=0 AND tombstone_msg_id=0))
+		FROM members
+		WHERE owners>1
+	`)
+	var superseded string
+	var ambiguous int
+	args = append(args, scope.trashMsgID, scope.channelID, scope.trashMsgID, scope.trashMsgID, scope.legacyTrash)
+	if err := tx.QueryRow(query, args...).Scan(&superseded, &ambiguous); err != nil {
+		return "", fmt.Errorf("projection: find superseded members: %w", err)
+	}
+	// A missing stamp can hide an unlogged replacement in a pre-upgrade
+	// trash. A new trash stamps every live member, ruling out old zeros.
+	if ambiguous != 0 {
+		return "", ErrNameConflict
+	}
+	return superseded, nil
+}
+
 // withRestorable returns a statement prefix defining subtree (the trashed
 // folders this restore reopens, root included) and restorable (their trashed
-// contents, root excluded), plus the arguments that prefix consumes. Both
-// exclude objects holding a trash entry of their own, which is what keeps an
-// independently trashed branch trashed and terminates the walk there.
+// contents, root excluded), plus the arguments that prefix consumes.
+// Stop at independently trashed or superseded folders so their children
+// cannot return without them.
 func (s restoreScope) withRestorable(body string) (string, []any) {
 	return `WITH RECURSIVE subtree(id) AS (
 			SELECT ?
@@ -150,6 +182,7 @@ func (s restoreScope) withRestorable(body string) (string, []any) {
 			WHERE child.channel_id=? AND child.tombstoned=1
 			  AND child.id NOT IN (
 				SELECT object_id FROM trash_entries WHERE channel_id=?
+				UNION SELECT value FROM json_each(?)
 			  )
 		),
 		restorable(object_id) AS (
@@ -161,16 +194,24 @@ func (s restoreScope) withRestorable(body string) (string, []any) {
 			)
 			WHERE object_id NOT IN (
 				SELECT object_id FROM trash_entries WHERE channel_id=?
+				UNION SELECT value FROM json_each(?)
 			)
 		)
 		` + body, []any{
-			s.objectID, s.channelID, s.channelID,
-			s.objectID, s.channelID, s.channelID,
-		}
+		s.objectID, s.channelID, s.channelID, s.superseded,
+		s.objectID, s.channelID, s.channelID, s.superseded,
+	}
 }
 
 func restoreSubtree(tx *sql.Tx, scope restoreScope) error {
-	if err := validateRestorableNames(tx, scope); err != nil {
+	// Checked against every member, so a restore that was refused before
+	// superseded ones were left out is still refused on replay.
+	err := validateRestorableNames(tx, scope)
+	if err != nil {
+		return err
+	}
+	scope.superseded, err = supersededMembers(tx, scope)
+	if err != nil {
 		return err
 	}
 	fileCount, err := countRestorableFiles(tx, scope)
@@ -197,7 +238,7 @@ func restoreSubtree(tx *sql.Tx, scope restoreScope) error {
 			  AND 'f:' || CAST(msg_id AS TEXT) IN (SELECT object_id FROM restorable)
 		`},
 		{"restore descendant dirents", `
-			UPDATE dirents SET tombstoned=0, revision=revision+1
+			UPDATE dirents SET tombstoned=0, tombstone_msg_id=0, revision=revision+1
 			WHERE channel_id=? AND tombstoned=1
 			  AND object_id IN (SELECT object_id FROM restorable)
 		`},
@@ -323,7 +364,7 @@ func restoreRoot(tx *sql.Tx, scope restoreScope, parentID, name, nameKey string)
 	}
 	result, err := tx.Exec(`
 		UPDATE dirents
-		SET tombstoned=0, parent_id=?, display_name=?, name_key=?, revision=?
+		SET tombstoned=0, tombstone_msg_id=0, parent_id=?, display_name=?, name_key=?, revision=?
 		WHERE channel_id=? AND object_id=? AND tombstoned=1 AND revision=?
 	`, parentID, name, nameKey, nextRevision, scope.channelID, scope.objectID, scope.revision)
 	if err != nil {

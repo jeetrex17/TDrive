@@ -88,7 +88,7 @@ func applyLegacyFileRename(tx *sql.Tx, channelID, fileMsgID int64, name string) 
 	if err := advanceActiveFileRevision(tx, channelID, fileMsgID, currentRevision, nextRevision); err != nil {
 		return err
 	}
-	return syncLegacyFileDirent(tx, channelID, fileMsgID)
+	return syncLegacyFileDirent(tx, channelID, fileMsgID, 0)
 }
 
 func applyLegacyFileMove(tx *sql.Tx, channelID, fileMsgID int64, parentID string) error {
@@ -110,10 +110,10 @@ func applyLegacyFileMove(tx *sql.Tx, channelID, fileMsgID int64, parentID string
 	if err := advanceActiveFileRevision(tx, channelID, fileMsgID, currentRevision, nextRevision); err != nil {
 		return err
 	}
-	return syncLegacyFileDirent(tx, channelID, fileMsgID)
+	return syncLegacyFileDirent(tx, channelID, fileMsgID, 0)
 }
 
-func applyLegacyFileTomb(tx *sql.Tx, channelID, fileMsgID int64) error {
+func applyLegacyFileTomb(tx *sql.Tx, channelID, fileMsgID, msgID int64) error {
 	currentRevision, found, err := liveFileRevision(tx, channelID, fileMsgID)
 	if err != nil || !found {
 		return err
@@ -132,7 +132,7 @@ func applyLegacyFileTomb(tx *sql.Tx, channelID, fileMsgID int64) error {
 	if err := advanceActiveFileRevision(tx, channelID, fileMsgID, currentRevision, nextRevision); err != nil {
 		return err
 	}
-	return syncLegacyFileDirent(tx, channelID, fileMsgID)
+	return syncLegacyFileDirent(tx, channelID, fileMsgID, msgID)
 }
 
 func requireOneUpdatedRow(result sql.Result, operation string) error {

@@ -197,3 +197,39 @@ func sawDeletedMessage(fakeTG *tgclient.Fake, msgID int64) bool {
 	}
 	return false
 }
+
+func TestRestoreFolderLeavesBothPurgedCopiesDeleted(t *testing.T) {
+	svc, db, tg, _ := newTestService(t)
+	const folder = "d:docs"
+	project(t, db, personalChannelID, 1, 7, projection.Op{Type: projection.OpMkdir, Obj: folder, Name: "Docs"})
+	for _, body := range []int64{51, 52} {
+		id, err := svc.EmitOp(personalChannelID, projection.Op{
+			Type: projection.OpFileCommit, ProtocolVersion: 1, OpID: fmt.Sprintf("put-%d", body),
+			Parent: folder, Name: "report.txt", ContentMsgID: body, FileSize: 4,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Delete(t.Context(), personalChannelID, int(id)); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.PurgeObject(t.Context(), personalChannelID, fmt.Sprintf("f:%d", id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.TrashObject(t.Context(), personalChannelID, folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RestoreObject(t.Context(), personalChannelID, folder); err != nil {
+		t.Fatal(err)
+	}
+	if batches := tg.DeletedBatches(); len(batches) != 2 || !slices.Equal(batches[0], []int64{51}) || !slices.Equal(batches[1], []int64{52}) {
+		t.Fatalf("deleted bodies = %v", batches)
+	}
+	if !projection.FolderExists(db, personalChannelID, folder) {
+		t.Fatal("Docs was not restored")
+	}
+	if file, ok, err := projection.LiveDirentByName(db, personalChannelID, folder, "report.txt"); err != nil || ok {
+		t.Fatalf("purged file after restore = %+v, present=%v, err=%v", file, ok, err)
+	}
+}
