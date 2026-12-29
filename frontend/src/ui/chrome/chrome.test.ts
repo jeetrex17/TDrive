@@ -180,6 +180,23 @@ describe('UploadMenu', () => {
         expect(body).not.toContain('id="upload-menu-folder"');
     });
 
+    it('offers Import from link after the upload items when given a handler', () => {
+        const { body } = render(UploadMenu, { props: { onFiles: noop, onFolder: noop, onLinks: noop, onNewFolder: noop } });
+
+        const folder = body.indexOf('id="upload-menu-folder"');
+        const links = body.indexOf('id="upload-menu-links"');
+        const sep = body.indexOf('upload-menu-sep');
+        expect(links).toBeGreaterThan(folder);
+        expect(links).toBeLessThan(sep);
+        expect(body).toContain('Import from link');
+    });
+
+    it('leaves Import from link out without a handler', () => {
+        const { body } = render(UploadMenu, { props: uploadProps });
+
+        expect(body).not.toContain('id="upload-menu-links"');
+    });
+
     it('adds New folder below a separator and labels the trigger "New"', () => {
         const { body } = render(UploadMenu, { props: { onFiles: noop, onFolder: noop, onNewFolder: noop } });
 

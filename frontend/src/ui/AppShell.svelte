@@ -35,6 +35,7 @@
     import { clearSelection, trashSelectedItems, openSelectedItemsDownload, openSelectedItemsMove } from '../modules/selection';
     import { chooseFilesForCurrentFolder, chooseFolderForCurrentFolder } from '../modules/transfers';
     import { openNewFolderModal } from '../modules/modals/folder';
+    import { openLinkImportModal } from '../modules/modals/link-import';
     import {
         handleDriveClick,
         handlePendingClick,
@@ -266,6 +267,7 @@
                         <UploadMenu
                             onFiles={chooseFilesForCurrentFolder}
                             onFolder={chooseFolderForCurrentFolder}
+                            onLinks={openLinkImportModal}
                             onNewFolder={openNewFolderModal}
                         />
                     {/if}

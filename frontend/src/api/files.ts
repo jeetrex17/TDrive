@@ -2,6 +2,8 @@ import {
     CancelDownload as rawCancelDownload,
     CancelUpload as rawCancelUpload,
     CancelUploadByID as rawCancelUploadById,
+    CancelLinkDownloads as rawCancelLinkDownloads,
+    DownloadLinksForUpload as rawDownloadLinksForUpload,
     PauseUploads as rawPauseUploads,
     ResumeUploads as rawResumeUploads,
     CreateFolder as rawCreateFolder,
@@ -284,6 +286,35 @@ export async function retryUploadToDriveFs(paths: string[], parentIds: string[],
 
 export async function retryImportedFilesForDrive(files: ImportRetryFile[], encrypt: boolean, expectedChannelId: number): Promise<UploadResult> {
     return normalizeUploadResult(await invokeBackend(rawRetryImportedFilesForDrive, files, encrypt, expectedChannelId), files.length);
+}
+
+export interface LinkDownloadFailure {
+    link: string;
+    message: string;
+}
+
+export interface LinkDownloadResult {
+    result: OperationResult;
+    paths: string[];
+    failures: LinkDownloadFailure[];
+}
+
+// Downloads direct file links into TDrive's upload staging folder. The paths
+// it returns are uploaded through the ordinary import flow.
+export async function downloadLinksForUpload(links: string[]): Promise<LinkDownloadResult> {
+    const raw = asRecord(await invokeBackend(rawDownloadLinksForUpload, links));
+    return {
+        result: normalizeOperationResult(raw.result, "Could not download the links"),
+        paths: Array.isArray(raw.paths) ? raw.paths.filter((path): path is string => typeof path === 'string' && path !== '') : [],
+        failures: Array.isArray(raw.failures) ? raw.failures.map((value) => {
+            const failure = asRecord(value);
+            return { link: String(failure.link ?? ''), message: String(failure.message ?? '') };
+        }) : [],
+    };
+}
+
+export async function cancelLinkDownloads(): Promise<void> {
+    await invokeBackend(rawCancelLinkDownloads);
 }
 
 export async function cancelDownload(): Promise<void> {

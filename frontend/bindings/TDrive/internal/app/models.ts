@@ -160,6 +160,23 @@ export interface JoinRequestInfo {
 }
 
 /**
+ * LinkDownloadFailure names one link that could not be downloaded.
+ */
+export interface LinkDownloadFailure {
+    "link": string;
+    "message": string;
+}
+
+/**
+ * LinkDownloadResult lists the downloaded files, ready for the upload flow.
+ */
+export interface LinkDownloadResult {
+    "result": OperationResult;
+    "paths": string[] | null;
+    "failures": LinkDownloadFailure[] | null;
+}
+
+/**
  * MountDriveLetterView is the drive letter the next Windows mount uses.
  * Available is false on other platforms, which mount by volume name.
  */
