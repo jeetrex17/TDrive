@@ -72,7 +72,7 @@ func (g *Gotd) scope(runCtx context.Context, ready func()) error {
 	}
 	return client.Run(runCtx, func(rctx context.Context) error {
 		defer g.closeMediaConns()
-		uploads := &uploadPool{open: client.Pool, primary: client.API()}
+		uploads := &uploadPool{open: client.Pool}
 		defer uploads.close()
 		g.mu.Lock()
 		g.uploads = uploads

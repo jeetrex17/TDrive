@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Bound pooled and primary RPCs together. Back off once per burst of
+// Bound requests of both part sizes together. Back off once per burst of
 // errors and use clean replies only to recover previously lost capacity.
 type uploadWindow struct {
 	mu                   sync.Mutex
@@ -78,7 +78,7 @@ func (w *uploadWindow) finish(epoch uint64, accepted bool, err error) {
 		case err != nil:
 			if _, flood := FloodWaitDuration(err); flood || IsTransientTransport(err) {
 				// Keep the original two-request ceiling after the first failure.
-				w.limit = max(1, min(w.limit, uploadPoolSize)/2)
+				w.limit = max(1, min(w.limit, largePartLimit)/2)
 				w.clean = 0
 				w.epoch++
 			}

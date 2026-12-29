@@ -2,6 +2,9 @@ package tgclient
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
+	"time"
 
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
@@ -13,28 +16,42 @@ import (
 type uploadPartRunner func(context.Context, func(uploader.Client) error) error
 
 type retryingUploadClient struct {
-	policy FloodWaitRetryPolicy
-	window *uploadWindow
-	limit  int
-	writes *writeCoordinator
-	run    uploadPartRunner
+	policy       FloodWaitRetryPolicy
+	window       *uploadWindow
+	limit        int
+	writes       *writeCoordinator
+	run          uploadPartRunner
+	acknowledged atomic.Uint64
+	recovered    atomic.Bool
 }
 
 func (c *retryingUploadClient) UploadSaveFilePart(ctx context.Context, request *tg.UploadSaveFilePartRequest) (bool, error) {
-	return c.savePart(ctx, func(client uploader.Client) (bool, error) {
-		return client.UploadSaveFilePart(ctx, request)
+	return c.savePart(ctx, 0, func(call context.Context, client uploader.Client) (bool, error) {
+		return client.UploadSaveFilePart(call, request)
 	})
 }
 
 func (c *retryingUploadClient) UploadSaveBigFilePart(ctx context.Context, request *tg.UploadSaveBigFilePartRequest) (bool, error) {
-	return c.savePart(ctx, func(client uploader.Client) (bool, error) {
-		return client.UploadSaveBigFilePart(ctx, request)
-	})
+	send := func(call context.Context, client uploader.Client) (bool, error) {
+		return client.UploadSaveBigFilePart(call, request)
+	}
+	accepted, err := c.savePart(ctx, request.FileTotalParts, send)
+	if errors.Is(err, errStalledPart) {
+		// The original RPC has returned and released its slot. Re-enter normal
+		// admission with exactly the same file ID, index and buffered bytes.
+		accepted, err = c.savePart(ctx, 0, send)
+	}
+	if accepted && err == nil {
+		c.acknowledged.Add(1)
+	}
+	return accepted, err
 }
+
+type partSend func(context.Context, uploader.Client) (bool, error)
 
 // savePart sends one part attempt under the shared upload budget. The slot is
 // held for the request only, never across a retry backoff.
-func (c *retryingUploadClient) savePart(ctx context.Context, action func(uploader.Client) (bool, error)) (bool, error) {
+func (c *retryingUploadClient) savePart(ctx context.Context, totalParts int, action partSend) (bool, error) {
 	var accepted bool
 	err := c.policy.Do(ctx, func() (attemptErr error) {
 		epoch, release, err := c.acquireSlot(ctx)
@@ -52,12 +69,43 @@ func (c *retryingUploadClient) savePart(ctx context.Context, action func(uploade
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return c.run(ctx, func(client uploader.Client) error {
-			var err error
-			accepted, err = action(client)
-			return err
-		})
+		accepted, err = c.dispatch(ctx, totalParts, action)
+		return err
 	})
+	return accepted, err
+}
+
+var errStalledPart = errors.New("upload part overtaken by other acknowledgements")
+
+// Recover only when this file is still making progress on other sockets.
+// At the end of a file there may be fewer than two windows of parts left.
+// Never interrupt more than one request per body, even on concurrent stalls.
+func (c *retryingUploadClient) dispatch(ctx context.Context, totalParts int, action partSend) (bool, error) {
+	call := ctx
+	if totalParts > 0 && !c.recovered.Load() {
+		var cancel context.CancelCauseFunc
+		call, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+		before := c.acknowledged.Load()
+		timer := time.AfterFunc(2*time.Second, func() {
+			now := c.acknowledged.Load()
+			passed := now - before
+			last := now+1 == uint64(totalParts) && passed >= UploadThreads/2
+			if (passed >= 2*UploadThreads || last) && call.Err() == nil && c.recovered.CompareAndSwap(false, true) {
+				cancel(errStalledPart)
+			}
+		})
+		defer timer.Stop()
+	}
+	var accepted bool
+	err := c.run(call, func(client uploader.Client) error {
+		var err error
+		accepted, err = action(call, client)
+		return err
+	})
+	if ctx.Err() == nil && errors.Is(err, context.Canceled) && context.Cause(call) == errStalledPart {
+		return false, errStalledPart
+	}
 	return accepted, err
 }
 

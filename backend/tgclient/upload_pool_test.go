@@ -18,7 +18,7 @@ func TestUploadPoolRetiresCanceledConnectionsWithoutInterruptingPeers(t *testing
 		p := testUploadPool(t, link)
 		defer p.close()
 		invoke := func(ctx context.Context) error {
-			return p.run(ctx, false, func(c uploader.Client) error {
+			return p.run(ctx, func(c uploader.Client) error {
 				_, err := c.UploadSaveFilePart(ctx, &tg.UploadSaveFilePartRequest{})
 				return err
 			})
@@ -29,7 +29,7 @@ func TestUploadPoolRetiresCanceledConnectionsWithoutInterruptingPeers(t *testing
 		started, release := make(chan struct{}), make(chan struct{})
 		done := make(chan error, 1)
 		go func() {
-			done <- p.run(t.Context(), false, func(c uploader.Client) error {
+			done <- p.run(t.Context(), func(c uploader.Client) error {
 				close(started)
 				<-release
 				_, err := c.UploadSaveFilePart(t.Context(), &tg.UploadSaveFilePartRequest{})
@@ -39,7 +39,7 @@ func TestUploadPoolRetiresCanceledConnectionsWithoutInterruptingPeers(t *testing
 		<-started
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		err := p.run(ctx, false, func(c uploader.Client) error { cancel(); return ctx.Err() })
+		err := p.run(ctx, func(c uploader.Client) error { cancel(); return ctx.Err() })
 		if !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
@@ -75,34 +75,35 @@ func TestUploadPoolRetiresCanceledConnectionsWithoutInterruptingPeers(t *testing
 
 func testUploadPool(t testing.TB, link *uploadTestLink) *uploadPool {
 	return &uploadPool{open: func(n int64) (telegram.CloseInvoker, error) {
-		if n != 4 {
-			t.Errorf("requested %d upload connections, want 4", n)
+		if n != UploadThreads {
+			t.Errorf("requested %d upload connections, want %d", n, UploadThreads)
 		}
 		return link.pool(t.Context(), n), nil
 	}}
 }
 
-func TestUploadPoolFallsBackOnlyBeforeDispatch(t *testing.T) {
-	primary := &transientUploadPartClient{calls: 1}
+func TestUploadPoolPropagatesErrorsWithoutReplay(t *testing.T) {
+	calls := 0
+	setupErr := errors.New("pool setup failed")
 	p := &uploadPool{
-		primary: primary,
 		open: func(int64) (telegram.CloseInvoker, error) {
-			return nil, errors.New("pool setup failed")
+			return nil, setupErr
 		},
 	}
 	defer p.close()
 	send := func(c uploader.Client) error {
+		calls++
 		_, err := c.UploadSaveFilePart(t.Context(), &tg.UploadSaveFilePartRequest{})
 		return err
 	}
-	if err := p.run(t.Context(), false, send); err != nil || primary.calls != 2 {
-		t.Fatalf("primary fallback: calls=%d error=%v", primary.calls, err)
+	if err := p.run(t.Context(), send); !errors.Is(err, setupErr) || calls != 0 {
+		t.Fatalf("pool setup: calls=%d error=%v", calls, err)
 	}
 	rejection := errors.New("rejected request")
 	link := newUploadTestLink(func(context.Context) error { return rejection })
 	p.open = func(n int64) (telegram.CloseInvoker, error) { return link.pool(t.Context(), n), nil }
-	if err := p.run(t.Context(), false, send); !errors.Is(err, rejection) || primary.calls != 2 {
-		t.Fatalf("replayed on primary or lost error: calls=%d error=%v", primary.calls, err)
+	if err := p.run(t.Context(), send); !errors.Is(err, rejection) || calls != 1 {
+		t.Fatalf("replayed or lost error: calls=%d error=%v", calls, err)
 	}
 }
 
@@ -113,7 +114,7 @@ func TestUploadPoolRejectsCanceledCallerBeforeDial(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := p.run(ctx, false, nil); !errors.Is(err, context.Canceled) {
+	if err := p.run(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled call: %v", err)
 	}
 }
@@ -123,12 +124,12 @@ func TestUploadPoolRejectsCanceledCallerBeforeDial(t *testing.T) {
 func TestUploadPoolDrainsBeforeClose(t *testing.T) {
 	invoker := &countingPool{}
 	p := &uploadPool{open: func(int64) (telegram.CloseInvoker, error) { return invoker, nil }}
-	err := p.run(t.Context(), false, func(uploader.Client) error {
+	err := p.run(t.Context(), func(uploader.Client) error {
 		p.close()
 		if invoker.closed != 0 {
 			t.Error("closed a pool during a borrowed call")
 		}
-		if _, err := p.borrow(false); err == nil {
+		if _, err := p.borrow(); err == nil {
 			t.Error("retired scope accepted new work")
 		}
 		return nil

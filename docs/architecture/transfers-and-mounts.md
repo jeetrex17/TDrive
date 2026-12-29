@@ -93,16 +93,24 @@ planned files the import did not reach.
 
 The [upload client](../../backend/tgclient/upload_pool.go) chooses a part
 size once per body. For known sizes above 10 MiB that fit in 3,999 parts of
-256 KiB, it sends up to eight requests on the existing primary connection.
-This keeps up to 2 MiB of one file in flight without dialing extra sockets.
-An optional thumbnail reuses the body uploader after the body finishes.
-Control requests on the same connection can take longer on slow links.
+256 KiB, it sends up to eight requests. Smaller files, unknown sizes and
+larger bodies keep 512 KiB parts with a limit of four requests. An optional
+thumbnail reuses the body uploader after the body finishes.
 
-Smaller files, unknown sizes and larger bodies keep 512 KiB parts and the
-dedicated pool of four connections. Each pooled connection carries one
-request until Telegram replies. Playback keeps its own pool. Canceling a
-pooled call retires that pool once its other calls drain. Idle pools close
-after a minute.
+Each live client opens up to eight upload connections on demand. Each
+socket carries one request until Telegram replies. File parts never fall
+back to the primary connection, so control requests do not queue behind
+file writes on that socket. Playback keeps its own pool. Canceling a pooled
+call retires that pool once its other calls drain. Idle pools close after
+a minute.
+
+The [part retry handler](../../backend/tgclient/upload_part_retry.go) checks
+a big file request after two seconds. If Telegram has acknowledged at least
+16 other parts of that body since this request started, or at least four
+and this is the only part left, the handler can cancel the lagging call.
+It waits for the call to return before retrying the same part ID and bytes
+through normal admission. This recovery is limited to one part per body.
+A slow link with no other acknowledgements does not trigger it.
 
 Both paths share the [per-client limit](../../backend/tgclient/upload_window.go)
 and a global budget of eight requests. A flood wait or transient failure cuts
