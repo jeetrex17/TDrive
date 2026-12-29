@@ -231,10 +231,8 @@ func TestRestoreFolderLeavesSeparatelyTrashedMembersTrashed(t *testing.T) {
 	}
 }
 
-// A deleted member and the one that took over its name are both tombstoned
-// under a trashed folder. Only the last one to hold the name was there when the
-// folder was deleted.
-func TestRestoreFolderBringsBackTheLastHolderOfEachName(t *testing.T) {
+// A name may have had several owners, or none left when the folder was trashed.
+func TestRestoreFolderWithReusedNames(t *testing.T) {
 	trash := func(objectID string, revision int64) Op {
 		return Op{Type: OpTrashTree, Obj: objectID, ExpectedRevision: revision, DeletedAt: 1000, PurgeAfter: 2000}
 	}
@@ -270,7 +268,7 @@ func TestRestoreFolderBringsBackTheLastHolderOfEachName(t *testing.T) {
 				trash("f:101", 1), upload("report.txt"),
 				HardDeleteOp("", "f:111", 1), HardDeleteOp("", "f:101", 2),
 			},
-			live: []string{"f:111", "d:sub", "f:102"}, gone: []string{"f:101"},
+			live: []string{"d:sub", "f:102"}, gone: []string{"f:101", "f:111"},
 		},
 		{
 			name: "repeated legacy tomb after replacement was deleted",
@@ -278,7 +276,7 @@ func TestRestoreFolderBringsBackTheLastHolderOfEachName(t *testing.T) {
 				{Type: OpTomb, Obj: "f:101"}, upload("report.txt"),
 				{Type: OpTomb, Obj: "f:111"}, {Type: OpTomb, Obj: "f:101"},
 			},
-			live: []string{"f:111", "d:sub", "f:102"}, gone: []string{"f:101"},
+			live: []string{"d:sub", "f:102"}, gone: []string{"f:101", "f:111"},
 		},
 		{
 			name: "file replaced twice",
@@ -326,7 +324,7 @@ func TestRestoreFolderBringsBackTheLastHolderOfEachName(t *testing.T) {
 			ops: []Op{
 				trash("f:102", 1), uploadTo("d:sub", "nested.txt"), HardDeleteOp("", "d:sub", 1),
 			},
-			live: []string{"f:101", "d:sub", "f:111"}, gone: []string{"f:102"},
+			live: []string{"f:101", "d:sub"}, gone: []string{"f:102", "f:111"},
 		},
 		{
 			name: "file renamed over another in a purged subfolder",
@@ -339,7 +337,7 @@ func TestRestoreFolderBringsBackTheLastHolderOfEachName(t *testing.T) {
 				},
 				HardDeleteOp("", "d:sub", 1),
 			},
-			live: []string{"f:101", "d:sub", "f:110"}, gone: []string{"f:102"},
+			live: []string{"f:101", "d:sub"}, gone: []string{"f:102", "f:110"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -115,18 +115,24 @@ mounted commits inspect the operation outcome before reporting success.
 When a live entry becomes hidden, the projector records the operation's message
 ID in `dirents.tombstone_msg_id`. A later purge or duplicate operation leaves
 that ID intact. [Folder restore](../../backend/projection/restore_apply.go)
-skips independently trashed branches. For each reused sibling name it prefers
-the member hidden by this parent trash, then the last member to lose the name.
-This keeps a replacement visible even if sync pauses before ordered repair.
-Uncontested names keep their historical restore behavior so later uploads into
-previously restored folders remain reachable.
+skips independently trashed branches. When several eligible items share a
+name, only the one hidden by this folder's trash operation returns. If both
+copies were permanently deleted first, neither returns. This also keeps a
+replacement visible if sync pauses before ordered repair.
 
-[Schema v15](../../backend/projection/tombstone_migration.go) replays local
-history only for drives with duplicate hidden sibling names below the root.
-It rolls back the replay to a savepoint, then copies deletion IDs onto matching
-entries. This preserves the existing namespace, sync state and cleanup plans.
-If history cannot identify a single winner, the restore records a name
-conflict and leaves the parent in Trash. Later messages can still sync.
+Older clients could never commit a restore with a name collision. A restore
+with only one eligible item under a name could succeed, and subsequent uploads
+or file replacements may depend on its revision. Replay preserves that
+behavior and the existing wire format.
+
+[Schema v15](../../backend/projection/tombstone_migration.go) upgrades writable
+databases at startup, before a saved drive can sync, even if the personal
+drive configuration is missing. Only drives with duplicate hidden sibling
+names below the root need local replay. The migration rolls back that replay
+to a savepoint and copies deletion IDs onto matching entries, preserving the
+namespace, sync state and cleanup plans. For folders already in Trash, the
+original operation receipt identifies the parent deletion. If missing history
+makes a choice ambiguous, the folder stays in Trash and later messages can sync.
 
 ## Send first, project second
 

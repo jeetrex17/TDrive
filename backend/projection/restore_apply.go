@@ -72,14 +72,15 @@ func applyRestoreTree(tx *sql.Tx, channelID int64, op Op) error {
 // restoreScope is the identity a restore was planned against: the trashed root
 // and the CAS revision its tombstone left behind.
 type restoreScope struct {
-	channelID  int64
-	objectID   string
-	kind       string
-	fileMsgID  int64
-	revision   int64
-	trashMsgID int64
-	// superseded is a JSON array of the members that stay deleted because
-	// another one took over their name. See supersededMembers.
+	channelID   int64
+	objectID    string
+	kind        string
+	fileMsgID   int64
+	revision    int64
+	trashMsgID  int64
+	legacyTrash bool
+	// superseded is a JSON array of the members that stay deleted when
+	// their name was reused. See supersededMembers.
 	superseded string
 }
 
@@ -91,11 +92,20 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 	// The trash entry is the authority on what may be restored: it is written
 	// only by a trash operation and removed by a restore or a hard delete, so
 	// its presence is also what stops a restore resurrecting a purged object.
+	// A folder already in Trash at upgrade may have no dirent stamp.
+	// Its trash entry still identifies the original applied operation.
 	var entryKind string
+	var revision, trashMsgID int64
+	var legacyTrash bool
 	err = tx.QueryRow(`
-		SELECT object_kind FROM trash_entries
-		WHERE channel_id=? AND object_id=?
-	`, channelID, op.Obj).Scan(&entryKind)
+		SELECT entry.object_kind, d.revision, d.tombstone_msg_id=0,
+		       COALESCE(NULLIF(d.tombstone_msg_id, 0), applied.msg_id, 0)
+		FROM trash_entries entry
+		JOIN dirents d USING (channel_id, object_id)
+		LEFT JOIN projection_operations applied ON applied.channel_id=entry.channel_id
+		  AND applied.op_id=entry.op_id AND applied.outcome='applied'
+		WHERE entry.channel_id=? AND entry.object_id=? AND d.tombstoned=1
+	`, channelID, op.Obj).Scan(&entryKind, &revision, &legacyTrash, &trashMsgID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return restoreScope{}, ErrObjectNotFound
 	}
@@ -106,24 +116,13 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 		return restoreScope{}, fmt.Errorf("%w: trash entry kind %q does not match object", ErrBadOp, entryKind)
 	}
 
-	var revision, trashMsgID int64
-	err = tx.QueryRow(`
-		SELECT revision, tombstone_msg_id FROM dirents
-		WHERE channel_id=? AND object_id=? AND tombstoned=1
-	`, channelID, op.Obj).Scan(&revision, &trashMsgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return restoreScope{}, ErrObjectNotFound
-	}
-	if err != nil {
-		return restoreScope{}, fmt.Errorf("projection: read restore root: %w", err)
-	}
 	if revision != op.ExpectedRevision {
 		return restoreScope{}, ErrRevisionConflict
 	}
 
 	scope := restoreScope{
 		channelID: channelID, objectID: op.Obj, kind: kind, revision: revision,
-		trashMsgID: trashMsgID, superseded: "[]",
+		trashMsgID: trashMsgID, legacyTrash: legacyTrash, superseded: "[]",
 	}
 	if kind == ObjectKindFile {
 		scope.fileMsgID, err = parseFileMsgID(op.Obj)
@@ -134,41 +133,36 @@ func loadRestoreScope(tx *sql.Tx, channelID int64, op Op) (restoreScope, error) 
 	return scope, nil
 }
 
-// Each live sibling name is unique. Of the eligible tombstones sharing it,
-// the last one to go from live to hidden held it last. A purge or retry does
-// not change that ordering. A name with no replacement keeps its historical
-// behavior, including folders that returned and later received more files.
-//
-// Resolve the whole subtree once, before any UPDATE changes its membership.
-// A local receipt can be newer than the parent trash being synced. Prefer
-// members actually hidden by this trash so the right file stays visible
-// even if sync stops between this page and the final ordered rebuild.
+// A reused name can have no live owner when the parent is trashed. Restore
+// only the member hidden by this trash operation, even if another local
+// receipt is newer. When both were permanently deleted, neither may return.
+// Keep uncontested historical restores intact: later writes can depend on
+// the restored object and its revision.
 func supersededMembers(tx *sql.Tx, scope restoreScope) (string, error) {
 	query, args := scope.withRestorable(`
-		, ranked AS (
-			SELECT object_id, ROW_NUMBER() OVER ownership AS position,
-			       RANK() OVER ownership AS priority
+		, members AS (
+			SELECT object_id, tombstone_msg_id,
+			       COUNT(*) OVER siblings AS owners,
+			       COUNT(*) FILTER (WHERE tombstone_msg_id=?) OVER siblings AS matches
 			FROM dirents
 			WHERE channel_id=? AND tombstoned=1
 			  AND object_id IN (SELECT object_id FROM restorable)
-			WINDOW ownership AS (
-				PARTITION BY parent_id, name_key
-				ORDER BY (tombstone_msg_id>0 AND tombstone_msg_id=?) DESC,
-				         tombstone_msg_id DESC
-			)
+			WINDOW siblings AS (PARTITION BY parent_id, name_key)
 		)
-		SELECT json_group_array(object_id), COUNT(*) FILTER (WHERE priority=1)
-		FROM ranked WHERE position>1
+		SELECT json_group_array(object_id) FILTER (WHERE tombstone_msg_id<>?),
+		       COUNT(*) FILTER (WHERE matches>1 OR ?=0 OR (? AND matches=0 AND tombstone_msg_id=0))
+		FROM members
+		WHERE owners>1
 	`)
 	var superseded string
-	var ties int
-	args = append(args, scope.channelID, scope.trashMsgID)
-	if err := tx.QueryRow(query, args...).Scan(&superseded, &ties); err != nil {
+	var ambiguous int
+	args = append(args, scope.trashMsgID, scope.channelID, scope.trashMsgID, scope.trashMsgID, scope.legacyTrash)
+	if err := tx.QueryRow(query, args...).Scan(&superseded, &ambiguous); err != nil {
 		return "", fmt.Errorf("projection: find superseded members: %w", err)
 	}
-	// Two pre-backfill tombstones can lack any replay evidence. Keep
-	// the parent in trash rather than reviving an arbitrary sibling.
-	if ties != 0 {
+	// A missing stamp can hide an unlogged replacement in a pre-upgrade
+	// trash. A new trash stamps every live member, ruling out old zeros.
+	if ambiguous != 0 {
 		return "", ErrNameConflict
 	}
 	return superseded, nil
