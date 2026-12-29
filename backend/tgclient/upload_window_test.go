@@ -15,7 +15,7 @@ func TestUploadWindowBacksOffOncePerBurstAndRecovers(t *testing.T) {
 			var w uploadWindow
 			start := func() uint64 {
 				t.Helper()
-				epoch, err := w.acquire(t.Context())
+				epoch, err := w.acquire(t.Context(), UploadThreads)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -56,14 +56,14 @@ func TestUploadWindowCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var w uploadWindow
 		for range UploadThreads {
-			if _, err := w.acquire(t.Context()); err != nil {
+			if _, err := w.acquire(t.Context(), UploadThreads); err != nil {
 				t.Fatal(err)
 			}
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan error, 1)
-		go func() { _, err := w.acquire(ctx); done <- err }()
+		go func() { _, err := w.acquire(ctx, UploadThreads); done <- err }()
 		synctest.Wait()
 		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
@@ -81,13 +81,13 @@ func TestUploadWindowCancellation(t *testing.T) {
 func TestUploadWindowLongCooldownKeepsLowerLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var w uploadWindow
-		epoch, err := w.acquire(t.Context())
+		epoch, err := w.acquire(t.Context(), UploadThreads)
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.finish(epoch, false, NewFloodWaitError(2*time.Minute))
 		time.Sleep(2 * time.Minute)
-		epoch, err = w.acquire(t.Context())
+		epoch, err = w.acquire(t.Context(), UploadThreads)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,7 @@ func TestUploadWindowRecoversToRequestLimit(t *testing.T) {
 			var epoch uint64
 			for w.active < w.limit {
 				var err error
-				epoch, err = w.acquire(t.Context())
+				epoch, err = w.acquire(t.Context(), UploadThreads)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -127,14 +127,14 @@ func TestUploadWindowServesWaitersInOrder(t *testing.T) {
 		head, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go func() {
-			if _, err := w.acquire(head); !errors.Is(err, context.Canceled) {
+			if _, err := w.acquire(head, UploadThreads); !errors.Is(err, context.Canceled) {
 				t.Errorf("canceled queue head: %v", err)
 			}
 		}()
 		synctest.Wait()
 		for id := range UploadThreads {
 			go func() {
-				epoch, err := w.acquire(t.Context())
+				epoch, err := w.acquire(t.Context(), UploadThreads)
 				if err != nil {
 					t.Error(err)
 					return

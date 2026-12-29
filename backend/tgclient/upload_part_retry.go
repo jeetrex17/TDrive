@@ -9,12 +9,13 @@ import (
 
 // uploadPartRunner reacquires the active Telegram API for each attempt. This
 // is the key difference from retrying a whole document upload: gotd retains the
-// exact 512 KiB buffer, file_id, and part index while a dead liveConn restarts.
+// exact part buffer, file_id, and part index while a dead liveConn restarts.
 type uploadPartRunner func(context.Context, func(uploader.Client) error) error
 
 type retryingUploadClient struct {
 	policy FloodWaitRetryPolicy
 	window *uploadWindow
+	limit  int
 	writes *writeCoordinator
 	run    uploadPartRunner
 }
@@ -72,7 +73,7 @@ func (c *retryingUploadClient) acquireSlot(ctx context.Context) (uint64, func(),
 		var epoch uint64
 		var err error
 		if c.window != nil {
-			epoch, err = c.window.acquire(ctx)
+			epoch, err = c.window.acquire(ctx, c.limit)
 			if err != nil {
 				return 0, nil, err
 			}

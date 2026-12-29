@@ -300,13 +300,13 @@ func (g *Gotd) sendFileWithThumbnail(ctx context.Context, peer InputPeer, r io.R
 	if sendRandomID <= 0 {
 		return SendFileResult{}, fmt.Errorf("tgclient: random id must be positive")
 	}
-	// The uploader keeps each 512 KiB request buffer alive until its RPC
+	// The uploader keeps each part request buffer alive until its RPC
 	// returns. Reacquiring inside retryingUploadClient therefore retries only
 	// the failed Telegram part after a connection restart, rather than rereading
-	// the complete ~1.9 GiB TDrive segment. Parts travel over the home data
-	// center's connection pool, several at a time.
-	partClient := g.uploadPartClient()
-	u := uploader.NewUploader(partClient).WithPartSize(uploader.MaximumPartSize).WithThreads(UploadThreads)
+	// the complete ~1.9 GiB TDrive segment.
+	partSize := uploadPartSize(totalSize)
+	partClient := g.uploadPartClient(partSize)
+	u := uploader.NewUploader(partClient).WithPartSize(partSize).WithThreads(UploadThreads)
 	uploadResult, err := uploadBody(ctx, u, r, name, totalSize, onProgress)
 	if err != nil {
 		return SendFileResult{}, fmt.Errorf("tgclient: upload: %w", err)

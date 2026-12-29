@@ -41,15 +41,17 @@ func TestUploadBodyProgressWaitsForPartAcceptance(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		size, total int64
+		part        int
 	}{
-		{"small", chunk + 17, chunk + 17},
-		{"large", large, large},
-		{"stream", 2 * chunk, 0},
+		{"small", chunk + 17, chunk + 17, chunk},
+		{"large", large, large, chunk},
+		{"pipelined", large, large, uploadPartSize(large)},
+		{"stream", 2 * chunk, 0, chunk},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				client := gatedPartClient{replies: make(chan bool)}
-				u := uploader.NewUploader(client).WithPartSize(chunk).WithThreads(UploadThreads)
+				u := uploader.NewUploader(client).WithPartSize(tc.part).WithThreads(UploadThreads)
 				src := bytes.NewReader(make([]byte, tc.size))
 				var last int64
 				progress := func(sent, total int64) {
@@ -71,8 +73,8 @@ func TestUploadBodyProgressWaitsForPartAcceptance(t *testing.T) {
 				}
 				client.replies <- true
 				synctest.Wait()
-				if last != chunk {
-					t.Errorf("reported %d after one accepted part, want %d", last, chunk)
+				if last != int64(tc.part) {
+					t.Errorf("reported %d after one accepted part, want %d", last, tc.part)
 				}
 				close(client.replies)
 				if err := <-done; err != nil || last != tc.size {

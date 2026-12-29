@@ -91,21 +91,26 @@ planned files the import did not reach.
 
 ### Upload transport and progress
 
-The [upload pool](../../backend/tgclient/upload_pool.go) opens connections to
-the home data center as needed. Each of four dedicated connections carries
-one request until Telegram replies. While all four are busy, up to four more
-parts can share the existing primary connection with control traffic. This
-can delay control requests on slow links. Playback keeps its own pool.
-Each account queues parts in arrival order and waits out server cooldowns
-before taking a slot from the global budget of eight requests.
+The [upload client](../../backend/tgclient/upload_pool.go) chooses a part
+size once per body. For known sizes above 10 MiB that fit in 3,999 parts of
+256 KiB, it sends up to eight requests on the existing primary connection.
+This keeps up to 2 MiB of one file in flight without dialing extra sockets.
+An optional thumbnail reuses the body uploader after the body finishes.
+Control requests on the same connection can take longer on slow links.
 
-A flood wait or transient transport failure removes the extra capacity and
-halves the remaining [per-client limit](../../backend/tgclient/upload_window.go),
-down to one. Under load, twelve successful replies restore one slot, up to
-eight. Late replies from the same group of requests cannot reduce it again
-or count toward recovery. Idle upload connections close after a minute.
-Canceling a pooled call retires that pool once its other calls drain.
-Canceling a primary call leaves the pool alone.
+Smaller files, unknown sizes and larger bodies keep 512 KiB parts and the
+dedicated pool of four connections. Each pooled connection carries one
+request until Telegram replies. Playback keeps its own pool. Canceling a
+pooled call retires that pool once its other calls drain. Idle pools close
+after a minute.
+
+Both paths share the [per-client limit](../../backend/tgclient/upload_window.go)
+and a global budget of eight requests. A flood wait or transient failure cuts
+the limit to at most two and a further failure can reduce it to one. Late
+replies from the same group cannot reduce it again or count toward recovery.
+Under load, twelve successful replies restore one slot at a time. Queued
+parts recheck the limit and server cooldown before sending, releasing shared
+slots while they wait.
 
 [Body progress](../../backend/tgclient/upload_progress.go) counts bytes after
 Telegram acknowledges a part. The reader can buffer data ahead of the network.
