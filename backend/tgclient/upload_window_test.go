@@ -15,7 +15,7 @@ func TestUploadWindowBacksOffOncePerBurstAndRecovers(t *testing.T) {
 			var w uploadWindow
 			start := func() uint64 {
 				t.Helper()
-				epoch, err := w.acquire(t.Context())
+				epoch, err := w.acquire(t.Context(), UploadThreads)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -55,24 +55,24 @@ func TestUploadWindowBacksOffOncePerBurstAndRecovers(t *testing.T) {
 func TestUploadWindowCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var w uploadWindow
-		for range 4 {
-			if _, err := w.acquire(t.Context()); err != nil {
+		for range UploadThreads {
+			if _, err := w.acquire(t.Context(), UploadThreads); err != nil {
 				t.Fatal(err)
 			}
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan error, 1)
-		go func() { _, err := w.acquire(ctx); done <- err }()
+		go func() { _, err := w.acquire(ctx, UploadThreads); done <- err }()
 		synctest.Wait()
 		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("queued request: %v", err)
 		}
-		for range 4 {
+		for range UploadThreads {
 			w.finish(0, false, context.Canceled)
 		}
-		if w.active != 0 || w.limit != 4 {
+		if w.active != 0 || w.limit != UploadThreads {
 			t.Fatalf("canceled requests held capacity or reduced window: %d/%d", w.active, w.limit)
 		}
 	})
@@ -81,13 +81,13 @@ func TestUploadWindowCancellation(t *testing.T) {
 func TestUploadWindowLongCooldownKeepsLowerLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var w uploadWindow
-		epoch, err := w.acquire(t.Context())
+		epoch, err := w.acquire(t.Context(), UploadThreads)
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.finish(epoch, false, NewFloodWaitError(2*time.Minute))
 		time.Sleep(2 * time.Minute)
-		epoch, err = w.acquire(t.Context())
+		epoch, err = w.acquire(t.Context(), UploadThreads)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,16 +98,16 @@ func TestUploadWindowLongCooldownKeepsLowerLimit(t *testing.T) {
 	})
 }
 
-func TestUploadWindowRecoversToPoolCapacity(t *testing.T) {
+func TestUploadWindowRecoversToRequestLimit(t *testing.T) {
 	w := uploadWindow{limit: 1}
-	for _, want := range []int{2, 3, 4, 4} {
+	for _, want := range []int{2, 3, 4, 5, 6, 7, 8, 8} {
 		// Keep the window saturated for a full recovery interval. Each
-		// group of replies should restore at most one lost connection.
+		// group of replies should restore at most one lost slot.
 		for range 12 {
 			var epoch uint64
 			for w.active < w.limit {
 				var err error
-				epoch, err = w.acquire(t.Context())
+				epoch, err = w.acquire(t.Context(), UploadThreads)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -127,14 +127,14 @@ func TestUploadWindowServesWaitersInOrder(t *testing.T) {
 		head, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go func() {
-			if _, err := w.acquire(head); !errors.Is(err, context.Canceled) {
+			if _, err := w.acquire(head, UploadThreads); !errors.Is(err, context.Canceled) {
 				t.Errorf("canceled queue head: %v", err)
 			}
 		}()
 		synctest.Wait()
 		for id := range UploadThreads {
 			go func() {
-				epoch, err := w.acquire(t.Context())
+				epoch, err := w.acquire(t.Context(), UploadThreads)
 				if err != nil {
 					t.Error(err)
 					return

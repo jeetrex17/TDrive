@@ -91,19 +91,34 @@ planned files the import did not reach.
 
 ### Upload transport and progress
 
-The [upload pool](../../backend/tgclient/upload_pool.go) opens connections to
-the home data center as needed. Eight workers can prepare parts, while up to
-four dedicated connections send them. Downloads and playback keep their own
-pool. Each account queues parts in arrival order. Only parts admitted by
-the account can take a slot from the global budget of eight requests.
+The [upload client](../../backend/tgclient/upload_pool.go) chooses a part
+size once per body. For known sizes above 10 MiB that fit in 3,999 parts of
+256 KiB, it sends up to eight requests. Smaller files, unknown sizes and
+larger bodies keep 512 KiB parts with a limit of four requests. An optional
+thumbnail reuses the body uploader after the body finishes.
 
-A flood wait or transient transport failure halves the
-[per-client limit](../../backend/tgclient/upload_window.go), down to one.
-Under load, twelve successful replies restore one slot, up to four. Late
-replies from the same group of requests cannot reduce it again or count
-toward recovery. The server cooldown still applies to every write. Idle
-upload connections close after a minute. Cancellation retires the affected
-pool once its other calls drain.
+Each live client opens up to eight upload connections on demand. Each
+socket carries one request until Telegram replies. File parts never fall
+back to the primary connection, so control requests do not queue behind
+file writes on that socket. Playback keeps its own pool. Canceling a pooled
+call retires that pool once its other calls drain. Idle pools close after
+a minute.
+
+The [part retry handler](../../backend/tgclient/upload_part_retry.go) checks
+a big file request after two seconds. If Telegram has acknowledged at least
+16 other parts of that body since this request started, or at least four
+and this is the only part left, the handler can cancel the lagging call.
+It waits for the call to return before retrying the same part ID and bytes
+through normal admission. This recovery is limited to one part per body.
+A slow link with no other acknowledgements does not trigger it.
+
+Both paths share the [per-client limit](../../backend/tgclient/upload_window.go)
+and a global budget of eight requests. A flood wait or transient failure cuts
+the limit to at most two and a further failure can reduce it to one. Late
+replies from the same group cannot reduce it again or count toward recovery.
+Under load, twelve successful replies restore one slot at a time. Queued
+parts recheck the limit and server cooldown before sending, releasing shared
+slots while they wait.
 
 [Body progress](../../backend/tgclient/upload_progress.go) counts bytes after
 Telegram acknowledges a part. The reader can buffer data ahead of the network.

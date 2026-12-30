@@ -3,6 +3,7 @@ package tgclient
 import (
 	"bytes"
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -55,6 +56,10 @@ func (l *uploadTestLink) pool(ctx context.Context, maxOpen int64) telegram.Close
 }
 
 func uploadPipelineFixture(t testing.TB, link *uploadTestLink) *retryingUploadClient {
+	return uploadTestClient(t, link).uploadPartClient(uploader.MaximumPartSize)
+}
+
+func uploadTestClient(t testing.TB, link *uploadTestLink) *Gotd {
 	g := NewGotd(nil)
 	g.uploads = testUploadPool(t, link)
 	g.conn = newLiveConn(func(ctx context.Context, ready func()) error {
@@ -64,7 +69,7 @@ func uploadPipelineFixture(t testing.TB, link *uploadTestLink) *retryingUploadCl
 	})
 	t.Cleanup(g.Close)
 	t.Cleanup(g.uploads.close)
-	return g.uploadPartClient()
+	return g
 }
 
 func runPipeline(ctx context.Context, client uploader.Client, src []byte) error {
@@ -204,4 +209,137 @@ func TestUploadPipelineWaitsForCooldownBeforeRetry(t *testing.T) {
 			t.Fatalf("got %d requests, want 2 parts + 1 retry", n)
 		}
 	})
+}
+
+func TestUploadPipelineSharesCapacityAcrossPartSizes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		largeParts int32
+	}{{"256 KiB", 0}, {"mixed", 4}} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				blocked := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+				dedicated := newUploadTestLink(blocked)
+				g := uploadTestClient(t, dedicated)
+				large := g.uploadPartClient(uploadPartSize(2_000_000_000))
+				medium := g.uploadPartClient(uploadPartSize(32 << 20))
+				done := make(chan error, UploadThreads+1)
+				send := func(client uploader.Client) {
+					_, err := client.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{})
+					done <- err
+				}
+				for range tc.largeParts {
+					go send(large)
+				}
+				synctest.Wait()
+				for range UploadThreads + 1 - tc.largeParts {
+					go send(medium)
+				}
+				synctest.Wait()
+				if n := dedicated.connections.Load(); n != UploadThreads || dedicated.active.Load() != UploadThreads {
+					t.Errorf("connections=%d, dedicated=%d, want all %d on dedicated connections", n, dedicated.active.Load(), UploadThreads)
+				}
+				cancel()
+				for range UploadThreads + 1 {
+					if err := <-done; !errors.Is(err, context.Canceled) {
+						t.Fatalf("after cancellation: %v", err)
+					}
+				}
+				if g.uploadWindow.active != 0 || !uploadPartSlots.TryAcquire(UploadThreads) {
+					t.Fatal("cancellation leaked upload capacity")
+				}
+				uploadPartSlots.Release(UploadThreads)
+			})
+		})
+	}
+}
+
+func TestUploadPipelineCooldownLeavesOtherAccountsCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		g := NewGotd(nil)
+		defer g.Close()
+		client := g.uploadPartClient(uploadPartSize(32 << 20))
+		g.writes.observe(NewFloodWaitError(time.Minute))
+		done := make(chan error, UploadThreads)
+		for range UploadThreads {
+			go func() {
+				_, err := client.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{})
+				done <- err
+			}()
+		}
+		synctest.Wait()
+		if !uploadPartSlots.TryAcquire(UploadThreads) {
+			t.Error("account serving a flood wait held global slots")
+		} else {
+			uploadPartSlots.Release(UploadThreads)
+		}
+		cancel()
+		for range UploadThreads {
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("during cooldown: %v", err)
+			}
+		}
+	})
+}
+
+func TestUploadPipelineRechecksBackoffAfterWaitingForSharedSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if !uploadPartSlots.TryAcquire(UploadThreads - 1) {
+			t.Fatal("failed to reserve competing slots")
+		}
+		first := make(chan struct{})
+		var n atomic.Int32
+		link := newUploadTestLink(func(ctx context.Context) error {
+			if n.Add(1) == 1 {
+				<-first
+				return NewFloodWaitError(5 * time.Second)
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		client := uploadTestClient(t, link).uploadPartClient(uploadPartSize(32 << 20))
+		for range UploadThreads {
+			go func() { _, _ = client.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{}) }()
+		}
+		synctest.Wait()
+		close(first)
+		synctest.Wait()
+		uploadPartSlots.Release(UploadThreads - 1)
+		synctest.Wait()
+		if !uploadPartSlots.TryAcquire(UploadThreads) {
+			t.Error("queued parts retained shared slots during cooldown")
+		} else {
+			uploadPartSlots.Release(UploadThreads)
+		}
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		if got := link.active.Load(); got != 2 {
+			t.Errorf("calls after cooldown = %d, want 2", got)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
+
+func TestUploadPartSizeRespectsTelegramLimits(t *testing.T) {
+	const small = 10 << 20
+	const maxPipelined = 3999 * (256 << 10)
+	for _, tc := range []struct {
+		total int64
+		want  int
+	}{
+		{-1, 512 << 10}, {0, 512 << 10}, {small, 512 << 10},
+		{small + 1, 256 << 10}, {maxPipelined, 256 << 10},
+		{maxPipelined + 1, 512 << 10}, {2_000_000_000, 512 << 10},
+	} {
+		if got := uploadPartSize(tc.total); got != tc.want {
+			t.Errorf("part size for %d = %d, want %d", tc.total, got, tc.want)
+		}
+	}
 }

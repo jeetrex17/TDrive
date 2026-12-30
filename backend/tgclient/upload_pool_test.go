@@ -75,34 +75,35 @@ func TestUploadPoolRetiresCanceledConnectionsWithoutInterruptingPeers(t *testing
 
 func testUploadPool(t testing.TB, link *uploadTestLink) *uploadPool {
 	return &uploadPool{open: func(n int64) (telegram.CloseInvoker, error) {
-		if n != 4 {
-			t.Errorf("requested %d upload connections, want 4", n)
+		if n != UploadThreads {
+			t.Errorf("requested %d upload connections, want %d", n, UploadThreads)
 		}
 		return link.pool(t.Context(), n), nil
 	}}
 }
 
-func TestUploadPoolFallsBackOnlyBeforeDispatch(t *testing.T) {
-	primary := &transientUploadPartClient{calls: 1}
+func TestUploadPoolPropagatesErrorsWithoutReplay(t *testing.T) {
+	calls := 0
+	setupErr := errors.New("pool setup failed")
 	p := &uploadPool{
-		primary: primary,
 		open: func(int64) (telegram.CloseInvoker, error) {
-			return nil, errors.New("pool setup failed")
+			return nil, setupErr
 		},
 	}
 	defer p.close()
 	send := func(c uploader.Client) error {
+		calls++
 		_, err := c.UploadSaveFilePart(t.Context(), &tg.UploadSaveFilePartRequest{})
 		return err
 	}
-	if err := p.run(t.Context(), send); err != nil || primary.calls != 2 {
-		t.Fatalf("primary fallback: calls=%d error=%v", primary.calls, err)
+	if err := p.run(t.Context(), send); !errors.Is(err, setupErr) || calls != 0 {
+		t.Fatalf("pool setup: calls=%d error=%v", calls, err)
 	}
 	rejection := errors.New("rejected request")
 	link := newUploadTestLink(func(context.Context) error { return rejection })
 	p.open = func(n int64) (telegram.CloseInvoker, error) { return link.pool(t.Context(), n), nil }
-	if err := p.run(t.Context(), send); !errors.Is(err, rejection) || primary.calls != 2 {
-		t.Fatalf("replayed on primary or lost error: calls=%d error=%v", primary.calls, err)
+	if err := p.run(t.Context(), send); !errors.Is(err, rejection) || calls != 1 {
+		t.Fatalf("replayed or lost error: calls=%d error=%v", calls, err)
 	}
 }
 

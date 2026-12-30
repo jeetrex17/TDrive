@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Admit at most one RPC per upload connection. Back off once per burst of
+// Bound requests of both part sizes together. Back off once per burst of
 // errors and use clean replies only to recover previously lost capacity.
 type uploadWindow struct {
 	mu                   sync.Mutex
@@ -16,10 +16,10 @@ type uploadWindow struct {
 	lastIdle             time.Time
 }
 
-// Six MiB of successful full-sized parts before restoring a slot.
+// Require consecutive successful replies before restoring a slot.
 const uploadRecoveryAcks = 12
 
-func (w *uploadWindow) acquire(ctx context.Context) (uint64, error) {
+func (w *uploadWindow) acquire(ctx context.Context, capacity int) (uint64, error) {
 	// Only the oldest waiter competes for capacity. Later parts queue
 	// here so a busy uploader cannot repeatedly jump ahead of a small file.
 	w.mu.Lock()
@@ -40,12 +40,12 @@ func (w *uploadWindow) acquire(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	if w.limit == 0 {
-		w.limit = uploadPoolSize
+		w.limit = UploadThreads
 	} else if w.clean > 0 && w.active == 0 && time.Since(w.lastIdle) >= uploadPoolIdle {
 		// A long server cooldown must not undo a reduction in concurrency.
 		w.clean = 0
 	}
-	for w.active >= w.limit {
+	for w.active >= min(w.limit, capacity) {
 		if w.changed == nil {
 			w.changed = make(chan struct{})
 		}
@@ -64,6 +64,12 @@ func (w *uploadWindow) acquire(ctx context.Context) (uint64, error) {
 	return w.epoch, nil
 }
 
+func (w *uploadWindow) current(epoch uint64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return epoch == w.epoch
+}
+
 func (w *uploadWindow) finish(epoch uint64, accepted bool, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -71,11 +77,12 @@ func (w *uploadWindow) finish(epoch uint64, accepted bool, err error) {
 		switch {
 		case err != nil:
 			if _, flood := FloodWaitDuration(err); flood || IsTransientTransport(err) {
-				w.limit = max(1, w.limit/2)
+				// Keep the original two-request ceiling after the first failure.
+				w.limit = max(1, min(w.limit, largePartLimit)/2)
 				w.clean = 0
 				w.epoch++
 			}
-		case accepted && w.limit < uploadPoolSize:
+		case accepted && w.limit < UploadThreads:
 			w.clean = min(w.clean+1, uploadRecoveryAcks)
 			if w.clean == uploadRecoveryAcks && w.active == w.limit {
 				w.limit++

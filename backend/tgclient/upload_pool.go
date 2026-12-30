@@ -5,21 +5,30 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gotd/td/constant"
 	"github.com/gotd/td/pool"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 )
 
-// gotd reserves a connection for a whole RPC. Keep the previous four
-// upload connections independent of playback. More sockets can increase
-// contention even when every part is acknowledged successfully.
-const uploadPoolSize = 4
+const (
+	largePartLimit    = 4
+	pipelinedPartSize = uploader.MaximumPartSize / 2
+)
+
+// gotd sends small files serially. For known big files, use smaller parts
+// only when they fit Telegram's part budget. Never change size mid-upload.
+func uploadPartSize(total int64) int {
+	if total > constant.UploadMaxSmallSize && total <= constant.UploadMaxParts*pipelinedPartSize {
+		return pipelinedPartSize
+	}
+	return uploader.MaximumPartSize
+}
 
 // One lazy upload pool per live client. gotd dials on demand in Invoke.
 type uploadPool struct {
-	open    func(int64) (telegram.CloseInvoker, error)
-	primary uploader.Client
+	open func(int64) (telegram.CloseInvoker, error)
 
 	mu      sync.Mutex
 	current *uploadConnections
@@ -35,6 +44,8 @@ type uploadConnections struct {
 
 const uploadPoolIdle = time.Minute
 
+// A pooled socket carries one request until Telegram replies. All file bytes
+// stay off the primary connection, including when opening a pool fails.
 func (p *uploadPool) borrow() (*uploadConnections, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -42,7 +53,7 @@ func (p *uploadPool) borrow() (*uploadConnections, error) {
 		return nil, pool.ErrConnDead
 	}
 	if p.current == nil {
-		invoker, err := p.open(uploadPoolSize)
+		invoker, err := p.open(UploadThreads)
 		if err != nil {
 			return nil, err
 		}
@@ -66,10 +77,7 @@ func (p *uploadPool) run(ctx context.Context, action func(uploader.Client) error
 	}
 	group, err := p.borrow()
 	if err != nil {
-		if err == pool.ErrConnDead || p.primary == nil {
-			return err
-		}
-		return action(p.primary)
+		return err
 	}
 	defer func() { p.release(group, ctx.Err() != nil) }()
 	return action(group.api)
@@ -123,20 +131,24 @@ func (p *uploadPool) close() {
 	_ = group.Close()
 }
 
-func (g *Gotd) uploadPartClient() *retryingUploadClient {
+func (g *Gotd) uploadPartClient(partSize int) *retryingUploadClient {
+	limit := largePartLimit
+	if partSize == pipelinedPartSize {
+		limit = UploadThreads
+	}
 	return &retryingUploadClient{
 		policy: DefaultUploadNetworkRetryPolicy(),
+		limit:  limit,
 		window: &g.uploadWindow,
+		writes: g.writes,
 		run: func(ctx context.Context, action func(uploader.Client) error) error {
-			return g.writes.Do(ctx, writeClassUploadPart, func() error {
-				if err := g.conn.acquire(ctx); err != nil {
-					return normalizeError(err)
-				}
-				g.mu.Lock()
-				uploads := g.uploads
-				g.mu.Unlock()
-				return normalizeError(uploads.run(ctx, action))
-			})
+			if err := g.conn.acquire(ctx); err != nil {
+				return normalizeError(err)
+			}
+			g.mu.Lock()
+			uploads := g.uploads
+			g.mu.Unlock()
+			return normalizeError(uploads.run(ctx, action))
 		},
 	}
 }
