@@ -14,6 +14,7 @@ import { sidebarState } from '../ui/sidebar/sidebar-store';
 import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { state } from '../state';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
+import { isShareCopy, offerShare } from './share-sheet';
 import { downloadRunBusy, onDownloadRunIdle, tryBeginDownloadRun } from './download-run';
 import { backendErrorNotice } from './errors';
 import { openEncryptionPasswordModal } from './modals/encryption-password';
@@ -43,8 +44,10 @@ function recordCompleted(job: ResumableDownload, location?: string): void {
     const id = transferId(job);
     pushTransferStart({ id, direction: 'down', name: job.name, total: job.totalBytes });
     updateTransferProgress({ id, direction: 'down', progress: 100, bytes: job.totalBytes, total: job.totalBytes });
+    const share = isShareCopy(job.savedPath);
     if (location) setTransferNote({ id, direction: 'down', note: `Saved to ${location}` });
-    if (isIOSPlatform() && job.savedPath) rememberDownloadSharePath(`xfer:down:${id}`, job.savedPath);
+    else if (share) setTransferNote({ id, direction: 'down', note: 'Ready to share' });
+    if ((isIOSPlatform() || share) && job.savedPath) rememberDownloadSharePath(`xfer:down:${id}`, job.savedPath);
     markTransferDone({ id, direction: 'down' });
     resumableDownloads.update((jobs) => jobs.filter((entry) => entry.jobId !== job.jobId));
 }
@@ -55,7 +58,9 @@ async function finishRecoveredDownload(job: ResumableDownload): Promise<void> {
     exporting.add(job.jobId);
     try {
         let location = '';
-        if (isAndroidPlatform()) {
+        // A share that was interrupted must not turn into a save to Downloads.
+        const share = isShareCopy(job.savedPath);
+        if (isAndroidPlatform() && !share) {
             if (!canSaveToDownloads()) return;
             if (!job.savedPath) return;
             location = await saveToDownloads(job.savedPath, job.jobId);
@@ -64,7 +69,9 @@ async function finishRecoveredDownload(job: ResumableDownload): Promise<void> {
         if (activeChannelId !== job.channelId) return;
         const result = await discardResumableDownload(job.channelId, job.jobId);
         if (!result.ok) throw result.error;
-        if (activeChannelId === job.channelId) recordCompleted(job, location || undefined);
+        if (activeChannelId !== job.channelId) return;
+        recordCompleted(job, location || undefined);
+        if (share) void offerShare([job.savedPath], true);
     } catch (error) {
         // Keep the completed job for another attempt. Android's native receipt
         // prevents a second public copy if the first callback was lost.

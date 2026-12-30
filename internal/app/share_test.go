@@ -215,7 +215,7 @@ func TestDownloadsDirFallsBackToTheDataDirectory(t *testing.T) {
 	}
 }
 
-func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
+func TestShareFilesOnlySharesSandboxFiles(t *testing.T) {
 	root := t.TempDir()
 	datadir.Set(root)
 	t.Cleanup(func() { datadir.Set("") })
@@ -225,16 +225,6 @@ func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
 	}
 	app := &App{}
 
-	outside := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outside, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if res := app.ShareFile(outside); res.OK || res.Error.Code != OperationCodePermissionDenied {
-		t.Fatalf("outside path: got %+v, want permission_denied", res)
-	}
-	if res := app.ShareFile(filepath.Join(base, "Downloads", "missing.txt")); res.OK || res.Error.Code != OperationCodeNotFound {
-		t.Fatalf("missing file: got %+v, want not_found", res)
-	}
 	inside := filepath.Join(base, "Downloads", "plan.pdf")
 	if err := os.MkdirAll(filepath.Dir(inside), 0o700); err != nil {
 		t.Fatal(err)
@@ -242,9 +232,19 @@ func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
 	if err := os.WriteFile(inside, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := app.ShareFiles([]string{inside, outside}); res.OK || res.Error.Code != OperationCodePermissionDenied {
+		t.Fatalf("outside path: got %+v, want permission_denied", res)
+	}
+	if res := app.ShareFiles([]string{inside, filepath.Join(base, "Downloads", "missing.txt")}); res.OK || res.Error.Code != OperationCodeNotFound {
+		t.Fatalf("missing file: got %+v, want not_found", res)
+	}
 	// Desktop has no share sheet, so a valid path still fails, but only at
 	// the native step: the code is the generic failure, not a denial.
-	if res := app.ShareFile(inside); res.OK || res.Error.Code != OperationCodeFailed {
+	if res := app.ShareFiles([]string{inside}); res.OK || res.Error.Code != OperationCodeFailed {
 		t.Fatalf("desktop share: got %+v, want operation_failed", res)
 	}
 }
@@ -261,7 +261,13 @@ func TestSharedCopiesKeepTheirNameAndExpire(t *testing.T) {
 		if filepath.Base(path) != "plan.pdf" || !under(filepath.Dir(filepath.Dir(path)), path) {
 			t.Fatalf("share path = %q", path)
 		}
+		if !isShareCopy(path) {
+			t.Errorf("%q is not recognized as a share copy", path)
+		}
 		paths = append(paths, path)
+	}
+	if downloads, err := downloadsDir(); err != nil || isShareCopy(filepath.Join(downloads, "plan.pdf")) {
+		t.Errorf("an ordinary download counts as a share copy (err %v)", err)
 	}
 	old, fresh, paused := paths[0], paths[1], paths[2]
 	now := time.Now()

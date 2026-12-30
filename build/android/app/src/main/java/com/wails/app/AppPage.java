@@ -18,7 +18,8 @@ final class AppPage {
             "invokeAsync", "pickFolder", "materializeFiles", "releaseFiles",
             "photoBackupAccess", "requestPhotoBackupAccess", "photoBackupPolicyStatus",
             "pickPhotoBackupFolder", "listPhotoBackupAssets", "materializePhotoBackupAsset",
-            "releasePhotoBackupAsset", "saveToDownloads", "postNotification", "foregroundService",
+            "releasePhotoBackupAsset", "saveToDownloads", "shareFiles", "postNotification",
+            "foregroundService",
     };
 
     private AppPage() {}

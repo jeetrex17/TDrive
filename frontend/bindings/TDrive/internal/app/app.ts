@@ -659,21 +659,23 @@ export function SetPhotoBackupPolicy(policy: $models.PhotoBackupPolicy): $Cancel
 }
 
 /**
- * ShareDriveFile fetches a drive file into private storage and opens the phone's
- * share sheet on it, without leaving a copy in the user's Downloads. It uses the
- * same serialized, cancellable slot as DownloadFile. Desktop reports unsupported.
+ * ShareDriveFile fetches a drive file into private storage for the phone's share
+ * sheet, without leaving a copy in the user's Downloads. The caller opens the
+ * sheet, so that several files share one and a sheet that fails to open is not
+ * silent. It uses the same serialized, cancellable slot as DownloadFile. Desktop
+ * reports unsupported.
  */
 export function ShareDriveFile(channelID: number, msgID: number, TgMsgID: number, requestID: string): $CancellablePromise<$models.DownloadResult> {
     return $Call.ByID(4182229259, channelID, msgID, TgMsgID, requestID);
 }
 
 /**
- * ShareFile opens the platform share sheet for a file TDrive wrote itself.
- * Anything outside the folders it owns is refused so the webview cannot hand
- * arbitrary files to other apps. Desktop reports unsupported.
+ * ShareFiles opens one share sheet for files TDrive wrote itself. Anything
+ * outside the folders it owns is refused so the webview cannot hand arbitrary
+ * files to other apps. iOS only: Android's host opens its own chooser.
  */
-export function ShareFile(path: string): $CancellablePromise<$models.OperationResult> {
-    return $Call.ByID(820449561, path);
+export function ShareFiles(paths: string[] | null): $CancellablePromise<$models.OperationResult> {
+    return $Call.ByID(1707108830, paths);
 }
 
 export function StartQRLogin(attemptID: string): $CancellablePromise<void> {

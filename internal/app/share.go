@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,6 +114,12 @@ func chooseSharePath(name string) (string, error) {
 	return filepath.Join(dir, filepath.Base(name)), nil
 }
 
+// isShareCopy reports whether path was fetched only to be shared.
+func isShareCopy(path string) bool {
+	root, err := shareStageDir()
+	return err == nil && under(root, path)
+}
+
 // pruneSharedFiles removes shared copies past their retention. An empty folder
 // is the destination of a paused download and is left for its resume.
 func pruneSharedFiles(now time.Time) {
@@ -150,30 +155,23 @@ func under(root, path string) bool {
 	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// ShareFile opens the platform share sheet for a file TDrive wrote itself.
-// Anything outside the folders it owns is refused so the webview cannot hand
-// arbitrary files to other apps. Desktop reports unsupported.
-func (a *App) ShareFile(path string) OperationResult {
+// ShareFiles opens one share sheet for files TDrive wrote itself. Anything
+// outside the folders it owns is refused so the webview cannot hand arbitrary
+// files to other apps. iOS only: Android's host opens its own chooser.
+func (a *App) ShareFiles(paths []string) OperationResult {
 	base, err := datadir.Dir()
 	if err != nil {
 		return operationFailure(err)
 	}
-	clean := filepath.Clean(path)
-	if !under(base, clean) && !under(visibleStorageDir(), clean) {
-		return operationFailure(fmt.Errorf("%w: only files TDrive saved itself can be shared", fs.ErrPermission))
+	files := make([]string, len(paths))
+	for i, path := range paths {
+		files[i] = filepath.Clean(path)
+		if !under(base, files[i]) && !under(visibleStorageDir(), files[i]) {
+			return operationFailure(fmt.Errorf("%w: only files TDrive saved itself can be shared", fs.ErrPermission))
+		}
+		if _, err := os.Stat(files[i]); err != nil {
+			return operationFailure(err)
+		}
 	}
-	if _, err := os.Stat(clean); err != nil {
-		return operationFailure(err)
-	}
-	if err := shareFileNative(clean); err != nil {
-		return operationFailure(err)
-	}
-	return operationSuccess()
-}
-
-// fileURL renders a sandbox path as the file URL both share sheets accept.
-//
-//lint:ignore U1000 called only from mobile.go, behind //go:build ios || android.
-func fileURL(path string) string {
-	return (&url.URL{Scheme: "file", Path: path}).String()
+	return operationFailure(shareFilesNative(files))
 }

@@ -5,9 +5,10 @@
 // hover popover via pushTransferStart/updateTransferProgress/markTransferDone.
 // Completed transfers stay in the bell's "Recent" panel until cleared.
 
-import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
-import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, shareDriveFile, shareFile, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type FileDownloadQueueItem, type UploadTransfer } from '../state';
+import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, shareDriveFile, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
+import { notifyShareFailed, offerShare, openShareSheet } from './share-sheet';
 import { activeTab, downloadSharePaths, forgetDownloadSharePath, rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
 import { failureDetail } from '../ui/modals/failed-upload-copy';
@@ -269,10 +270,10 @@ async function startNextDownload() {
         }
 
         if (result.result.ok) {
-            finalizeDownload(next.key, 'done');
+            finalizeDownload(next.key, 'done', result.savedPath);
             let saved = true;
-            if (next.kind === 'file' && next.share) {
-                // The sheet cannot open over another app, so the row offers it again.
+            if (isShare(next)) {
+                // The row can open the sheet again, long after this one closes.
                 rememberDownloadSharePath(transferKey('down', next.key), result.savedPath);
                 setTransferNote({ id: next.key, direction: 'down', note: 'Ready to share' });
             } else if (isMobilePlatform()) saved = await announceMobileDownload(next, result.savedPath, result.jobId);
@@ -310,13 +311,23 @@ async function startNextDownload() {
 }
 
 export function enqueueDownload(id: unknown, name: unknown, size: unknown, sourceChannelId?: unknown) {
-    enqueueFile(id, name, size, sourceChannelId, false);
+    const item = fileDownload(id, name, size, sourceChannelId, false);
+    if (!item) return;
+    sharedKeys.delete(item.key);
+    enqueueDownloadItem(item);
 }
 
 const isShare = (item: DownloadQueueItem) => item.kind === 'file' && item.share === true;
-const shareToastId = (key: string) => `share:${key}`;
 // Rows whose last run was a share, so their Retry shares rather than saves.
 const sharedKeys = new Set<string>();
+
+/** Files asked for together arrive one by one and leave in a single sheet. */
+interface ShareBatch {
+    toastId: string;
+    waiting: number;
+    paths: string[];
+}
+const shareBatches = new Map<string, ShareBatch>();
 
 /**
  * Opens the phone's share sheet for a drive file. A copy this session already
@@ -328,22 +339,53 @@ export async function shareFromDrive(id: unknown, name: unknown, size: unknown, 
     const transferId = transferKey('down', downloadQueueKey('file', channelId, String(Number(id))));
     const path = get(downloadSharePaths).get(transferId);
     if (path) {
-        try {
-            if ((await shareFile(path)).ok) return;
-        } catch (error) {
-            console.error('Could not share the saved copy:', error);
+        const result = await openShareSheet([path]);
+        if (result.ok) return;
+        if (result.error.code !== 'not_found') {
+            notifyShareFailed(result.error);
+            return;
         }
         // Deleted from Files, or past its retention: fetch it again.
         forgetDownloadSharePath(transferId);
     }
-    enqueueFile(id, name, size, channelId, true);
+    shareFilesFromDrive([{ id, name, size, channelId }]);
 }
 
-function enqueueFile(id: unknown, name: unknown, size: unknown, sourceChannelId: unknown, share: boolean) {
+/** Fetches every file, then opens one share sheet for the ones that arrived. */
+export function shareFilesFromDrive(files: readonly { id: unknown; name: unknown; size: unknown; channelId: unknown }[]): void {
+    const items = files.flatMap((file) => {
+        const item = fileDownload(file.id, file.name, file.size, file.channelId, true);
+        // A share that is already on its way has its own notice and its own sheet.
+        return item && !shareBatches.has(item.key) ? [item] : [];
+    });
+    if (!items.length) return;
+    const label = items.length === 1 ? items[0].name : `${items.length} files`;
+    const batch: ShareBatch = { toastId: `share:${items[0].key}`, waiting: items.length, paths: [] };
+    for (const item of items) {
+        sharedKeys.add(item.key);
+        shareBatches.set(item.key, batch);
+    }
+    notify({ id: batch.toastId, level: 'info', title: `Preparing ${label} to share`, spinner: true, history: false });
+    items.forEach(enqueueDownloadItem);
+}
+
+/** One file of a share has arrived, or with no path, will not. */
+function settleShare(key: string, path: string): void {
+    const batch = shareBatches.get(key);
+    if (!batch) return;
+    shareBatches.delete(key);
+    if (path) batch.paths.push(path);
+    batch.waiting -= 1;
+    if (batch.waiting > 0) return;
+    dismissNotification(batch.toastId);
+    if (batch.paths.length) void offerShare(batch.paths);
+}
+
+function fileDownload(id: unknown, name: unknown, size: unknown, sourceChannelId: unknown, share: boolean): FileDownloadQueueItem | null {
     const downloadId = Number(id);
-    if (!Number.isSafeInteger(downloadId) || downloadId <= 0) return;
+    if (!Number.isSafeInteger(downloadId) || downloadId <= 0) return null;
     const channelId = downloadChannelId(sourceChannelId);
-    if (channelId === null) return;
+    if (channelId === null) return null;
     const label = String(name || "Download");
     const key = downloadQueueKey('file', channelId, String(downloadId));
     const running = state.downloadQueue.find((entry) => entry.key === key);
@@ -351,15 +393,9 @@ function enqueueFile(id: unknown, name: unknown, size: unknown, sourceChannelId:
     // way round, would quietly drop what was asked for first.
     if (running && isShare(running) !== share) {
         notify({ level: 'info', title: `${label} is already on its way`, body: 'Try again when it finishes.' });
-        return;
+        return null;
     }
-    if (share) {
-        sharedKeys.add(key);
-        notify({ id: shareToastId(key), level: 'info', title: `Preparing ${label} to share`, spinner: true, history: false });
-    } else {
-        sharedKeys.delete(key);
-    }
-    enqueueDownloadItem({
+    return {
         key,
         ...(share ? { share: true as const } : {}),
         channelId,
@@ -373,7 +409,7 @@ function enqueueFile(id: unknown, name: unknown, size: unknown, sourceChannelId:
         bytesTotal: Number(size) || 0,
         filesCompleted: 0,
         filesTotal: 1,
-    });
+    };
 }
 
 export function enqueueFolderDownload(id: unknown, name: unknown, size: unknown = 0, sourceChannelId?: unknown) {
@@ -418,13 +454,16 @@ function replaceDownloadItem(key: string, update: (item: DownloadQueueItem) => D
     state.downloadQueue = state.downloadQueue.map((item) => item.key === key ? update(item) : item);
 }
 
-function finalizeDownload(key: string, status: 'done' | 'failed' | 'canceled'): void {
+function finalizeDownload(key: string, status: 'done' | 'failed' | 'canceled', savedPath = ''): void {
     // The bell owns the bounded terminal history. Keep the scheduler limited
     // to queued and active jobs by removing a job only after that finalization.
     markTransferDone({ id: key, direction: 'down', status });
-    if (sharedKeys.has(key)) dismissNotification(shareToastId(key));
     state.downloadQueue = state.downloadQueue.filter((item) => item.key !== key);
+    settleShare(key, savedPath);
 }
+
+/** Failure notices that repeat a row in Transfers. */
+const problemNotices = new Set<string>();
 
 // Surface the backend's display message because the terminal bell row carries
 // only status, not the reason the download failed.
@@ -434,8 +473,10 @@ function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | 
     const title = share ? `Couldn't share ${item.name}` : desktopText('Couldn\'t download {name}', { name: item.name });
     // The row keeps the reason; the toast is the transient copy of it.
     if (reason) setTransferNote({ id: item.key, direction: 'down', note: reason });
+    // Transfers already shows the row, its reason and its Retry.
+    const onScreen = isMobilePlatform() && get(activeTab) === 'transfers';
     if (typeof error !== 'string' && error.code === 'already_exists') {
-        notify({
+        if (!onScreen) notify({
             level: 'warning',
             title: item.kind === 'folder' ? desktopText('Folder already exists') : desktopText('File already exists'),
             body: reason,
@@ -454,12 +495,15 @@ function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | 
         action: retryTransferAction(transferKey('down', item.key)),
     }).catch(() => undefined);
 
+    if (onScreen) return;
+
     // The fields are read out now rather than closed over: finalizeDownload
     // drops the item from the queue right after this, and a Retry that
     // referenced a removed entry would do nothing.
     const { kind, id, name, size, channelId } = item;
     const toastId = `download-retry:${item.key}`;
     notify({
+        onRemoved: () => problemNotices.delete(toastId),
         id: toastId,
         level: 'error',
         title,
@@ -474,10 +518,12 @@ function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | 
             run: oneShot(() => {
                 dismissNotification(toastId);
                 if (kind === 'folder') enqueueFolderDownload(id, name, size, channelId);
-                else enqueueFile(id, name, size, channelId, share);
+                else if (share) shareFilesFromDrive([{ id, name, size, channelId }]);
+                else enqueueDownload(id, name, size, channelId);
             }),
         },
     });
+    problemNotices.add(toastId);
 }
 
 /**
@@ -499,7 +545,10 @@ export function downloadRetryFor(transfer: TransferEvent): (() => void) | undefi
     const parsed = parseDownloadQueueKey(key);
     if (parsed?.kind === 'file') {
         const id = Number(parsed.id);
-        return Number.isFinite(id) ? () => enqueueFile(id, name, total, parsed.channelId, sharedKeys.has(key)) : undefined;
+        if (!Number.isFinite(id)) return undefined;
+        return () => sharedKeys.has(key)
+            ? shareFilesFromDrive([{ id, name, size: total, channelId: parsed.channelId }])
+            : enqueueDownload(id, name, total, parsed.channelId);
     }
     if (parsed?.kind === 'folder') return () => enqueueFolderDownload(parsed.id, name, total, parsed.channelId);
     return undefined;
@@ -1742,7 +1791,8 @@ function showFailedUploadNotice(payload: FailedUploadsPayload, body: string, gen
     if (isMobilePlatform() && get(activeTab) === 'transfers') return;
     const retry = isMobilePlatform() && canRetryAll(payload);
     const only = payload.paths.length === 1 ? payload.failures[0] : null;
-    notify({
+    const id = notify({
+        onRemoved: () => problemNotices.delete(id),
         // The failed batch row and its report keep this; history needs no third copy.
         level: 'error', title: desktopText('Upload failed'), history: false,
         // A phone's notice is small; Transfers and Review have the full sentence.
@@ -1755,6 +1805,7 @@ function showFailedUploadNotice(payload: FailedUploadsPayload, body: string, gen
             else reviewFailedUploads(payload);
         } },
     });
+    problemNotices.add(id);
 }
 
 /**
@@ -1922,6 +1973,10 @@ export function activateTransferSurfaces(): () => void {
     // the host hands back paths directly. Torn down with the rest.
     transferUnsubscribers.push(activateFileSelectionProgress());
     transferUnsubscribers.push(onDownloadRunIdle(() => { void startNextDownload(); }));
+    // Opening Transfers answers these: the rows under them say the same thing.
+    transferUnsubscribers.push(activeTab.subscribe((tab) => {
+        if (tab === 'transfers') for (const id of [...problemNotices]) dismissNotification(id);
+    }));
     // The log outlives the app. The queue above it is deliberately not stored
     // alongside: every job in it already has a bell row whose key carries the
     // drive, the kind and the message id, which is everything enqueueDownload

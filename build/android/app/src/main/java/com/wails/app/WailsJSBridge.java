@@ -1,6 +1,7 @@
 package com.wails.app;
 
 import android.util.Log;
+import java.io.FileNotFoundException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.content.Context;
@@ -66,6 +67,7 @@ public class WailsJSBridge {
             case "materializePhotoBackupAsset": materializePhotoBackupAsset(first, second); break;
             case "releasePhotoBackupAsset": releasePhotoBackupAsset(first, second); break;
             case "saveToDownloads": saveToDownloads(first, second); break;
+            case "shareFiles": shareFiles(first, second); break;
             case "postNotification": postNotification(first, second); break;
             case "foregroundService": foregroundService(first, second); break;
             default: Log.w(TAG, "Unknown bridge method: " + method);
@@ -263,6 +265,34 @@ public class WailsJSBridge {
             return;
         }
         activity.saveToDownloads(callbackId, json);
+    }
+
+    /**
+     * Open one share chooser for files TDrive fetched into its sandbox. Answers
+     * "" once the chooser is up, "not_found" when a copy has been removed, or
+     * the reason it could not open.
+     *
+     * Called from JavaScript: wails.shareFiles(callbackId, json)
+     * with json ["/data/.../files/TDrive/Downloads/.shared/1/plan.pdf"].
+     */
+    public void shareFiles(final String callbackId, final String json) {
+        final MainActivity activity = activity();
+        if (activity == null) {
+            sendCallback(callbackId, null, "sharing is not available right now");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                FileShare.open(activity, new JSONArray(json));
+                sendCallback(callbackId, "", null);
+            } catch (FileNotFoundException e) {
+                sendCallback(callbackId, null, "not_found");
+            } catch (Exception e) {
+                Log.e(TAG, "share failed", e);
+                String why = e.getMessage();
+                sendCallback(callbackId, null, why == null || why.isEmpty() ? "could not open the share sheet" : why);
+            }
+        });
     }
 
     /**

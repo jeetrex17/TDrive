@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
     setTransferNote: vi.fn(),
     canSaveToDownloads: vi.fn(() => true),
     saveToDownloads: vi.fn(async () => 'Download/plan.pdf'),
+    callBridge: vi.fn(async () => ''),
+    tab: 'files',
     rememberDownloadSharePath: vi.fn(),
     forgetDownloadSharePath: vi.fn(),
     dismissNotification: vi.fn(),
@@ -30,7 +32,7 @@ const bindings = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     DownloadFolder: vi.fn(),
     ShareDriveFile: vi.fn(),
-    ShareFile: vi.fn(async () => ({ ok: true })),
+    ShareFiles: vi.fn(async () => ({ ok: true })),
     DiscardResumableDownload: vi.fn(async () => ({ ok: true })),
     ListResumableDownloads: vi.fn(async () => ({ result: { ok: true }, jobs: [] })),
     SelectFiles: vi.fn(async () => []),
@@ -45,7 +47,9 @@ vi.mock('./android-downloads', () => ({
     canSaveToDownloads: mocks.canSaveToDownloads,
     saveToDownloads: mocks.saveToDownloads,
 }));
+vi.mock('./android-bridge', () => ({ callBridge: mocks.callBridge }));
 vi.mock('../ui/mobile/mobile-shell-store', () => ({
+    activeTab: { subscribe: (run: (tab: string) => void) => { run(mocks.tab); return () => {}; } },
     rememberDownloadSharePath: mocks.rememberDownloadSharePath,
     forgetDownloadSharePath: mocks.forgetDownloadSharePath,
     downloadSharePaths: { subscribe: (run: (paths: Map<string, string>) => void) => { run(mocks.sharePaths); return () => {}; } },
@@ -97,6 +101,7 @@ function lastNote(): string {
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.android = false;
+    mocks.tab = 'files';
     mocks.sharePaths = new Map();
     bindings.ShareDriveFile.mockResolvedValue(success('/sandbox/Downloads/.shared/1/plan.pdf', 'job-7'));
     mocks.canSaveToDownloads.mockReturnValue(true);
@@ -217,16 +222,23 @@ describe('sharing from the drive', () => {
         expect(mocks.saveToDownloads).not.toHaveBeenCalled();
         expect(mocks.rememberDownloadSharePath).toHaveBeenCalledWith('xfer:down:file:202:42', '/sandbox/Downloads/.shared/1/plan.pdf');
         expect(mocks.dismissNotification).toHaveBeenCalledWith('share:file:202:42');
+        expect(mocks.callBridge).toHaveBeenCalledWith('shareFiles', ['["/sandbox/Downloads/.shared/1/plan.pdf"]'], expect.any(String));
     });
 
     it('reuses a copy it still has, and fetches again once that copy is gone', async () => {
         mocks.sharePaths.set('xfer:down:file:101:42', '/sandbox/plan.pdf');
         const mod = await loadModule();
         await mod.shareFromDrive(42, 'plan.pdf', 10);
-        expect(bindings.ShareFile).toHaveBeenCalledWith('/sandbox/plan.pdf');
+        expect(bindings.ShareFiles).toHaveBeenCalledWith(['/sandbox/plan.pdf']);
         expect(bindings.ShareDriveFile).not.toHaveBeenCalled();
 
-        bindings.ShareFile.mockResolvedValueOnce({ ok: false, error: { code: 'not_found', message: 'gone' } } as never);
+        // A sheet that would not open is not a reason to download it all again.
+        bindings.ShareFiles.mockResolvedValueOnce({ ok: false, error: { code: 'operation_failed', message: 'x' } } as never);
+        await mod.shareFromDrive(42, 'plan.pdf', 10);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't open the share sheet" }));
+        expect(bindings.ShareDriveFile).not.toHaveBeenCalled();
+
+        bindings.ShareFiles.mockResolvedValueOnce({ ok: false, error: { code: 'not_found', message: 'gone' } } as never);
         await mod.shareFromDrive(42, 'plan.pdf', 10);
         await vi.waitFor(() => expect(bindings.ShareDriveFile).toHaveBeenCalledOnce());
         expect(mocks.forgetDownloadSharePath).toHaveBeenCalledWith('xfer:down:file:101:42');
@@ -253,5 +265,44 @@ describe('sharing from the drive', () => {
         await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
             level: 'error', title: "Couldn't share plan.pdf", body: 'Telegram is not reachable right now. Try again.', action: undefined,
         })));
+    });
+
+    it('leaves a failure to its row when Transfers is on screen', async () => {
+        mocks.tab = 'transfers';
+        bindings.DownloadFile.mockResolvedValue({ result: { ok: false, error: { code: 'network_unavailable', message: 'x' } }, saved_path: '', job_id: '' });
+        const mod = await loadModule();
+        mod.enqueueDownload(42, 'plan.pdf', 10);
+
+        await vi.waitFor(() => expect(lastNote()).toBe('Telegram is not reachable right now. Try again.'));
+        expect(mocks.notify).not.toHaveBeenCalled();
+    });
+
+    it('sends several files in one sheet, without the ones that failed', async () => {
+        bindings.ShareDriveFile.mockImplementation(async (_channel: number, id: number) => id === 2
+            ? { result: { ok: false, error: { code: 'network_unavailable', message: 'x' } }, saved_path: '', job_id: '' }
+            : success(`/sandbox/Downloads/.shared/${id}/f${id}.pdf`));
+        const mod = await loadModule();
+        // The queue moves on when a run ends, which the mounted surfaces listen for.
+        const deactivate = mod.activateTransferSurfaces();
+        mod.shareFilesFromDrive([1, 2, 3].map((id) => ({ id, name: `f${id}.pdf`, size: 1, channelId: 101 })));
+
+        await vi.waitFor(() => expect(bindings.ShareFiles).toHaveBeenCalledExactlyOnceWith(
+            ['/sandbox/Downloads/.shared/1/f1.pdf', '/sandbox/Downloads/.shared/3/f3.pdf'],
+        ));
+        expect(mocks.notify.mock.calls.filter(([notice]) => notice.spinner)).toHaveLength(1);
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't share f2.pdf" }));
+        deactivate();
+    });
+
+    it('says so when the sheet does not open, and offers it again', async () => {
+        bindings.ShareFiles.mockResolvedValueOnce({ ok: false, error: { code: 'operation_failed', message: 'x' } } as never);
+        const mod = await loadModule();
+        await mod.shareFromDrive(42, 'plan.pdf', 10);
+
+        const failed = () => mocks.notify.mock.calls.map(([notice]) => notice).find((notice) => notice.title === "Couldn't open the share sheet");
+        await vi.waitFor(() => expect(failed()?.action.label).toBe('Share'));
+        failed().action.run();
+        await vi.waitFor(() => expect(bindings.ShareFiles).toHaveBeenCalledTimes(2));
+        expect(bindings.ShareDriveFile).toHaveBeenCalledOnce();
     });
 });
