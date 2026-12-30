@@ -165,6 +165,12 @@ Svelte components render stores and invoke typed callbacks. The
 [`frontend/src/api.ts`](../../frontend/src/api.ts) is the public frontend API;
 its domain adapters wrap generated bindings. The
 [`gateway`](../../frontend/src/api/gateway.ts) preserves bridge rejection causes.
+On Android, [`AppPage`](../../build/android/app/src/main/java/com/wails/app/AppPage.java)
+limits the native bridge to the main frame of TDrive's own page. `window.wails`
+is a script over an origin-checked message channel, not `addJavascriptInterface`,
+and runtime calls over HTTP are refused. A new bridge method must be added to
+both `AppPage.ASYNC_METHODS` and `WailsJSBridge.dispatch`. Links to other sites
+open in the browser on both phones and never load in the app's webview.
 [`internal/app/operation.go`](../../internal/app/operation.go) separates stable operation error
 codes from display messages. Branch on codes, never translated error text.
 Some APIs have different result shapes; inspect the adapter before assuming

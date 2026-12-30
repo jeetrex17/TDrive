@@ -77,8 +77,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "WailsActivity";
     private static final boolean DEBUG = BuildConfig.DEBUG;
-    private static final String WAILS_SCHEME = "https";
-    private static final String WAILS_HOST = "wails.localhost";
+    private static final String WAILS_SCHEME = AppPage.SCHEME;
+    private static final String WAILS_HOST = AppPage.HOST;
     private static final int FILE_PICKER_REQUEST = 7001;
     /**
      * How many picked documents are copied out of the picker at once. Four
@@ -256,6 +256,16 @@ public class MainActivity extends AppCompatActivity {
 
         // Set up WebView client to intercept requests
         webView.setWebViewClient(new WebViewClient() {
+            // The String overload is the one every supported Android version
+            // reaches. It sees links in frames and window.open as well.
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (AppPage.owns(url)) return false;
+                if (AppPage.opensOutside(url)) bridge.openURL(url);
+                return true;
+            }
+
             @Nullable
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -267,6 +277,10 @@ public class MainActivity extends AppCompatActivity {
                     // full URL including the query string, because
                     // WebViewAssetLoader.PathHandler strips query params
                     String path = request.getUrl().getPath();
+                    if (AppPage.isRuntimeCall(path)) {
+                        return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                                new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
+                    }
                     if (path != null && path.startsWith("/wails/")) {
                         String fullPath = path;
                         String query = request.getUrl().getQuery();
@@ -279,7 +293,6 @@ public class MainActivity extends AppCompatActivity {
                         if (data != null && data.length > 0) {
                             java.io.InputStream inputStream = new java.io.ByteArrayInputStream(data);
                             java.util.Map<String, String> headers = new java.util.HashMap<>();
-                            headers.put("Access-Control-Allow-Origin", "*");
                             headers.put("Cache-Control", "no-cache");
                             headers.put("Content-Type", "application/json");
 
@@ -328,11 +341,10 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // Add JavaScript interface for Go communication
+        // addJavascriptInterface would hand the backend to every page and frame.
+        // These channels exist only on TDrive's page and name their sender.
         jsBridge = new WailsJSBridge(bridge, webView);
-        webView.addJavascriptInterface(jsBridge, "wails");
-        // Unlike addJavascriptInterface, this channel verifies the sender's
-        // origin and main frame before granting control of device settings.
+        installHostChannel();
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "tdrivePlayer",
                     java.util.Collections.singleton(WAILS_SCHEME + "://" + WAILS_HOST),
@@ -352,6 +364,25 @@ public class MainActivity extends AppCompatActivity {
 
 
         registerBackHandler();
+    }
+
+    /**
+     * Connects window.wails to the host. A WebView without these two features is
+     * older than the frontend's own browser baseline, so there is no fallback to
+     * the unchecked interface.
+     */
+    private void installHostChannel() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            Log.e(TAG, "Android System WebView is too old to run TDrive");
+            return;
+        }
+        java.util.Set<String> origins = java.util.Collections.singleton(AppPage.ORIGIN);
+        WebViewCompat.addWebMessageListener(webView, AppPage.CHANNEL, origins,
+                (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                    if (isMainFrame && AppPage.owns(sourceOrigin.toString())) jsBridge.receive(message.getData());
+                });
+        WebViewCompat.addDocumentStartJavaScript(webView, AppPage.bridgeScript(), origins);
     }
 
     /**
