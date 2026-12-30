@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"TDrive/backend/datadir"
 
@@ -79,6 +80,61 @@ func (a *App) chooseDownloadDir(defaultName string) (string, error) {
 		CanChooseDirectories(true).
 		SetTitle(fmt.Sprintf("Choose where to save %q", defaultName)).
 		PromptForSingleSelection()
+}
+
+// shareRetention is how long a file fetched only to be shared is kept. The app
+// it was sent to may still be reading it well after the share sheet closes.
+const shareRetention = 24 * time.Hour
+
+// shareStageDir holds files fetched only to be shared. It sits inside the
+// Downloads folder Android's FileProvider already exports, and on iOS stays out
+// of the Documents folder the Files app lists.
+func shareStageDir() (string, error) {
+	base, err := datadir.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "Downloads", ".shared"), nil
+}
+
+// chooseSharePath gives each share a folder of its own, so the recipient sees
+// the file's real name rather than a numbered duplicate.
+func chooseSharePath(name string) (string, error) {
+	pruneSharedFiles(time.Now())
+	root, err := shareStageDir()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(root, "")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.Base(name)), nil
+}
+
+// pruneSharedFiles removes shared copies past their retention. An empty folder
+// is the destination of a paused download and is left for its resume.
+func pruneSharedFiles(now time.Time) {
+	root, err := shareStageDir()
+	if err != nil {
+		return
+	}
+	files, err := filepath.Glob(filepath.Join(root, "*", "*"))
+	if err != nil {
+		return
+	}
+	for _, file := range files {
+		info, err := os.Lstat(file)
+		if err != nil || now.Sub(info.ModTime()) < shareRetention {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+			fmt.Printf("Warning: could not remove an old shared copy: %v\n", err)
+		}
+	}
 }
 
 // under reports whether path is a file somewhere below root. The root itself

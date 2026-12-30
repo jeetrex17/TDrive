@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -70,6 +71,7 @@ func (a *App) mobileEnterForeground() {
 	if a == nil || a.engine == nil {
 		return
 	}
+	go pruneSharedFiles(time.Now())
 	a.leavePhotoBackupBackground()
 	if !a.authReady.Load() {
 		return

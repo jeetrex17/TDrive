@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
@@ -245,5 +246,50 @@ func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
 	// the native step: the code is the generic failure, not a denial.
 	if res := app.ShareFile(inside); res.OK || res.Error.Code != OperationCodeFailed {
 		t.Fatalf("desktop share: got %+v, want operation_failed", res)
+	}
+}
+
+func TestSharedCopiesKeepTheirNameAndExpire(t *testing.T) {
+	datadir.Set(t.TempDir())
+	t.Cleanup(func() { datadir.Set("") })
+	var paths []string
+	for range 3 {
+		path, err := chooseSharePath("../plan.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(path) != "plan.pdf" || !under(filepath.Dir(filepath.Dir(path)), path) {
+			t.Fatalf("share path = %q", path)
+		}
+		paths = append(paths, path)
+	}
+	old, fresh, paused := paths[0], paths[1], paths[2]
+	now := time.Now()
+	for path, age := range map[string]time.Duration{old: shareRetention + time.Hour, fresh: time.Hour} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now, now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pruneSharedFiles(now)
+
+	if _, err := os.Stat(filepath.Dir(old)); !os.IsNotExist(err) {
+		t.Errorf("expired copy still there: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Errorf("a copy the recipient may still be reading was removed: %v", err)
+	}
+	// Where a paused share will be written when it resumes.
+	if _, err := os.Stat(filepath.Dir(paused)); err != nil {
+		t.Errorf("paused destination removed: %v", err)
+	}
+}
+
+func TestShareDriveFileIsPhoneOnly(t *testing.T) {
+	if res := (&App{}).ShareDriveFile(1, 2, 2, "request"); res.Result.OK || res.Result.Error == nil {
+		t.Fatalf("desktop share = %+v, want a failure", res)
 	}
 }

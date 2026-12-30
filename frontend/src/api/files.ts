@@ -27,6 +27,7 @@ import {
     SelectFiles as rawSelectFiles,
     SelectFolder as rawSelectFolder,
     SetFileDropEnabled as rawSetFileDropEnabled,
+    ShareDriveFile as rawShareDriveFile,
     ShareFile as rawShareFile,
     UploadToDriveFS as rawUploadToDriveFs,
     RetryUploadToDriveFS as rawRetryUploadToDriveFs,
@@ -208,6 +209,11 @@ export async function downloadFile(channelId: number, messageId: number, accessH
 
 export async function downloadFolder(channelId: number, folderId: string, requestId: string): Promise<DownloadResult> {
     return normalizeDownloadResult(await invokeBackend(rawDownloadFolder, channelId, folderId, requestId));
+}
+
+/** Fetches a file into private storage, then opens the phone's share sheet on it. */
+export async function shareDriveFile(channelId: number, messageId: number, accessHash: number, requestId: string): Promise<DownloadResult> {
+    return normalizeDownloadResult(await invokeBackend(rawShareDriveFile, channelId, messageId, accessHash, requestId));
 }
 
 // Opens the OS share sheet for a file TDrive already wrote into its sandbox.

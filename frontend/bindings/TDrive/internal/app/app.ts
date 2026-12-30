@@ -659,6 +659,15 @@ export function SetPhotoBackupPolicy(policy: $models.PhotoBackupPolicy): $Cancel
 }
 
 /**
+ * ShareDriveFile fetches a drive file into private storage and opens the phone's
+ * share sheet on it, without leaving a copy in the user's Downloads. It uses the
+ * same serialized, cancellable slot as DownloadFile. Desktop reports unsupported.
+ */
+export function ShareDriveFile(channelID: number, msgID: number, TgMsgID: number, requestID: string): $CancellablePromise<$models.DownloadResult> {
+    return $Call.ByID(4182229259, channelID, msgID, TgMsgID, requestID);
+}
+
+/**
  * ShareFile opens the platform share sheet for a file TDrive wrote itself.
  * Anything outside the folders it owns is refused so the webview cannot hand
  * arbitrary files to other apps. Desktop reports unsupported.
