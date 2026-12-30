@@ -4,6 +4,7 @@
 // that have no data are omitted.
 
 import { escapeHtml, formatBytes, splitNameAndExt } from '../../utils';
+import { isMobilePlatform } from '../../api/runtime';
 import { state } from '../../state';
 import type { ImageExif } from '../exif';
 
@@ -32,7 +33,7 @@ export function renderImageInfoHTML(input: InfoInput): string {
     const sections: string[] = [];
 
     if (when > 0) {
-        sections.push(`<div class="info-date">${escapeHtml(formatWhen(when))}</div>`);
+        sections.push(`<div class="info-date">${formatWhen(when)}</div>`);
     }
 
     const details: string[] = [];
@@ -116,11 +117,13 @@ function megapixels(w: number, h: number): string {
     return ` · ${Math.round(mp * 10) / 10} MP`;
 }
 
+// Each half stays whole, so a long date breaks before the time, not inside it.
 function formatWhen(unixSec: number): string {
     const d = new Date(unixSec * 1000);
-    const date = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    const length = isMobilePlatform() ? 'short' : 'long';
+    const date = d.toLocaleDateString(undefined, { weekday: length, month: length, day: 'numeric', year: 'numeric' });
     const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    return `${date} · ${time}`;
+    return `<span>${escapeHtml(date)} · </span><span>${escapeHtml(time)}</span>`;
 }
 
 function section(title: string, body: string): string {

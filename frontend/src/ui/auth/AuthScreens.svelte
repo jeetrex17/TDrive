@@ -557,7 +557,7 @@
         </div>
         <div class="auth-actions">
             <button class="primary-btn auth-submit" type="submit" disabled={$authSubmission.password.busy}>
-                {$authSubmission.password.busy ? 'Unlocking…' : 'Unlock'}
+                {$authSubmission.password.busy ? 'Signing in…' : 'Sign in'}
             </button>
             <button class="auth-link auth-alternate" type="button" onclick={onCancelLogin}>Cancel sign-in</button>
         </div>

@@ -79,7 +79,7 @@ test('phone code and two-step verification use the same attempt on iOS', async (
     await expect.poll(() => mock.calls('SubmitCode')).toMatchObject([{ args: ['12345', id] }]);
     await mock.emit('login-password-required', true, id);
     await page.getByLabel('Telegram password', { exact: true }).fill('  test only  ');
-    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect.poll(() => mock.calls('SubmitPassword')).toMatchObject([{ args: ['  test only  ', id] }]);
     await mock.emit('login-success', true, id);
     await expect(page.locator('#success-screen.mobile-shell')).toBeVisible();

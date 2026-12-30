@@ -119,7 +119,7 @@ test('QR verification retries a password on the same client and opens the saved 
     await expect(password).toHaveValue('');
     await expect(password).toBeFocused();
     await password.fill('  test only  ');
-    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect.poll(async () => (await mock.calls('SubmitPassword'))[1]?.args).toEqual(['  test only  ', id]);
     await mock.emit('login-success', true, id);
     await mock.emit('login-success', true, id);

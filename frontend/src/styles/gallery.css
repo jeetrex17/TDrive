@@ -650,6 +650,8 @@ html.mobile .preview-counter {
 }
 html.mobile .preview-nav { display: none; }
 html.mobile .preview-counter { bottom: calc(var(--inset-bottom) + 16px); }
+/* The details sheet is translucent and covers the same corner. */
+html.mobile .preview-overlay.is-info-open .preview-counter { visibility: hidden; }
 html.mobile .preview-loading { width: min(200px, calc(100vw - 80px)); }
 html.mobile .preview-locked { padding: 96px 20px calc(var(--inset-bottom) + 40px); }
 html.mobile .preview-info {
@@ -695,6 +697,7 @@ html.mobile .preview-info-close {
 html.mobile .preview-info-close svg { width: 18px; height: 18px; }
 /* Clear the bigger close button. */
 html.mobile .info-date { padding-right: 46px; }
+.info-date span { display: inline-block; white-space: pre; }
 
 /* ----- Phone locked lightbox ----- */
 /* The rest of the phone lightbox drops its glass; the locked state has to drop

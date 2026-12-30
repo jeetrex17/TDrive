@@ -123,7 +123,7 @@ export type FileListStateView = {
     kind: 'state';
     stateKind: 'loading' | 'empty' | 'error';
     /** What an empty list is a list of; a folder unless said otherwise. */
-    icon?: 'trash';
+    icon?: 'trash' | 'search';
     title: FileListText;
     body?: FileListText;
     actions?: readonly FileListStateAction[];

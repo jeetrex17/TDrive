@@ -10,7 +10,7 @@ import {
     resolveUploaderChipsForRows,
     syncDriveRowTabStops,
 } from './file-list';
-import { getInteractiveFileListRows } from '../ui/file-list/file-list-store';
+import { getInteractiveFileListRows, showFileListState } from '../ui/file-list/file-list-store';
 import { setPhotosMode } from './gallery';
 import { setTrashMode } from './trash/view';
 import { closeChannel } from '../ui/channels/channel-store';
@@ -108,7 +108,13 @@ function renderSearchResults(results: SearchHit[], query: string) {
 
     const resultRows = results;
     if (!resultRows.length) {
-        renderFileState(list, "empty", { key: 'noSearchResults', values: { query } });
+        list.removeAttribute('aria-rowcount');
+        showFileListState({
+            stateKind: 'empty',
+            icon: 'search',
+            title: { key: 'noSearchResults', values: { query } },
+            body: isMobilePlatform() ? 'Check the spelling, or try part of the name.' : '',
+        });
         return;
     }
 
