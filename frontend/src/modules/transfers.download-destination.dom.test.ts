@@ -20,12 +20,17 @@ const mocks = vi.hoisted(() => ({
     canSaveToDownloads: vi.fn(() => true),
     saveToDownloads: vi.fn(async () => 'Download/plan.pdf'),
     rememberDownloadSharePath: vi.fn(),
+    forgetDownloadSharePath: vi.fn(),
+    dismissNotification: vi.fn(),
+    sharePaths: new Map<string, string>(),
     android: false,
 }));
 
 const bindings = vi.hoisted(() => ({
     DownloadFile: vi.fn(),
     DownloadFolder: vi.fn(),
+    ShareDriveFile: vi.fn(),
+    ShareFile: vi.fn(async () => ({ ok: true })),
     DiscardResumableDownload: vi.fn(async () => ({ ok: true })),
     ListResumableDownloads: vi.fn(async () => ({ result: { ok: true }, jobs: [] })),
     SelectFiles: vi.fn(async () => []),
@@ -35,13 +40,15 @@ const eventsOn = vi.hoisted(() => vi.fn(() => () => {}));
 
 vi.mock('../../bindings/TDrive/internal/app/app', () => bindings);
 vi.mock('@wailsio/runtime', () => ({ Events: { On: eventsOn } }));
-vi.mock('./notifications', () => ({ notify: mocks.notify }));
+vi.mock('./notifications', () => ({ notify: mocks.notify, dismissNotification: mocks.dismissNotification }));
 vi.mock('./android-downloads', () => ({
     canSaveToDownloads: mocks.canSaveToDownloads,
     saveToDownloads: mocks.saveToDownloads,
 }));
 vi.mock('../ui/mobile/mobile-shell-store', () => ({
     rememberDownloadSharePath: mocks.rememberDownloadSharePath,
+    forgetDownloadSharePath: mocks.forgetDownloadSharePath,
+    downloadSharePaths: { subscribe: (run: (paths: Map<string, string>) => void) => { run(mocks.sharePaths); return () => {}; } },
 }));
 vi.mock('./notif-bell', () => ({
     forgetResumableUpload: vi.fn(),
@@ -51,6 +58,7 @@ vi.mock('./notif-bell', () => ({
     pushTransferStart: vi.fn(),
     updateTransferName: vi.fn(),
     updateTransferProgress: vi.fn(),
+    transferKey: (direction: string, id: string | number) => `xfer:${direction}:${id}`,
     wasUploadCanceled: () => false,
 }));
 vi.mock('./encryption', () => ({ loadEncryptionStatus: vi.fn() }));
@@ -89,6 +97,8 @@ function lastNote(): string {
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.android = false;
+    mocks.sharePaths = new Map();
+    bindings.ShareDriveFile.mockResolvedValue(success('/sandbox/Downloads/.shared/1/plan.pdf', 'job-7'));
     mocks.canSaveToDownloads.mockReturnValue(true);
     mocks.saveToDownloads.mockResolvedValue('Download/plan.pdf');
     bindings.DownloadFile.mockResolvedValue(success('/sandbox/Downloads/plan.pdf'));
@@ -192,5 +202,56 @@ describe('ios', () => {
         await vi.waitFor(() => expect(lastNote()).toContain('Files'));
         expect(lastNote()).not.toContain('share sheet');
         expect(mocks.rememberDownloadSharePath).not.toHaveBeenCalled();
+    });
+});
+
+describe('sharing from the drive', () => {
+    it('hands an Android file over without also saving it to Downloads', async () => {
+        mocks.android = true;
+        const mod = await loadModule();
+        await mod.shareFromDrive(42, 'plan.pdf', 10, 202);
+
+        await vi.waitFor(() => expect(bindings.DiscardResumableDownload).toHaveBeenCalledWith(202, 'job-7'));
+        expect(bindings.ShareDriveFile).toHaveBeenCalledWith(202, 42, 42, expect.any(String));
+        expect(bindings.DownloadFile).not.toHaveBeenCalled();
+        expect(mocks.saveToDownloads).not.toHaveBeenCalled();
+        expect(mocks.rememberDownloadSharePath).toHaveBeenCalledWith('xfer:down:file:202:42', '/sandbox/Downloads/.shared/1/plan.pdf');
+        expect(mocks.dismissNotification).toHaveBeenCalledWith('share:file:202:42');
+    });
+
+    it('reuses a copy it still has, and fetches again once that copy is gone', async () => {
+        mocks.sharePaths.set('xfer:down:file:101:42', '/sandbox/plan.pdf');
+        const mod = await loadModule();
+        await mod.shareFromDrive(42, 'plan.pdf', 10);
+        expect(bindings.ShareFile).toHaveBeenCalledWith('/sandbox/plan.pdf');
+        expect(bindings.ShareDriveFile).not.toHaveBeenCalled();
+
+        bindings.ShareFile.mockResolvedValueOnce({ ok: false, error: { code: 'not_found', message: 'gone' } } as never);
+        await mod.shareFromDrive(42, 'plan.pdf', 10);
+        await vi.waitFor(() => expect(bindings.ShareDriveFile).toHaveBeenCalledOnce());
+        expect(mocks.forgetDownloadSharePath).toHaveBeenCalledWith('xfer:down:file:101:42');
+    });
+
+    it('never swaps a running save for a share', async () => {
+        let finish = (_value: unknown) => {};
+        bindings.DownloadFile.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+        const mod = await loadModule();
+        mod.enqueueDownload(42, 'plan.pdf', 10);
+        await mod.shareFromDrive(42, 'plan.pdf', 10);
+
+        expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'plan.pdf is already on its way' }));
+        finish(success('/sandbox/Downloads/plan.pdf'));
+        await vi.waitFor(() => expect(lastNote()).toContain('Files'));
+        expect(bindings.ShareDriveFile).not.toHaveBeenCalled();
+    });
+
+    it('says why a share failed even when the partial file can be resumed', async () => {
+        bindings.ShareDriveFile.mockResolvedValue({ result: { ok: false, error: { code: 'network_unavailable', message: 'x' } }, saved_path: '', job_id: 'job-7' });
+        const mod = await loadModule();
+        await mod.shareFromDrive(42, 'plan.pdf', 10);
+
+        await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({
+            level: 'error', title: "Couldn't share plan.pdf", body: 'Telegram is not reachable right now. Try again.', action: undefined,
+        })));
     });
 });

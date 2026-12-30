@@ -41,8 +41,19 @@ export function rowTypeLabel(row: FolderListRow | FileListFileRow): string {
     return row.ext ? row.ext.toUpperCase() : 'File';
 }
 
+/** Long paths keep their two ends: "Trips / … / Day 3" still says where to look. */
+export function shortLocation(path: string): string {
+    const parts = path.split(' / ');
+    return parts.length > 2 ? `${parts[0]} / … / ${parts[parts.length - 1]}` : path;
+}
+
 /** "PDF · 2 MB · 2 hours ago", dropping whichever parts are not known yet. */
 export function rowMetaLine(row: FolderListRow | FileListFileRow, nowMs = Date.now()): string {
+    if (row.locationLabel) {
+        return [shortLocation(row.locationLabel), row.size > 0 ? formatBytes(row.size) : '']
+            .filter(Boolean)
+            .join(' · ');
+    }
     const type = rowTypeLabel(row);
     if (row.kind === 'folder') {
         const parts = [

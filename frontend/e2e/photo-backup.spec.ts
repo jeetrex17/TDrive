@@ -256,10 +256,11 @@ test('the phone panel gives each line its own row and the action the full card',
     const action = (await panel.getByRole('button', { name: 'Back up now', exact: true }).boundingBox())!;
     expect(card.width - action.width).toBeLessThan(40);
 
-    // The section label keeps its own row above the two ways to add a source.
+    // The section label stays on one line, clear of the one way to add a source.
     const label = (await panel.getByText('Backing up', { exact: true }).boundingBox())!;
     const add = (await panel.getByRole('button', { name: 'Add folder', exact: true }).boundingBox())!;
-    expect(add.y).toBeGreaterThanOrEqual(label.y + label.height - 1);
+    expect(label.height).toBeLessThan(28);
+    expect(label.x + label.width).toBeLessThanOrEqual(add.x);
     // Nothing anywhere in the panel reaches past its own width.
     expect(await overflowsSideways(panel)).toBe(false);
 });

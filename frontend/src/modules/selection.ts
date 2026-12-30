@@ -1,12 +1,13 @@
 // Selection handling module for TDrive frontend
 
+import { get } from 'svelte/store';
 import { state } from '../state';
 import { getInteractiveFileListRows } from '../ui/file-list/file-list-store';
 import { moveToTrash } from './modals/delete';
 import { openMoveModal } from './modals/move';
 import { enqueueDownload, enqueueFolderDownload } from './transfers';
 import { notify } from './notifications';
-import { setSelectionCount, setSelectionModeActive } from '../ui/selection/selection-bar-store';
+import { selectionBarState, setSelectionCount, setSelectionModeActive } from '../ui/selection/selection-bar-store';
 import { setSelectedFileRowKeys } from '../ui/file-list/row-state-store';
 import { fileListRowForElement } from '../ui/file-list/row-lookup';
 import { rangeSelectionKeys } from '../ui/file-list/keyboard';
@@ -128,6 +129,11 @@ export function clearSelection({ keepAnchor = false }: { keepAnchor?: boolean } 
 
 export function startSelectionMode(): void {
     setSelectionModeActive(true);
+}
+
+/** Select was chosen, even if nothing is picked yet: a phone tap picks, not opens. */
+export function isSelecting(): boolean {
+    return get(selectionBarState).active || state.selectedItems.size > 0;
 }
 
 export function selectRow(row: HTMLElement, rowIndex: number): void {

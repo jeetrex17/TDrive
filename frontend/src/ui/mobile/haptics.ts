@@ -23,3 +23,8 @@ import { playHaptic } from '../../api';
 export function hapticPress(): void {
     playHaptic('impact-light');
 }
+
+/** The tab highlight passing over the next tab while a finger slides it. */
+export function hapticTick(): void {
+    playHaptic('selection');
+}

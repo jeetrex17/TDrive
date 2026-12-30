@@ -22,6 +22,10 @@ export const openChannel = derived(
     ([$sources, $key]) => $sources.sources.find((source) => sourceKey(source) === $key) ?? null,
 );
 
+/** Files are being picked in the open channel on a phone; the tab bar gives way
+ * to the actions, as it does when selecting in Files. */
+export const channelSelecting = writable(false);
+
 export const channelPickerOpen = writable(false);
 
 export function closeChannel(): void {

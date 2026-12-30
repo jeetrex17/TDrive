@@ -21,14 +21,13 @@
     // shape alone is ambiguous.
     const label = $derived(
         status === 'active' ? 'Working'
-        : status === 'attention' ? 'Needs attention'
         : status === 'failed' ? 'Sync failed'
         : 'Up to date',
     );
 
     const Glyph = $derived(
         status === 'active' ? LoaderCircleIcon
-        : status === 'attention' || status === 'failed' ? CircleAlertIcon
+        : status === 'failed' ? CircleAlertIcon
         : CheckIcon,
     );
 
@@ -69,7 +68,6 @@
     /* Accent marks work in progress, matching the row badge's rule exactly, so
        the two surfaces speak one colour language. */
     .sync-ring[data-state='active'] { color: var(--color-accent); }
-    .sync-ring[data-state='attention'],
     .sync-ring[data-state='failed'] { color: var(--color-danger); }
 
     .sync-ring.is-tappable {

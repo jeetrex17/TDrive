@@ -22,6 +22,11 @@ export const failedUploadsModal = createModalController<FailedUploadsPayload>();
 // Session-only sources and actions must never enter persisted notification history.
 export const failedUploadReports = writable<FailedUploadsPayload[]>([]);
 
+/** Whether every file is known not to have been sent, so none can be duplicated. */
+export function canRetryAll(payload: FailedUploadsPayload): boolean {
+    return payload.failures.every((failure) => failure.retryable);
+}
+
 export function rememberFailedUploadReport(payload: FailedUploadsPayload): void {
     failedUploadReports.update((reports) => [payload, ...reports].slice(0, 10));
 }

@@ -1,5 +1,5 @@
 import { state } from '../state';
-import { clearSelection, deselectRow, handleRowSelection, isRowSelected, selectRow } from './selection';
+import { clearSelection, deselectRow, handleRowSelection, isRowSelected, isSelecting, selectRow } from './selection';
 import { renderBreadcrumb } from './navigation';
 import {
     buildFileRow,
@@ -88,6 +88,20 @@ function searchDrive(query: string, limit: number): Promise<SearchHit[]> {
     return request;
 }
 
+/**
+ * The folder a result lives in, for the phone's meta line. The backend path
+ * starts at a fixed root name, and a folder's path ends with the folder itself.
+ */
+function resultLocation(result: SearchHit): string {
+    const root = 'My Drive';
+    let path = String(result.path || root);
+    if (result.type === 'folder' && path.endsWith(` / ${result.name}`)) {
+        path = path.slice(0, -` / ${result.name}`.length);
+    }
+    if (path.startsWith(`${root} / `)) return path.slice(root.length + 3);
+    return path === root ? state.activeChannel?.title || driveRootLabel() : path;
+}
+
 function renderSearchResults(results: SearchHit[], query: string) {
     const list = document.getElementById("file-list");
     if (!list) return;
@@ -108,6 +122,7 @@ function renderSearchResults(results: SearchHit[], query: string) {
                 key: `search:folder:${id}`,
                 channelId: sourceChannelId,
                 metaLabel: String(result.path || driveRootLabel()),
+                ...(isMobilePlatform() ? { locationLabel: resultLocation(result) } : {}),
                 sizeLabel: "—",
                 actions: [{
                     kind: "download",
@@ -131,7 +146,7 @@ function renderSearchResults(results: SearchHit[], query: string) {
                         // A touch result follows the same contract as the
                         // drive list: tap opens, while an established
                         // selection turns a tap into an explicit toggle.
-                        if (state.selectedItems.size === 0) {
+                        if (!isSelecting()) {
                             // Opening clears the query synchronously. Keep
                             // this click from reaching the generic list
                             // handler after search mode has disappeared.
@@ -203,6 +218,7 @@ function renderSearchResults(results: SearchHit[], query: string) {
                 key: `search:file:${String(result.source || "fs")}:${id}`,
                 channelId: sourceChannelId,
                 metaLabel: String(result.path || driveRootLabel()),
+                ...(isMobilePlatform() ? { locationLabel: resultLocation(result) } : {}),
                 actions,
                 onDoubleClick: open,
                 onClick: (event) => {
@@ -212,7 +228,7 @@ function renderSearchResults(results: SearchHit[], query: string) {
                     if (!row) return;
                     const logicalRows = getInteractiveFileListRows();
                     if (isMobilePlatform()) {
-                        if (state.selectedItems.size === 0) {
+                        if (!isSelecting()) {
                             event.stopPropagation();
                             open();
                             return;

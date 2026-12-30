@@ -8,7 +8,7 @@
     import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
     import ModalShell from './ModalShell.svelte';
     import { failedUploadsModal } from './failed-uploads-store';
-    import { humanizeBackendError } from '../../modules/errors';
+    import { failureDetail } from './failed-upload-copy';
     import type { UploadFailure } from '../../types';
 
     interface Props { onClose: () => void; onRetry: () => void; }
@@ -50,26 +50,18 @@
     type Tone = 'accent' | 'warning' | 'info' | 'muted' | 'danger';
     interface Status { tone: Tone; label: string; detail: string; icon: typeof CircleXIcon; }
 
-    // The label says what the reader can do; the detail says why. Uncertain
-    // sends replace the transport error, which would otherwise invite a resend.
+    // The label says what the reader can do; the detail says why.
     function statusFor(failure: UploadFailure): Status {
-        // The label already offers the retry, so drop the reason's own "Try again".
-        if (failure.retryable) return { tone: 'accent', label: $desktopCopy('Ready to retry'), detail: humanizeBackendError(new Error(failure.message)).replace(/\s*Try again\.$/, ''), icon: RotateCcwIcon };
+        const detail = failureDetail(failure, $desktopCopy);
+        if (failure.retryable) return { tone: 'accent', label: $desktopCopy('Ready to retry'), detail, icon: RotateCcwIcon };
         switch (failure.code) {
-            case 'projection_pending':
-                return { tone: 'warning', label: $desktopCopy('Indexing'), detail: $desktopCopy('Telegram accepted this file. It will appear after the next sync.'), icon: ClockIcon };
-            case 'outcome_unknown':
-                return { tone: 'warning', label: $desktopCopy('Not confirmed'), detail: $desktopCopy('Telegram may have accepted this file. Check the folder before uploading it again.'), icon: TriangleAlertIcon };
-            case 'resumable_upload':
-                return { tone: 'info', label: $desktopCopy('Paused'), detail: $desktopCopy('Use this upload’s Resume controls in Transfers.'), icon: PauseIcon };
-            case 'retry_started':
-                return { tone: 'info', label: $desktopCopy('Retry started'), detail: $desktopCopy('A retry was already started. Review its result in Transfers.'), icon: ClockIcon };
-            case 'canceled':
-                return { tone: 'muted', label: $desktopCopy('Canceled'), detail: $desktopCopy('This file was canceled.'), icon: BanIcon };
-            case 'empty_file':
-                return { tone: 'muted', label: $desktopCopy('Skipped'), detail: $desktopCopy("Empty files can't be uploaded."), icon: BanIcon };
-            default:
-                return { tone: 'danger', label: $desktopCopy('Failed'), detail: humanizeBackendError(new Error(failure.message)), icon: CircleXIcon };
+            case 'projection_pending': return { tone: 'warning', label: $desktopCopy('Indexing'), detail, icon: ClockIcon };
+            case 'outcome_unknown': return { tone: 'warning', label: $desktopCopy('Not confirmed'), detail, icon: TriangleAlertIcon };
+            case 'resumable_upload': return { tone: 'info', label: $desktopCopy('Paused'), detail, icon: PauseIcon };
+            case 'retry_started': return { tone: 'info', label: $desktopCopy('Retry started'), detail, icon: ClockIcon };
+            case 'canceled': return { tone: 'muted', label: $desktopCopy('Canceled'), detail, icon: BanIcon };
+            case 'empty_file': return { tone: 'muted', label: $desktopCopy('Skipped'), detail, icon: BanIcon };
+            default: return { tone: 'danger', label: $desktopCopy('Failed'), detail, icon: CircleXIcon };
         }
     }
 </script>

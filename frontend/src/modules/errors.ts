@@ -414,6 +414,9 @@ function classifyMessage(raw: string, source: AppErrorSource): ErrorPresentation
     if (lower.includes('deadline exceeded') || lower.includes('timed out') || lower.includes('timeout')) {
         return OPERATION_PRESENTATIONS.deadline_exceeded;
     }
+    // A 5xx is Telegram failing, not refusing: its code ("INTERNAL") says
+    // nothing the reader can act on beyond trying again.
+    if (/rpc error code -?5\d\d\b/.test(lower)) return OPERATION_PRESENTATIONS.network_unavailable;
     // Telegram answers a refused RPC with a bare code ("rpc error code 400:
     // FILE_REFERENCE_EXPIRED"), and the backend passes it up as it is. The
     // codes that a user can do something about get their own sentence; the

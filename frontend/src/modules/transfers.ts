@@ -6,11 +6,12 @@
 // Completed transfers stay in the bell's "Recent" panel until cleared.
 
 import { invalidateFolderIndex, state, setTransferDirectionActive, type DownloadQueueItem, type UploadTransfer } from '../state';
-import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
+import { createFolderForDrive, downloadFile, downloadFolder, flushRuntimeEvents, isAndroidPlatform, isMobilePlatform, onRuntimeEvent, planImport, pauseUploads, resumeUploads, selectFiles, selectFolder, retryUploadToDriveFs, shareDriveFile, shareFile, retryImportedFilesForDrive, importPathsForDrive, releaseUploadSources, type RuntimeEventMap, type RuntimeUnsubscribe } from '../api';
 import { canSaveToDownloads, saveToDownloads } from './android-downloads';
-import { rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
+import { activeTab, downloadSharePaths, forgetDownloadSharePath, rememberDownloadSharePath } from '../ui/mobile/mobile-shell-store';
 import { get } from 'svelte/store';
-import { failedUploadsModal, failedUploadReports, rememberFailedUploadReport, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
+import { failureDetail } from '../ui/modals/failed-upload-copy';
+import { canRetryAll, dismissFailedUploadReport, failedUploadsModal, failedUploadReports, rememberFailedUploadReport, type FailedUploadsPayload } from '../ui/modals/failed-uploads-store';
 import type { ImportFileConflict, ImportPlan, ImportRetryFile, OperationError, UploadFailure } from '../types';
 import type { TransferEvent } from '../ui/notifications/notif-store';
 import { dismissNotification, notify } from './notifications';
@@ -42,6 +43,7 @@ import { activateTransferPersistence } from './transfer-persistence';
 import { acknowledgeCompletedDownload, refreshResumableDownloads } from './resumable-downloads';
 import { onDownloadRunIdle, tryBeginDownloadRun } from './download-run';
 import {
+    removeTransfer,
     pushQueuedTransfer,
     pushTransferStart,
     updateTransferProgress,
@@ -269,7 +271,11 @@ async function startNextDownload() {
         if (result.result.ok) {
             finalizeDownload(next.key, 'done');
             let saved = true;
-            if (isMobilePlatform()) saved = await announceMobileDownload(next, result.savedPath, result.jobId);
+            if (next.kind === 'file' && next.share) {
+                // The sheet cannot open over another app, so the row offers it again.
+                rememberDownloadSharePath(transferKey('down', next.key), result.savedPath);
+                setTransferNote({ id: next.key, direction: 'down', note: 'Ready to share' });
+            } else if (isMobilePlatform()) saved = await announceMobileDownload(next, result.savedPath, result.jobId);
             else if (next.kind === 'folder') {
                 notify({
                     level: 'success',
@@ -285,7 +291,9 @@ async function startNextDownload() {
             finalizeDownload(next.key, canceled ? 'canceled' : 'failed');
             // A durable job has its own actionable row; a fresh Retry here
             // would start a second download instead of using saved bytes.
-            if (!canceled && !result.jobId) notifyDownloadFailure(next, result.result.error);
+            // A share was asked for from a menu or a viewer, where that row is out
+            // of sight, so its failure is said aloud either way.
+            if (!canceled && (!result.jobId || isShare(next))) notifyDownloadFailure(next, result.result.error, !result.jobId);
         }
     } catch (err) {
         console.error("Download failed:", err);
@@ -302,13 +310,58 @@ async function startNextDownload() {
 }
 
 export function enqueueDownload(id: unknown, name: unknown, size: unknown, sourceChannelId?: unknown) {
+    enqueueFile(id, name, size, sourceChannelId, false);
+}
+
+const isShare = (item: DownloadQueueItem) => item.kind === 'file' && item.share === true;
+const shareToastId = (key: string) => `share:${key}`;
+// Rows whose last run was a share, so their Retry shares rather than saves.
+const sharedKeys = new Set<string>();
+
+/**
+ * Opens the phone's share sheet for a drive file. A copy this session already
+ * fetched is shared at once; anything else goes through the download queue.
+ */
+export async function shareFromDrive(id: unknown, name: unknown, size: unknown, sourceChannelId?: unknown): Promise<void> {
+    const channelId = downloadChannelId(sourceChannelId);
+    if (channelId === null) return;
+    const transferId = transferKey('down', downloadQueueKey('file', channelId, String(Number(id))));
+    const path = get(downloadSharePaths).get(transferId);
+    if (path) {
+        try {
+            if ((await shareFile(path)).ok) return;
+        } catch (error) {
+            console.error('Could not share the saved copy:', error);
+        }
+        // Deleted from Files, or past its retention: fetch it again.
+        forgetDownloadSharePath(transferId);
+    }
+    enqueueFile(id, name, size, channelId, true);
+}
+
+function enqueueFile(id: unknown, name: unknown, size: unknown, sourceChannelId: unknown, share: boolean) {
     const downloadId = Number(id);
     if (!Number.isSafeInteger(downloadId) || downloadId <= 0) return;
     const channelId = downloadChannelId(sourceChannelId);
     if (channelId === null) return;
     const label = String(name || "Download");
+    const key = downloadQueueKey('file', channelId, String(downloadId));
+    const running = state.downloadQueue.find((entry) => entry.key === key);
+    // One file is one row. Turning a share into a save half way, or the other
+    // way round, would quietly drop what was asked for first.
+    if (running && isShare(running) !== share) {
+        notify({ level: 'info', title: `${label} is already on its way`, body: 'Try again when it finishes.' });
+        return;
+    }
+    if (share) {
+        sharedKeys.add(key);
+        notify({ id: shareToastId(key), level: 'info', title: `Preparing ${label} to share`, spinner: true, history: false });
+    } else {
+        sharedKeys.delete(key);
+    }
     enqueueDownloadItem({
-        key: downloadQueueKey('file', channelId, String(downloadId)),
+        key,
+        ...(share ? { share: true as const } : {}),
         channelId,
         kind: 'file',
         id: downloadId,
@@ -369,13 +422,16 @@ function finalizeDownload(key: string, status: 'done' | 'failed' | 'canceled'): 
     // The bell owns the bounded terminal history. Keep the scheduler limited
     // to queued and active jobs by removing a job only after that finalization.
     markTransferDone({ id: key, direction: 'down', status });
+    if (sharedKeys.has(key)) dismissNotification(shareToastId(key));
     state.downloadQueue = state.downloadQueue.filter((item) => item.key !== key);
 }
 
 // Surface the backend's display message because the terminal bell row carries
 // only status, not the reason the download failed.
-function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | string): void {
+function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | string, canRetry = true): void {
     const reason = humanizeBackendError(error);
+    const share = isShare(item);
+    const title = share ? `Couldn't share ${item.name}` : desktopText('Couldn\'t download {name}', { name: item.name });
     // The row keeps the reason; the toast is the transient copy of it.
     if (reason) setTransferNote({ id: item.key, direction: 'down', note: reason });
     if (typeof error !== 'string' && error.code === 'already_exists') {
@@ -393,7 +449,7 @@ function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | 
     // row they are already looking at.
     void postSystemNotification({
         kind: 'problem',
-        title: desktopText('Couldn\'t download {name}', { name: item.name }),
+        title,
         text: reason || desktopText('The download could not be completed.'),
         action: retryTransferAction(transferKey('down', item.key)),
     }).catch(() => undefined);
@@ -406,10 +462,10 @@ function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | 
     notify({
         id: toastId,
         level: 'error',
-        title: desktopText('Couldn\'t download {name}', { name: item.name }),
+        title,
         body: reason || desktopText('The download could not be completed.'),
         history: false,
-        action: {
+        action: !canRetry ? undefined : {
             label: desktopText('Retry'),
             // One shot. The toast stays up for a while, so without this it sits there
             // offering to retry a download that is already running again, and
@@ -418,7 +474,7 @@ function notifyDownloadFailure(item: DownloadQueueItem, error: OperationError | 
             run: oneShot(() => {
                 dismissNotification(toastId);
                 if (kind === 'folder') enqueueFolderDownload(id, name, size, channelId);
-                else enqueueDownload(id, name, size, channelId);
+                else enqueueFile(id, name, size, channelId, share);
             }),
         },
     });
@@ -443,7 +499,7 @@ export function downloadRetryFor(transfer: TransferEvent): (() => void) | undefi
     const parsed = parseDownloadQueueKey(key);
     if (parsed?.kind === 'file') {
         const id = Number(parsed.id);
-        return Number.isFinite(id) ? () => enqueueDownload(id, name, total, parsed.channelId) : undefined;
+        return Number.isFinite(id) ? () => enqueueFile(id, name, total, parsed.channelId, sharedKeys.has(key)) : undefined;
     }
     if (parsed?.kind === 'folder') return () => enqueueFolderDownload(parsed.id, name, total, parsed.channelId);
     return undefined;
@@ -460,6 +516,7 @@ function oneShot(run: () => void): () => void {
 }
 
 function dispatchDownload(item: DownloadQueueItem, requestId: string) {
+    if (item.kind === 'file' && item.share) return shareDriveFile(item.channelId, item.id, item.id, requestId);
     return item.kind === 'folder'
         ? downloadFolder(item.channelId, item.id, requestId)
         : downloadFile(item.channelId, item.id, item.id, requestId);
@@ -1610,31 +1667,54 @@ export async function retryFailedUploads(): Promise<void> {
         const view = get(failedUploadsModal.state);
         const payload = view.payload;
         if (!view.open || view.busy || !payload) return;
-        if (payload.driveId === null || state.activeChannel?.id !== payload.driveId) {
-            failedUploadsModal.setError(`Open ${payload.driveTitle} before retrying these files.`);
-            return;
-        }
-        if (consumedFailedUploadBatches.has(payload)) return;
-        const indexes = payload.failures.filter((failure) => failure.retryable).map((failure) => failure.index);
-        const paths = indexes.map((index) => payload.paths[index]);
-        const originalFiles = payload.importFiles;
-        const importFiles = originalFiles && indexes.map((index) => originalFiles[index]);
-        if (!paths.length) return;
-        const captured = captureUploadDestination(payload.parentId);
-        if (!captured) return;
-        const destination = { ...captured, driveTitle: payload.driveTitle,
-            destination: payload.destination || `${payload.driveTitle} / Original folder` };
-        try {
-            const files: UploadActivityFile[] | undefined = importFiles?.map((file, index) => ({
-                index, name: file.relativePath.split('/').pop() || 'Untitled', path: file.relativePath, size: file.size, status: 'queued',
-            }));
-            enqueueUpload(uploadActivity(destination, paths, payload.encrypt, paths.length, files), destination,
-                () => uploadPathsBatch(paths, payload.parentId, payload.encrypt, destination, importFiles),
-                (reason) => { if (reason === 'removed') consumedFailedUploadBatches.delete(payload); });
-            consumedFailedUploadBatches.add(payload);
-            failedUploadsModal.close();
-        } catch (error) { failedUploadsModal.setError(humanizeBackendError(error)); }
+        const problem = queueFailedUploadRetry(payload, () => failedUploadsModal.close());
+        if (problem) failedUploadsModal.setError(problem);
     });
+}
+
+/** Retry from the report itself, where every file in it is safe to send again. */
+export async function retryFailedUploadReport(payload: FailedUploadsPayload): Promise<void> {
+    if (!canRetryAll(payload)) return;
+    await withUploadSelection(async () => {
+        const problem = queueFailedUploadRetry(payload, () => {
+            dismissFailedUploadReport(payload);
+            // The retry has a row of its own, so the failed one would only contradict it.
+            if (payload.activityId) removeTransfer({ id: payload.activityId, direction: 'up' });
+        }, () => rememberFailedUploadReport(payload));
+        if (problem) notify({ level: 'info', title: problem, history: false });
+    });
+}
+
+/** Queues a report's safe files once. Returns what stopped it, or '' when nothing did. */
+function queueFailedUploadRetry(payload: FailedUploadsPayload, onQueued: () => void, onRemoved?: () => void): string {
+    if (payload.driveId === null || state.activeChannel?.id !== payload.driveId) {
+        return `Open ${payload.driveTitle} before retrying these files.`;
+    }
+    if (consumedFailedUploadBatches.has(payload)) return '';
+    const indexes = payload.failures.filter((failure) => failure.retryable).map((failure) => failure.index);
+    const paths = indexes.map((index) => payload.paths[index]);
+    const originalFiles = payload.importFiles;
+    const importFiles = originalFiles && indexes.map((index) => originalFiles[index]);
+    if (!paths.length) return '';
+    const captured = captureUploadDestination(payload.parentId);
+    if (!captured) return '';
+    const destination = { ...captured, driveTitle: payload.driveTitle,
+        destination: payload.destination || `${payload.driveTitle} / Original folder` };
+    try {
+        const files: UploadActivityFile[] | undefined = importFiles?.map((file, index) => ({
+            index, name: file.relativePath.split('/').pop() || 'Untitled', path: file.relativePath, size: file.size, status: 'queued',
+        }));
+        enqueueUpload(uploadActivity(destination, paths, payload.encrypt, paths.length, files), destination,
+            () => uploadPathsBatch(paths, payload.parentId, payload.encrypt, destination, importFiles),
+            (reason) => {
+                if (reason !== 'removed') return;
+                consumedFailedUploadBatches.delete(payload);
+                onRemoved?.();
+            });
+        consumedFailedUploadBatches.add(payload);
+        onQueued();
+        return '';
+    } catch (error) { return humanizeBackendError(error); }
 }
 
 const consumedFailedUploadBatches = new WeakSet<FailedUploadsPayload>();
@@ -1658,12 +1738,21 @@ function failedUploadBody(total: number, failed: number, reason = ''): string {
 function showFailedUploadNotice(payload: FailedUploadsPayload, body: string, generation: number): void {
     if (generation !== transferSurfaceGeneration) return;
     rememberFailedUploadReport(payload);
+    // The report is already in front of someone looking at Transfers.
+    if (isMobilePlatform() && get(activeTab) === 'transfers') return;
+    const retry = isMobilePlatform() && canRetryAll(payload);
+    const only = payload.paths.length === 1 ? payload.failures[0] : null;
     notify({
         // The failed batch row and its report keep this; history needs no third copy.
-        level: 'error', title: desktopText('Upload failed'), body, history: false,
-        action: { label: desktopText('Review failed files'), run: () => {
+        level: 'error', title: desktopText('Upload failed'), history: false,
+        // A phone's notice is small; Transfers and Review have the full sentence.
+        body: !only ? body
+            : isMobilePlatform() && only.code === 'outcome_unknown' ? 'Check the folder before retrying.'
+            : failureDetail(only, desktopText),
+        action: { label: retry ? 'Retry' : isMobilePlatform() ? 'Review' : desktopText('Review failed files'), run: () => {
             if (generation !== transferSurfaceGeneration) return;
-            reviewFailedUploads(payload);
+            if (retry) void retryFailedUploadReport(payload);
+            else reviewFailedUploads(payload);
         } },
     });
 }

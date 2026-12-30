@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
+    import { channelSelecting } from './channel-store';
     import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
     import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
     import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
@@ -116,6 +117,10 @@
     const shown = $derived(sortPosts(items, sort));
     const selectedItems = $derived(shown.filter((item) => canSaveSourceMedia(source, item) && selected.has(selectionKey(item))));
     const touchSelecting = $derived(mobile && selectedItems.length > 0);
+    $effect(() => {
+        channelSelecting.set(touchSelecting);
+        return () => channelSelecting.set(false);
+    });
     const handlesMobileBack = $derived(mobile && $activeTab === 'files' && !$driveSwitcherOpen);
     const suggestedFolder = $derived(selectedTopic?.title ?? source.title);
     const browsingSource = $derived(selectedTopic ? { ...source, title: `${source.title} · ${selectedTopic.title}` } : source);
@@ -505,7 +510,7 @@
 
 {#snippet copyActions()}
     <div class="channel-copy-actions" role="group" aria-label="Save source files">
-        <button type="button" class="secondary-btn" onclick={cancelSelection} onkeydown={onCopyActionKeydown}>Cancel selection</button>
+        <button type="button" class="secondary-btn" aria-label="Cancel selection" onclick={cancelSelection} onkeydown={onCopyActionKeydown}>Cancel</button>
         <button type="button" class="primary-btn" onclick={saveSelection} onkeydown={onCopyActionKeydown}>
             {selectedItems.length === 1 ? 'Save 1 file to My Drive' : `Save ${selectedItems.length} files to My Drive`}
         </button>
@@ -780,11 +785,19 @@
     .channel-copy-actions button { min-height: var(--control-md); }
     .is-mobile .channel-copy-actions {
         flex: 0 0 auto;
-        flex-wrap: wrap;
-        padding: var(--space-2) calc(var(--space-4) + var(--inset-right)) var(--space-2) calc(var(--space-4) + var(--inset-left));
-        border-top: 1px solid var(--border);
+        padding: var(--space-3) calc(var(--space-4) + var(--inset-right)) calc(var(--space-3) + var(--inset-bottom)) calc(var(--space-4) + var(--inset-left));
+        border-top: 1px solid var(--color-border-soft);
+        background: var(--color-surface-0);
     }
-    .is-mobile .channel-copy-actions button { min-height: var(--touch-target); }
+    .is-mobile .channel-copy-actions button {
+        flex: 0 0 auto;
+        width: auto;
+        min-height: 48px;
+        padding: 0 var(--space-5);
+        border-radius: var(--radius-pill);
+        font-size: var(--mobile-type-body);
+    }
+    .is-mobile .channel-copy-actions .primary-btn { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-3); }
     .channel-view {
         position: relative;
         flex: 1 1 auto;
@@ -1185,7 +1198,7 @@
         flex: 0 0 auto;
         padding: var(--inset-top) var(--inset-right) 0 var(--inset-left);
         border-bottom: 1px solid transparent;
-        background: var(--color-surface-0);
+        background: var(--color-canvas);
         transition: border-color var(--motion-med) var(--ease-standard);
     }
 
@@ -1205,7 +1218,7 @@
         /* The search field opens into this list, so its bottom clears the
            keyboard as well as the tab bar; otherwise the last posts sit under
            the keys while the user is typing to filter them. */
-        padding: var(--space-2) 0 calc(var(--space-6) + var(--inset-keyboard));
+        padding: var(--space-2) 0 calc(var(--space-6) + var(--inset-keyboard) + var(--tabbar-reserve));
         overscroll-behavior-y: contain;
         -webkit-overflow-scrolling: touch;
     }

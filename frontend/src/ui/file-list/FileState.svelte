@@ -1,5 +1,6 @@
 <script lang="ts">
     import FolderIcon from '@lucide/svelte/icons/folder';
+    import Trash2Icon from '@lucide/svelte/icons/trash-2';
     import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
     import { desktopCopyFor } from '../i18n/desktop-copy';
     import type { Locale } from '../i18n/messages';
@@ -10,6 +11,7 @@
 
     interface FileStateProps {
         kind: FileStateKind;
+        icon?: 'trash';
         title: FileListText;
         body?: FileListText;
         actions?: readonly FileListStateAction[];
@@ -18,6 +20,7 @@
 
     let {
         kind,
+        icon,
         title,
         body = '',
         actions = [],
@@ -49,7 +52,9 @@
                 {/each}
             </div>
         {:else}
-            <div class="file-state-icon" aria-hidden="true"> {#if kind === 'empty'}
+            <div class="file-state-icon" aria-hidden="true"> {#if icon === 'trash'}
+                <Trash2Icon size={24} strokeWidth={2} aria-hidden="true" />
+            {:else if kind === 'empty'}
                 <FolderIcon size={24} strokeWidth={2} aria-hidden="true" />
             {:else if kind === 'error'}
                 <TriangleAlertIcon size={24} strokeWidth={2} aria-hidden="true" />

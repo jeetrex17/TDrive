@@ -2,7 +2,8 @@
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
     import CircleXIcon from '@lucide/svelte/icons/circle-x';
     import XIcon from '@lucide/svelte/icons/x';
-    import type { FailedUploadsPayload } from '../modals/failed-uploads-store';
+    import { failureDetail } from '../modals/failed-upload-copy';
+    import { canRetryAll, type FailedUploadsPayload } from '../modals/failed-uploads-store';
     interface Props {
         reports: FailedUploadsPayload[];
         // The bell panel and the phone Transfers tab each own their section
@@ -10,8 +11,10 @@
         variant?: 'panel' | 'mobile';
         onReview: (report: FailedUploadsPayload) => void;
         onDismiss: (report: FailedUploadsPayload) => void;
+        /** Sends every file of a report again. Offered only where all are safe to resend. */
+        onRetry?: (report: FailedUploadsPayload) => void;
     }
-    let { reports, variant = 'panel', onReview, onDismiss }: Props = $props();
+    let { reports, variant = 'panel', onReview, onDismiss, onRetry }: Props = $props();
 
     function summary(report: FailedUploadsPayload): string {
         const retryable = report.failures.filter((failure) => failure.retryable).length;
@@ -28,20 +31,25 @@
         {/if}
         <div class={variant === 'mobile' ? 'transfers-group' : 'notif-section'} role="list">
             {#each reports as report (report)}
+                {@const only = report.failures.length === 1 ? report.failures[0] : null}
                 <div class="notif-row failed-upload-report" role="listitem">
                     <span class="notif-row-icon" data-kind="error" aria-hidden="true">
                         <CircleXIcon size={14} strokeWidth={2} aria-hidden="true" />
                     </span>
                     <div class="notif-row-body">
                         <div class="notif-row-title">
-                            {report.failures.length === 1
+                            {onRetry && only ? only.name : report.failures.length === 1
                                 ? $desktopCopy("{count} file didn't upload", { count: report.failures.length })
                                 : $desktopCopy("{count} files didn't upload", { count: report.failures.length })}
                         </div>
-                        <div class="notif-row-sub">{summary(report)}</div>
+                        <div class="notif-row-sub">{onRetry && only ? failureDetail(only, $desktopCopy) : summary(report)}</div>
                     </div>
                     <div class="failed-upload-actions">
+                        {#if onRetry && canRetryAll(report)}
+                            <button class="failed-upload-review" type="button" aria-label={only ? `Retry ${only.name}` : 'Retry failed files'} onclick={() => onRetry(report)}>{$desktopCopy('Retry')}</button>
+                        {:else}
                         <button class="failed-upload-review" type="button" aria-label={$desktopCopy('Review failed files')} onclick={() => onReview(report)}>{$desktopCopy('Review')}</button>
+                        {/if}
                         <button class="notif-row-cancel" type="button" aria-label={$desktopCopy('Dismiss failed files in {drive}', { drive: report.driveTitle })} onclick={() => onDismiss(report)}>
                             <XIcon size={14} strokeWidth={2} aria-hidden="true" />
                         </button>
@@ -76,6 +84,6 @@
     .failed-upload-actions .notif-row-cancel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .failed-upload-actions .notif-row-cancel { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
     /* Larger touch targets on phones. */
-    [data-variant='mobile'] .failed-upload-review { min-height: 36px; padding: 0 14px; font-size: var(--type-sm); }
+    [data-variant='mobile'] .failed-upload-review { min-height: 36px; padding: 0 14px; border-color: transparent; border-radius: var(--radius-pill); background: var(--overlay-accent-2); color: var(--color-accent-text); font-size: var(--type-sm); }
     [data-variant='mobile'] .failed-upload-actions .notif-row-cancel { width: 40px; height: 40px; }
 </style>

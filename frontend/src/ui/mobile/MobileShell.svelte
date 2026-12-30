@@ -33,7 +33,7 @@
     import { fileListView } from '../file-list/file-list-store';
     import ChannelView from '../channels/ChannelView.svelte';
     import { sourceKey } from '../channels/channel-model';
-    import { closeChannel, openChannel } from '../channels/channel-store';
+    import { channelSelecting, closeChannel, openChannel } from '../channels/channel-store';
     import { openChannelPost, openInTelegram, recentChannelPages, showChannelActions, showPostActions } from '../../modules/channel-sources';
     import { openSourceCopy } from '../../modules/source-copies';
     import { listChannelSourceTopics, listChannelMedia } from '../../api';
@@ -70,6 +70,7 @@
         $activeTab === 'photos'
         || ($activeTab === 'files' && !inChannel && !emptyFilesOwnsCreation && $sidebarState.virtualView !== 'trash'),
     );
+    const tabBarHidden = $derived(selecting || $keyboardOpen || (inChannel && $channelSelecting));
     const contextualActionVisible = $derived(showContextAction && !selecting && !$keyboardOpen);
 
     // The gallery owns whether Photos is showing; the tab is only how the user
@@ -178,6 +179,7 @@
     class:is-selecting={selecting}
     class:has-context-action={contextualActionVisible}
     class:in-channel={inChannel}
+    class:no-tabbar={tabBarHidden}
     hidden={!dashboardVisible}
     aria-hidden={dashboardVisible ? undefined : 'true'}
 >
@@ -268,7 +270,7 @@
         <Fab {dashboardVisible} />
     </div>
 
-    <div class="mobile-tabbar-slot" hidden={selecting || $keyboardOpen}>
+    <div class="mobile-tabbar-slot" hidden={tabBarHidden}>
         <TabBar active={$activeTab} transferBadge={$transferAttentionCount} onSelect={selectTab} />
     </div>
 

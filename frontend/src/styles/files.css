@@ -820,47 +820,8 @@ html.mobile .action-icon.row-more:active { background: var(--overlay-neutral-2);
 html.mobile .action-icon.row-more svg { width: 20px; height: 20px; }
 html.mobile .pending-folder .pending-indicator { margin: 0; }
 
-/* Empty and error states: one sentence, then the next action. */
-/* A phone keeps the empty place centred in the screen, as the system apps do. */
-html.mobile .file-state {
-    min-height: 60vh;
-    padding: 32px 24px;
-    gap: 6px;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-}
-html.mobile .file-state-actions { justify-content: center; }
-html.mobile .file-state-icon {
-    width: 48px;
-    height: 48px;
-    margin-bottom: 6px;
-    border-radius: var(--radius-lg);
-}
-html.mobile .file-state-icon svg { width: 24px; height: 24px; }
-html.mobile .file-state-title {
-    font-size: var(--mobile-type-title);
-    font-weight: var(--weight-strong);
-    text-wrap: balance;
-}
-html.mobile .file-state-body {
-    font-size: var(--mobile-type-body);
-    line-height: 1.5;
-    text-wrap: pretty;
-}
-html.mobile .file-state-actions {
-    gap: 10px;
-    margin-top: 14px;
-}
-html.mobile .file-state-actions .secondary-btn {
-    min-height: var(--touch-target);
-    padding: 0 18px;
-    font-size: var(--mobile-type-body);
-}
-html.mobile .file-state-actions .secondary-btn:active { transform: scale(var(--press-scale)); }
-
 /* First-load skeleton in the phone row's own shape. */
-html.mobile .file-state.is-loading { padding: 0; }
+html.mobile .file-state.is-loading { display: block; min-height: 0; padding: 0; text-align: left; }
 html.mobile .file-state-skeleton-row {
     position: relative;
     grid-template-columns: 32px minmax(0, 1fr);

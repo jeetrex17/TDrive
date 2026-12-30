@@ -98,6 +98,36 @@ test('FAB opens the upload menu', async ({ page }) => {
     await expect(page.locator('#upload-menu-new-folder')).toHaveText(/New folder/);
 });
 
+test('a notice drops in under the header and stays compact', async ({ page }) => {
+    await page.addInitScript(() => history.replaceState(null, '', '/?mobile=ios'));
+    await bootTDrive(page, { ...overrides, DeleteFile: resolves({ ok: true }) });
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    const toast = page.locator('.toast').first();
+    await expect(toast).toBeVisible();
+    await toast.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    const bar = (await page.locator('.mobile-topbar').boundingBox())!;
+    const box = (await toast.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    expect(box.y).toBeLessThan(bar.y + bar.height + 12);
+    expect(box.height).toBeLessThanOrEqual(64);
+});
+
+test('changing tab keeps the header and its title in place', async ({ page }) => {
+    await page.addInitScript(() => history.replaceState(null, '', '/?mobile=ios'));
+    await bootTDrive(page, overrides);
+    const bar = page.locator('.mobile-topbar');
+    const height = (await bar.boundingBox())!.height;
+    const title = (await page.locator('.drive-header-name').boundingBox())!.y;
+    for (const tab of ['Media', 'Transfers', 'Account']) {
+        await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: tab }).click();
+        expect((await bar.boundingBox())!.height).toBe(height);
+        if (tab === 'Media') {
+            const media = (await page.locator('.topbar-photos .topbar-title').boundingBox())!.y;
+            expect(Math.abs(media - title)).toBeLessThan(2);
+        }
+    }
+});
+
 test('an empty folder offers file upload, folder upload, and folder creation', async ({ page }) => {
     await page.addInitScript(() => history.replaceState(null, '', '/?mobile=android'));
     await bootTDrive(page, {
@@ -249,10 +279,21 @@ test('the overflow menu starts selection and Select all picks every row', async 
     await page.getByRole('button', { name: /Sort and more/ }).click();
     await page.getByRole('menuitem', { name: 'Select' }).click();
     await expect(page.locator('.topbar-selection')).toBeVisible();
+    // The first tap picks a row; it must not open it.
+    await page.locator('.drive-row').first().click();
+    await expect(page.locator('.topbar-selection-count')).toHaveText('1 selected');
 
     await page.getByRole('button', { name: 'Select all' }).click();
     // One folder (Reports) and two files in the drive root.
     await expect(page.locator('.topbar-selection-count')).toHaveText('3 selected');
+});
+
+// The floating tab bar sits where the add sheet's last action is.
+test('the add sheet rises over the tab bar', async ({ page }) => {
+    await bootMobile(page);
+    await page.locator('.mobile-fab #upload-btn').click();
+    await page.locator('#upload-menu-new-folder').click();
+    await expect(page.getByRole('dialog', { name: 'New folder' })).toBeVisible();
 });
 
 // A settings page opens at the top with its title and a back button in the top
@@ -313,23 +354,11 @@ test('the bars carry safe-area padding', async ({ page }) => {
     const shell = page.locator('#success-screen.mobile-shell');
     await expect(shell).toHaveCSS('position', 'fixed');
 
-    // The tab bar is attached to the bottom edge; its slot adds the
-    // home-indicator inset underneath. The harness has no notch, so a 34px
-    // inset is simulated: the gap below the bar must be exactly that reserve.
+    // The bar floats clear of the whole bottom inset, which on Android can hold
+    // real buttons, and keeps a small gap of its own above it.
     await page.evaluate(() => document.documentElement.style.setProperty('--inset-bottom', '34px'));
-    const box = await page.locator('.tab-bar').boundingBox();
-    const size = page.viewportSize();
-    expect(box).not.toBeNull();
-    expect(size).not.toBeNull();
-    const gapBelow = size!.height - (box!.y + box!.height);
-    const reserved = await page.locator('.mobile-tabbar-slot').evaluate((el) => {
-        const style = getComputedStyle(el);
-        return Number.parseFloat(style.paddingBottom);
-    });
-    expect(reserved).toBe(34);
-    expect(Math.abs(gapBelow - reserved)).toBeLessThan(2);
-    const pad = await page.locator('.mobile-tabbar-slot').evaluate((el) => getComputedStyle(el).paddingBottom);
-    expect(pad).toMatch(/px$/);
+    const box = (await page.locator('.tab-bar').boundingBox())!;
+    expect(page.viewportSize()!.height - (box.y + box.height)).toBe(34 + 8);
     const topPad = await page.locator('.mobile-topbar').evaluate((el) => getComputedStyle(el).paddingTop);
     expect(topPad).toMatch(/px$/);
 });
@@ -383,4 +412,62 @@ test('photos expose Select and queue every chosen photo for download', async ({ 
         [1, SECOND_PHOTO.msg_id],
     ]);
     await expect(page.locator('.topbar-selection')).toBeHidden();
+});
+
+test('a file can be shared from its menu and from the photo viewer', async ({ page }) => {
+    await routeRenditions(page);
+    const mock = await bootTDrive(page, {
+        ...overrides,
+        ...galleryPlans([SECOND_PHOTO]),
+        ShareDriveFile: resolves({ result: { ok: true }, saved_path: '/tmp/shared' }),
+        ShareFile: resolves({ ok: true }),
+        Haptic: resolves(null),
+    }, { url: '/?mobile=ios' });
+    await expect(page.locator('#success-screen.mobile-shell')).toBeVisible();
+
+    await page.getByRole('button', { name: /More actions for notes\.txt/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true }).click();
+    await expect.poll(async () => (await mock.calls('ShareDriveFile')).map((call) => call.args.slice(0, 2))).toEqual([[1, 101]]);
+
+    await tab(page, /^Media/).click();
+    await page.getByRole('button', { name: SECOND_PHOTO.name }).click();
+    const viewer = page.locator('#preview-shell');
+    await viewer.getByRole('button', { name: 'Share', exact: true }).click();
+    await expect.poll(async () => (await mock.calls('ShareDriveFile')).map((call) => call.args.slice(0, 2)))
+        .toEqual([[1, 101], [1, SECOND_PHOTO.msg_id]]);
+});
+
+test('sliding along the tab bar moves the highlight and opens the tab it lands on', async ({ page }) => {
+    await bootTDrive(page, { ...overrides, Haptic: resolves(null) }, { url: '/?mobile=ios' });
+    const bar = (await page.locator('.tab-bar').boundingBox())!;
+    const at = (index: number) => bar.x + (bar.width * (index + 0.5)) / 4;
+    const y = bar.y + bar.height / 2;
+
+    await page.mouse.move(at(0), y);
+    await page.mouse.down();
+    await page.mouse.move(at(2), y, { steps: 6 });
+    // Following the finger is a preview: nothing opens until it lifts.
+    await expect(tab(page, /^Transfers/)).toHaveClass(/active/);
+    await expect(tab(page, /^Files/)).toHaveAttribute('aria-current', 'page');
+    await page.mouse.up();
+    await expect(tab(page, /^Transfers/)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.mobile-panel[data-tab="transfers"]')).toBeVisible();
+
+    // A plain tap afterwards still works.
+    await tab(page, /^Account/).click();
+    await expect(page.locator('.mobile-panel[data-tab="account"]')).toBeVisible();
+});
+
+test('the last row scrolls clear of the floating tab bar', async ({ page }) => {
+    const files = Array.from({ length: 40 }, (_, i) => ({ ...rootContents.files[0], name: `file-${i}.txt`, msg_id: 500 + i }));
+    await bootTDrive(page, { ...overrides, GetFolderContents: resolves({ folders: [], files }) }, { url: '/?mobile=android' });
+    const list = page.locator('#file-list');
+    await expect(list.locator('.drive-row').first()).toBeVisible();
+    await expect(async () => {
+        await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+        const last = await list.locator('.drive-row').last().boundingBox();
+        const bar = await page.locator('.tab-bar').boundingBox();
+        expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+        expect(last!.y + last!.height).toBeLessThanOrEqual(bar!.y);
+    }).toPass();
 });

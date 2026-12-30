@@ -57,6 +57,7 @@ export interface PreviewElements {
     readonly nextButton: HTMLButtonElement | null;
     readonly counter: HTMLElement | null;
     readonly downloadButton: HTMLButtonElement | null;
+    readonly shareButton: HTMLButtonElement | null;
     readonly infoButton: HTMLButtonElement | null;
     readonly infoPanel: HTMLElement | null;
     readonly infoBody: HTMLElement | null;
@@ -109,6 +110,7 @@ export function resolvePreviewElements(host: HTMLElement): PreviewElementsResult
             nextButton: within<HTMLButtonElement>('#preview-next'),
             counter: within<HTMLElement>('#preview-counter'),
             downloadButton: within<HTMLButtonElement>('#preview-download'),
+            shareButton: within<HTMLButtonElement>('#preview-share'),
             infoButton: within<HTMLButtonElement>('#preview-info-btn'),
             infoPanel: within<HTMLElement>('#preview-info'),
             infoBody: within<HTMLElement>('#preview-info-body'),

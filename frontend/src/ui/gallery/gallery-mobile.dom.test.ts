@@ -50,12 +50,12 @@ describe('Gallery on a phone', () => {
 
         galleryView.set({ status: 'empty' });
         flushSync();
-        expect(host.textContent).toContain('No photos in this drive.');
+        expect(host.textContent).toContain('No photos yet');
         expect(host.querySelector('.gallery-empty-actions button')?.textContent).toBe('Upload photos');
 
         galleryView.set({ status: 'error' });
         flushSync();
-        expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not load photos.');
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not load photos');
         expect(host.querySelector('.gallery-empty-actions button')?.textContent).toBe('Retry');
     });
 

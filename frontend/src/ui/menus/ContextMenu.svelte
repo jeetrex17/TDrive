@@ -6,6 +6,7 @@
     import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
     import PlayIcon from '@lucide/svelte/icons/play';
     import DownloadIcon from '@lucide/svelte/icons/download';
+    import Share2Icon from '@lucide/svelte/icons/share-2';
     import PencilIcon from '@lucide/svelte/icons/pencil';
     import FolderInputIcon from '@lucide/svelte/icons/folder-input';
     import CopyIcon from '@lucide/svelte/icons/copy';
@@ -40,6 +41,7 @@
         open: EyeIcon,
         play: PlayIcon,
         download: DownloadIcon,
+        share: Share2Icon,
         rename: PencilIcon,
         move: FolderInputIcon,
         copy: CopyIcon,

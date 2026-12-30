@@ -10,6 +10,7 @@ vi.mock('../../modules/app-actions', () => ({ appActions: () => ({ refreshFiles:
 vi.mock('../../modules/file-list', () => ({ canOwnerActOnFile: () => true }));
 vi.mock('../../modules/selection', () => ({
   startSelectionMode: vi.fn(),
+  isSelecting: () => state.selectedItems.size > 0,
   updateSelectionBar: vi.fn(),
   clearSelection: () => { state.selectedItems.clear(); },
   openSelectedItemsDownload: vi.fn(),

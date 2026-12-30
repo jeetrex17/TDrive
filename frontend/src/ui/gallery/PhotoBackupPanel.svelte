@@ -456,8 +456,6 @@
         min-height: 32px;
     }
 
-    /* Two ways in on a phone -- albums and a folder -- so they wrap rather than
-       squeeze the label off the row on a narrow screen. */
     .pb-group-actions {
         display: flex;
         flex-wrap: wrap;
@@ -607,21 +605,11 @@
         font-size: var(--mobile-type-meta);
     }
 
-    /* The label keeps its own row: beside two buttons it was wrapping to two
-       lines on a 390px screen and the buttons were staggering down the side
-       of it. */
-    :global(html.mobile) .pb-group-head {
-        display: grid;
-        gap: var(--space-2);
-        min-height: 0;
-    }
-
-    :global(html.mobile) .pb-group-actions {
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: minmax(0, 1fr);
-        justify-content: stretch;
-        gap: var(--space-2);
+    :global(html.mobile) .pb-group-label {
+        font-size: var(--type-sm);
+        font-weight: var(--weight-semibold);
+        letter-spacing: 0;
+        text-transform: none;
     }
 
     /* Each group is a card with its label above it: the shape every other list

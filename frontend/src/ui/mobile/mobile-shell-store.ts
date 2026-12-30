@@ -59,7 +59,7 @@ export type DriveSyncState = 'idle' | 'syncing' | 'synced' | 'failed';
  * me. Collapsing both into one mark is how a single cloud ends up standing for
  * six situations and meaning none of them.
  */
-export type RingState = 'idle' | 'active' | 'attention' | 'failed';
+export type RingState = 'idle' | 'active' | 'failed';
 // Fed by modules/channels.ts from the live_sync_* events and manual syncs.
 export const driveSyncStatus = writable<DriveSyncState>('idle');
 
@@ -83,11 +83,19 @@ export const activeDrive = derived(sidebarState, ($sidebar): DriveChannel | null
     );
 });
 
-// Item count for the drive header. Rows only, and only when the list has
-// loaded; state screens (loading/empty/error) report zero.
-export const fileListCount = derived(fileListView, ($view) =>
-    $view.kind === 'rows' ? $view.rows.length : 0,
-);
+/**
+ * What the open folder holds, for the header: "4 folders, 8 files". Blank until
+ * the list has loaded, because a loading or failed list is not an empty one.
+ */
+export const fileListCountLabel = derived(fileListView, ($view) => {
+    if ($view.kind === 'state') return $view.stateKind === 'empty' ? 'Empty' : '';
+    const files = $view.rows.filter((row) => row.kind === 'file').length;
+    const folders = $view.rows.length - files;
+    return [
+        folders > 0 && `${folders} ${folders === 1 ? 'folder' : 'folders'}`,
+        files > 0 && `${files} ${files === 1 ? 'file' : 'files'}`,
+    ].filter(Boolean).join(', ') || 'Empty';
+});
 
 // How many uploads or downloads are still on their way. Ambient, not a badge:
 // the user started these and does not need to be told a number.
@@ -164,15 +172,14 @@ export const transferAttentionCount = derived(
 );
 
 /**
- * Folds drive sync and transfer work into the single header mark. Failure
- * outranks progress: something that broke stays visible even while other work
- * carries on, because the broken thing is the part the user can act on.
+ * Folds drive sync and transfer work into the single header mark. A failed sync
+ * outranks progress. A failed transfer is not said here: the Transfers tab wears
+ * a badge for it, and two alarms for one file read as two problems.
  */
 export const ringState = derived(
-    [driveSyncStatus, activeTransfers, transferAttentionCount],
-    ([$sync, $active, $attention]): RingState => {
+    [driveSyncStatus, activeTransfers],
+    ([$sync, $active]): RingState => {
         if ($sync === 'failed') return 'failed';
-        if ($attention > 0) return 'attention';
         if ($sync === 'syncing' || $active.length > 0) return 'active';
         return 'idle';
     },

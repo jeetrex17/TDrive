@@ -1,7 +1,7 @@
 <script lang="ts">
     import FailedUploadReports from '../notifications/FailedUploadReports.svelte';
     import { failedUploadReports, dismissFailedUploadReport } from '../modals/failed-uploads-store';
-    import { reviewFailedUploads } from '../../modules/transfers';
+    import { retryFailedUploadReport, reviewFailedUploads } from '../../modules/transfers';
     import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
     import { type TransferEvent } from '../notifications/notif-store';
     import { visibleActiveTransfers, visibleRecentEvents, standaloneResumableUploads as resumableUploads } from '../notifications/visible-history';
@@ -26,7 +26,11 @@
 
     /** How many transfers are in flight; more than one earns a way to stop the lot. */
     const visibleActive = visibleActiveTransfers;
-    const visibleRecent = $derived($visibleRecentEvents.filter((entry) => entry.kind === 'transfer' || entry.level === 'error' || entry.level === 'warning'));
+    // A batch where nothing arrived is told once, by the report that can act on it.
+    const reported = $derived(new Set($failedUploadReports.map((report) => `xfer:up:${report.activityId}`)));
+    const visibleRecent = $derived($visibleRecentEvents.filter((entry) => entry.kind === 'transfer'
+        ? !(entry.itemsDone === 0 && reported.has(entry.id))
+        : entry.level === 'error' || entry.level === 'warning'));
     const queued = $derived($uploadActivities.filter((entry) => entry.status === 'queued').sort((a, b) => a.addedAt - b.addedAt));
     const hasActive = $derived($resumableUploads.length + $resumableDownloads.length + queued.length > 0 || $visibleActive.length > 0);
     const inFlight = $derived($visibleActive.length + queued.length + $resumableUploads.filter((job) => job.status === 'uploading').length + $resumableDownloads.filter((job) => job.status === 'downloading').length);
@@ -116,7 +120,7 @@
             <p class="mobile-empty-body">Uploads and downloads show up here.</p>
         </div>
     {:else}
-        <FailedUploadReports variant="mobile" reports={$failedUploadReports} onReview={reviewFailedUploads} onDismiss={dismissFailedUploadReport} />
+        <FailedUploadReports variant="mobile" reports={$failedUploadReports} onReview={reviewFailedUploads} onRetry={retryFailedUploadReport} onDismiss={dismissFailedUploadReport} />
         {#if hasActive}
             <div class="transfers-section-head">
                 <h2 class="mobile-section-label">Active</h2>

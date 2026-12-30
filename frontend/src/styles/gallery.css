@@ -602,30 +602,6 @@ html.mobile .gallery-skeleton-cell {
     animation: file-skeleton-shimmer 1.65s linear var(--skeleton-delay, 0ms) infinite;
 }
 
-html.mobile .gallery-empty {
-    min-height: 60vh;
-    justify-content: center;
-    padding: 32px 24px;
-    gap: 6px;
-}
-html.mobile .gallery-empty-icon {
-    width: 48px;
-    height: 48px;
-    margin-bottom: 6px;
-    color: var(--color-text-subtle);
-}
-html.mobile .gallery-empty-title { font-size: var(--type-lg); text-wrap: balance; }
-html.mobile .gallery-empty-sub { font-size: var(--mobile-type-body); line-height: 1.5; }
-html.mobile .gallery-empty-actions { margin-top: 14px; }
-html.mobile .gallery-empty-actions .primary-btn,
-html.mobile .gallery-empty-actions .secondary-btn {
-    width: auto;
-    min-height: 44px;
-    padding: 0 18px;
-    font-size: var(--mobile-type-body);
-}
-html.mobile .gallery-empty-actions .primary-btn:active { transform: scale(var(--press-scale)); }
-
 /* ----- Phone lightbox ----- */
 /* Fullscreen on the viewer palette, chrome that a tap toggles, no chevrons
    (a swipe moves through the set) and the info card as a sheet. A swipe down

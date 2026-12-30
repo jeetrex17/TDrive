@@ -738,7 +738,13 @@ html.mobile .move-modal-card .modal-sheet-body { padding: 0; }
 html.mobile .move-back-btn {
     width: var(--touch-target);
     height: var(--touch-target);
+    background: transparent;
+    border: 0;
 }
+html.mobile .move-back-btn:disabled { display: none; }
+html.mobile .move-modal-header { padding: 0 var(--space-4) var(--space-2); border-bottom: 0; }
+html.mobile .move-modal-nav { padding: 0 var(--space-2) var(--space-1); background: transparent; }
+html.mobile .move-disabled-reason { text-align: center; }
 html.mobile .move-crumb {
     min-height: var(--touch-target);
     padding: var(--space-2) var(--space-2);

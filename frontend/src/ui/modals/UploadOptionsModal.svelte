@@ -1,5 +1,6 @@
 <script lang="ts">
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
+    import { isMobilePlatform } from '../../api';
     import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
     import UploadIcon from '@lucide/svelte/icons/upload';
     import ModalShell from './ModalShell.svelte';
@@ -68,7 +69,7 @@
             {uploadMode === 'encrypt'
                 ? $desktopCopy('File contents are encrypted with your password before they reach Telegram. Names and folders stay visible.')
                 : $desktopCopy('Files are stored on Telegram as they are.')}
-            {$desktopCopy('TDrive remembers this; change it in Settings › Encryption.')}
+            {isMobilePlatform() ? 'TDrive remembers this; change it in Account › Vault.' : $desktopCopy('TDrive remembers this; change it in Settings › Encryption.')}
         </p>
     {/if}
 

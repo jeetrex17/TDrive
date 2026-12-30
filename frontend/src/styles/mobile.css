@@ -3,19 +3,22 @@
  *
  * Everything here is scoped to html.mobile, which main.ts stamps on iOS and
  * Android (and on the ?mobile= browser/harness preview). Desktop never matches
- * these rules, so the desktop UI stays byte-identical. Tokens only, opaque bars
- * with a single hairline, no backdrop blur on scrolling chrome, and safe-area
+ * these rules, so the desktop UI stays byte-identical. Tokens only, opaque bars, no backdrop blur on scrolling chrome, and safe-area
  * insets on the shell edges (spec 2.3, 2.11). Imported last in style.css.
  */
 
 html.mobile {
     /* Everything that floats above the tab bar measures from these, so the
-       bar's shape lives in one place. The slot adds the bottom inset on top. */
-    --tabbar-height: 56px;
+       bar's shape lives in one place. The gap clears Android's buttons whole;
+       see html.ios below for the home indicator. */
+    --tabbar-height: 60px;
+    --tabbar-gap: calc(var(--inset-bottom) + var(--space-2));
+    /* What a scroller adds to its end so its last row can rise above the bar. */
+    --tabbar-reserve: calc(var(--tabbar-gap) + var(--tabbar-height));
     /* Where anything floating over the content stops: the top of the tab bar,
        plus a margin so a floating button never touches its edge. Every such
        surface measures from this one value, so they cannot drift apart. */
-    --mobile-overlay-bottom: calc(var(--tabbar-height) + var(--inset-bottom) + var(--space-4));
+    --mobile-overlay-bottom: calc(var(--tabbar-reserve) + var(--space-4));
     --selection-bar-reserve: calc(76px + var(--inset-bottom));
     --context-action-clearance: calc(52px + var(--space-4));
     /* The widest a column of file rows or settings should run before it stops
@@ -37,6 +40,10 @@ html.mobile {
     --inset-left: max(env(safe-area-inset-left, 0px), var(--mobile-inset-left, 0px));
     --inset-right: max(env(safe-area-inset-right, 0px), var(--mobile-inset-right, 0px));
 }
+
+/* The home indicator is a thin line low in its inset, and a capsule may share
+   that space with it, as the system's own floating bars do. */
+html.mobile.ios { --tabbar-gap: max(var(--space-3), calc(var(--inset-bottom) - var(--space-3))); }
 
 /* The shell root and the tab panels set display:flex, which would otherwise
    beat the `hidden` attribute they toggle with; the [hidden] variants are more
@@ -98,9 +105,18 @@ html.mobile .mobile-shell.is-selecting .mobile-body {
    natural ending. */
 html.mobile .mobile-shell.has-context-action .file-list-box,
 html.mobile .mobile-shell.has-context-action .gallery-view {
-    padding-bottom: calc(var(--space-6) + var(--context-action-clearance));
-    scroll-padding-bottom: var(--context-action-clearance);
+    padding-bottom: calc(var(--space-6) + var(--tabbar-reserve) + var(--context-action-clearance));
+    scroll-padding-bottom: calc(var(--tabbar-reserve) + var(--context-action-clearance));
 }
+
+/* The bar floats, so every other surface under it ends with its own runway. */
+html.mobile .file-list-box,
+html.mobile .gallery-view {
+    padding-bottom: calc(var(--space-6) + var(--tabbar-reserve));
+    scroll-padding-bottom: var(--tabbar-reserve);
+}
+/* No bar while selecting or typing, so nothing to clear. */
+html.mobile .mobile-shell.no-tabbar { --tabbar-reserve: 0px; }
 
 /* At accessibility text sizes a second label line would make the compact bar
    taller than its safe-area slot. Icons remain named controls, so hide only
@@ -147,7 +163,7 @@ html.mobile .mobile-scroll {
     padding:
         var(--space-4)
         calc(var(--space-4) + var(--inset-right))
-        calc(var(--space-6) + var(--inset-bottom))
+        calc(var(--space-6) + var(--tabbar-reserve))
         calc(var(--space-4) + var(--inset-left));
 }
 
@@ -158,7 +174,8 @@ html.mobile .mobile-scroll {
    bar, which is the moment it has something to separate. */
 html.mobile .mobile-topbar {
     flex: 0 0 auto;
-    background: var(--color-surface-0);
+    /* The page's own colour: one sheet from the clock to the last row. */
+    background: var(--color-canvas);
     border-bottom: 1px solid transparent;
     /* The bar's own fill runs to the glass; only its contents stand off the
        edges, so the surface still reads as one band across the screen while
@@ -179,11 +196,11 @@ html.mobile .topbar-row {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-height: 44px;
+    /* The drive header's height on every tab, so changing tab never moves the
+       title or the content under it. */
+    min-height: 68px;
     padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
 }
-
-html.mobile .topbar-plain .topbar-row { min-height: 52px; }
 
 html.mobile .topbar-title {
     font-size: var(--mobile-type-title);
@@ -193,7 +210,7 @@ html.mobile .topbar-title {
     line-height: 1.2;
 }
 
-html.mobile .topbar-plain-titles { display: flex; flex-direction: column; gap: 1px; }
+html.mobile .topbar-plain-titles { display: flex; flex-direction: column; gap: 1px; padding: 4px 0; }
 html.mobile .topbar-subtitle { font-size: var(--mobile-type-meta); color: var(--color-text-muted); }
 
 /* Selection: the count and the only way out of the mode. The tab bar is gone
@@ -276,6 +293,10 @@ html.mobile .drive-header-chevron {
     color: var(--color-text-muted);
 }
 html.mobile .drive-header-meta { font-size: var(--mobile-type-meta); color: var(--color-text-muted); }
+/* The count is blank until the list loads; the line keeps its height so the
+   bar does not jump when it arrives. */
+html.mobile .drive-header-meta:empty::before,
+html.mobile .topbar-folder-meta:empty::before { content: '\200b'; }
 
 /* Folder header: the name over a count, matching the drive header's two-line
    shape so the bar does not change height when you walk into a folder. */
@@ -461,31 +482,67 @@ html.mobile .topbar-search input:focus-visible {
 }
 
 /* ============================ TAB BAR ============================ */
-/* Attached to the bottom edge, as both platforms draw their own: a hairline
-   above, the canvas behind, and the home indicator's inset inside it. */
+/* A capsule floating over the content, which scrolls on underneath it. Solid,
+   not blurred: a live blur over a moving photo grid costs frames on Android. */
 html.mobile .mobile-tabbar-slot {
-    position: relative;
-    flex: 0 0 auto;
-    padding: 0 var(--inset-right) var(--inset-bottom) var(--inset-left);
-    background: var(--color-surface-0);
-    border-top: 1px solid var(--color-border-soft);
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-selection);
+    padding:
+        var(--space-6)
+        calc(var(--space-4) + var(--inset-right))
+        var(--tabbar-gap)
+        calc(var(--space-4) + var(--inset-left));
+    /* Content sinks into the canvas before it reaches the screen's edge, so no
+       half row shows below the capsule. */
+    background: linear-gradient(to top, var(--color-canvas) 30%, transparent);
+    pointer-events: none;
 }
 html.mobile .tab-bar {
     position: relative;
     display: flex;
-    align-items: stretch;
+    max-width: 440px;
     height: var(--tabbar-height);
+    margin-inline: auto;
+    padding: 4px;
+    background: var(--color-surface-1);
+    border: 1px solid var(--color-border-soft);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-md);
+    pointer-events: auto;
+    /* A finger sliding along the bar moves the highlight, never the page. */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
 }
+/* The curve is a critically damped spring: quick away, a long soft landing and
+   no overshoot. A tap mid-flight turns it around from wherever it is. */
+html.mobile .tab-glider {
+    position: absolute;
+    inset: 4px auto 4px 4px;
+    width: calc((100% - 8px) / 4);
+    background: var(--color-current-bg);
+    border-radius: var(--radius-pill);
+    transform: translateX(calc(var(--tab-at) * 100%));
+    transition: transform var(--motion-slow) var(--ease-enter);
+}
+/* Under a finger it follows almost at once; the little that is left smooths the
+   first jump from the old tab to the touch. */
+html.mobile .tab-bar.is-scrubbing .tab-glider { transition: transform var(--motion-fast) var(--ease-enter); }
 html.mobile .tab-item {
+    position: relative;
     flex: 1 1 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     min-width: 0;
-    padding: 6px 0;
+    padding: 0;
     border: 0;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: var(--color-text-muted);
     cursor: pointer;
@@ -498,9 +555,19 @@ html.mobile .tab-icon {
     place-items: center;
     /* The press settles the icon rather than the whole button, so the label
        underneath stays put and the target never appears to move away. */
-    transition: transform var(--motion-fast) var(--ease-standard);
+    transition: transform var(--motion-slow) var(--ease-enter);
 }
-html.mobile .tab-item:active .tab-icon { transform: scale(0.9); }
+html.mobile .tab-item:active .tab-icon {
+    transform: scale(0.88);
+    transition-duration: var(--motion-fast);
+}
+/* The active glyph gains body, so the tab reads without relying on colour. */
+html.mobile .tab-icon svg {
+    fill: currentColor;
+    fill-opacity: 0;
+    transition: fill-opacity var(--motion-med) var(--ease-standard);
+}
+html.mobile .tab-item.active .tab-icon svg { fill-opacity: 0.24; }
 /* Sized to the glyph it replaces, so the row keeps its rhythm. The hairline is
    there because a dark photograph against a dark bar has no edge of its own. */
 html.mobile .tab-icon .profile-avatar {
@@ -509,43 +576,12 @@ html.mobile .tab-icon .profile-avatar {
     font-size: 0.625rem;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
-/* A photograph cannot turn accent the way the other glyphs do, and a 48x32
-   pill behind a 24px circle reads as a badge behind a badge rather than as the
-   same highlight the other three wear. The avatar marks itself instead: the
-   ring follows its own shape, and the label under it turns accent like the
-   rest. */
-html.mobile .tab-icon.is-avatar .tab-pill { opacity: 0; }
-html.mobile .tab-item.active .tab-icon.is-avatar .profile-avatar {
-    box-shadow:
-        0 0 0 2px var(--color-current-text),
-        inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-}
 
 html.mobile .tab-label {
-    font-size: var(--mobile-type-caption);
+    font-size: var(--type-2xs);
+    line-height: var(--leading-tight);
     font-weight: var(--weight-semibold);
     letter-spacing: 0.01em;
-}
-
-/* The pill grows into place behind the active icon. Starting at 0.7 rather
-   than 0 keeps it an object that arrives, not one conjured from nothing. */
-html.mobile .tab-pill {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 48px;
-    height: 32px;
-    background: var(--color-current-bg);
-    border-radius: var(--radius-pill);
-    pointer-events: none;
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.7);
-    transition: opacity var(--motion-med) var(--ease-enter),
-                transform var(--motion-med) var(--ease-enter);
-}
-html.mobile .tab-item.active .tab-pill {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
 }
 
 html.mobile .tab-badge {
@@ -577,6 +613,9 @@ html.mobile .mobile-context-action {
     bottom: var(--mobile-overlay-bottom);
     z-index: var(--z-selection);
 }
+/* The button holds its own sheet, so while that is open the pair rises over
+   the tab bar, which would otherwise cover the sheet's last action. */
+html.mobile .mobile-context-action:has(.upload-scrim) { z-index: var(--z-modal); }
 html.mobile .mobile-context-action .mobile-fab {
     display: block;
     width: 52px;
@@ -743,6 +782,8 @@ html.mobile .transfers-group .notif-row-sub {
     white-space: nowrap;
 }
 html.mobile .transfers-group .notif-row-sub { margin-top: 1px; }
+/* Except a failure, whose reason says what to do next and must not be cut. */
+html.mobile .transfers-group .failed-upload-report .notif-row-sub { display: block; white-space: normal; }
 /* The time always sits in the same place, at the trailing edge, rather than
    wherever the row's own content happens to leave it. */
 html.mobile .transfers-group .notif-row-meta {
@@ -852,10 +893,7 @@ html.mobile .account-row-value {
 }
 html.mobile .account-row .account-row-chevron { flex: 0 0 auto; color: var(--color-text-subtle); }
 
-html.mobile .account-about { padding: 16px; gap: 4px; }
-html.mobile .account-about-name { font-size: var(--type-md); font-weight: var(--weight-strong); color: var(--color-text); }
-html.mobile .account-about-tagline { font-size: var(--type-base); color: var(--color-text-muted); }
-html.mobile .account-about-version { font-size: var(--type-sm); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+html.mobile .account-about-version { font-variant-numeric: tabular-nums; }
 
 html.mobile .account-logout {
     display: flex;
@@ -1044,82 +1082,167 @@ html.mobile .switcher-action svg { color: var(--color-text-muted); }
 html.mobile .switcher-action:active { background: var(--overlay-neutral-2); }
 
 /* ============================ SHARED PIECES ============================ */
+/* A place with nothing in it, or one that would not load: what it is, one line
+   about it, and the way on. Files, Media, Transfers and channels share this, so
+   an empty tab never looks like a different app. */
+html.mobile .file-state,
+html.mobile .gallery-empty,
 html.mobile .mobile-empty {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: min(420px, calc(100dvh - 196px));
-    text-align: center;
     gap: 6px;
+    min-height: 64dvh;
     padding: var(--space-6);
+    text-align: center;
+    animation: tdrive-empty-enter var(--motion-slow) var(--ease-enter) both;
 }
-html.mobile .mobile-empty-glyph { color: var(--color-border); margin-bottom: 4px; }
-html.mobile .mobile-empty-title { font-size: var(--type-lg); font-weight: var(--weight-strong); color: var(--color-text); }
-html.mobile .mobile-empty-body { font-size: var(--type-base); color: var(--color-text-muted); max-width: 36ch; }
+html.mobile .file-state-icon,
+html.mobile .gallery-empty-icon,
+html.mobile .mobile-empty-glyph {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    margin-bottom: var(--space-3);
+    border-radius: 50%;
+    background: var(--overlay-accent-1);
+    color: var(--color-accent-text);
+}
+html.mobile .file-state.is-error .file-state-icon,
+html.mobile .gallery-empty.is-error .gallery-empty-icon { background: var(--overlay-danger-1); color: var(--color-danger); }
+html.mobile .file-state-icon svg,
+html.mobile .gallery-empty-icon svg,
+html.mobile .mobile-empty-glyph svg { width: 30px; height: 30px; stroke-width: 1.75; }
+html.mobile .file-state-title,
+html.mobile .gallery-empty-title,
+html.mobile .mobile-empty-title {
+    color: var(--color-text);
+    font-size: var(--type-xl);
+    font-weight: var(--weight-strong);
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    text-wrap: balance;
+}
+html.mobile .file-state-body,
+html.mobile .gallery-empty-sub,
+html.mobile .mobile-empty-body {
+    max-width: 30ch;
+    color: var(--color-text-muted);
+    font-size: var(--mobile-type-body);
+    line-height: 1.45;
+    text-wrap: pretty;
+}
+/* The first action takes the row; any others share the next one evenly, so the
+   buttons are one block whatever their words are. */
+html.mobile .file-state-actions,
+html.mobile .gallery-empty-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    width: min(100%, 300px);
+    margin-top: var(--space-5);
+}
+html.mobile .file-state-actions .secondary-btn,
+html.mobile .gallery-empty-actions .primary-btn {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    font-size: var(--mobile-type-body);
+    font-weight: var(--weight-semibold);
+    transition: transform var(--motion-fast) var(--ease-standard);
+}
+html.mobile .file-state-actions .secondary-btn:not(:first-child) {
+    border-color: transparent;
+    background: var(--overlay-neutral-2);
+    color: var(--color-text);
+}
+html.mobile .file-state-actions .secondary-btn:first-child,
+html.mobile .file-state-actions .secondary-btn:nth-child(2):last-child,
+html.mobile .gallery-empty-actions .primary-btn { grid-column: 1 / -1; }
+/* Alone, it is a button rather than a bar. */
+html.mobile .file-state-actions .secondary-btn:only-child,
+html.mobile .gallery-empty-actions .primary-btn:only-child { justify-self: center; width: auto; min-width: 168px; padding: 0 var(--space-6); }
+html.mobile .file-state-actions .secondary-btn:active,
+html.mobile .gallery-empty-actions .primary-btn:active { transform: scale(var(--press-scale)); }
+@keyframes tdrive-empty-enter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
 
 /* ============================ TOASTS ============================ */
-/* Docked above the tab bar and the add button, as both platforms place their
-   own snackbars: the list's first rows and the top bar stay readable, and a
-   notice sits where the thumb already is. */
+/* Every notice drops in at the top, just under the header, so Back and search
+   stay reachable and nothing crowds the tab bar. Each card is only as wide as
+   its words, and is a drag target that swipes back up (see swipe-dismiss.ts). */
 html.mobile #toast-stack.toast-stack {
-    top: auto;
-    left: calc(var(--space-4) + var(--inset-left));
-    right: calc(var(--space-4) + var(--inset-right));
-    bottom: calc(var(--mobile-overlay-bottom) + 52px + var(--space-3));
-    transform: none;
+    top: calc(var(--inset-top) + 68px + var(--space-2));
+    left: calc(var(--space-3) + var(--inset-left));
+    right: calc(var(--space-3) + var(--inset-right));
     width: auto;
     max-width: none;
-    align-items: stretch;
 }
+/* The room beside a narrow card still belongs to the page. */
+html.mobile .toast-stack-inner { align-items: center; gap: var(--space-2); pointer-events: none; }
 
-/* A toast is the one surface that covers content it did not replace, so it has
-   to read as something on top: its own fill, a border and a real shadow. The
-   bars elsewhere in the shell are opaque and flat because they own their strip
-   of the screen; this one is borrowing it. */
 html.mobile .toast {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: min(100%, 420px);
+    min-height: 44px;
+    padding: 6px 2px 6px var(--space-3);
     background: var(--color-surface-1);
     border-color: var(--color-border-soft);
-    box-shadow: var(--shadow-sm);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    /* The whole surface is a drag target (see swipe-dismiss.ts); without this
-       the page underneath scrolls instead. */
+    border-radius: 22px;
+    box-shadow: var(--shadow-md);
+    line-height: 1.3;
     touch-action: none;
     /* backwards, not both: a filled-forwards animation keeps its final
        transform applied, and a CSS animation outranks an inline style, so the
        swipe's own translate would be silently ignored. */
-    animation: tdrive-toast-enter var(--motion-med) var(--ease-enter) backwards;
+    animation: tdrive-toast-enter var(--motion-slow) var(--ease-enter) backwards;
 }
-
-html.mobile .toast-with-action {
-    grid-template-columns: 22px minmax(0, 1fr) 32px;
+html.mobile .toast-with-action { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
+html.mobile .toast-icon { width: 18px; height: 18px; }
+html.mobile .toast-icon svg { width: 18px; height: 18px; }
+html.mobile .toast-content { gap: 1px; padding-top: 0; }
+html.mobile .toast-title { font-size: var(--type-sm); }
+html.mobile .toast-body { font-size: var(--type-xs); line-height: 1.35; }
+/* Drawn 30px tall inside its 48px target, so the card stays low. */
+html.mobile .toast-action {
+    position: relative;
+    z-index: 0;
+    padding: 0 var(--space-3);
+    color: var(--color-accent-text);
 }
-html.mobile .toast-with-action .toast-content { grid-column: 2; grid-row: 1; }
-html.mobile .toast-with-action .toast-action {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: start;
-    margin-top: 0;
+html.mobile .toast-action::before {
+    content: '';
+    position: absolute;
+    inset: 9px 0;
+    z-index: -1;
+    border-radius: var(--radius-pill);
+    background: var(--overlay-accent-2);
 }
-html.mobile .toast-with-action .toast-close { grid-column: 3; grid-row: 1; }
+html.mobile .toast-action:active { opacity: 0.7; }
+html.mobile .toast-close { width: 36px; margin-inline: -4px 0; }
 
-/* Newest nearest the edge it arrives from. */
-html.mobile .toast-stack-inner { flex-direction: column; }
-
-/* It arrives from the edge it lives on, and a swipe down returns it there. */
 @keyframes tdrive-toast-enter {
-    from { opacity: 0; transform: translateY(12px); }
+    from { opacity: 0; transform: translateY(-12px); }
     to { opacity: 1; transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    html.mobile .toast { animation: none; }
+    html.mobile .toast,
+    html.mobile .file-state,
+    html.mobile .gallery-empty,
+    html.mobile .mobile-empty { animation: none; }
 }
 
-/* Two lines each. One was not enough for the two things a failure has to say
-   -- what broke and what to do -- and clamping both to one line reliably lost
-   the end of each. Three would start to be a screen. */
+/* The title is a label, so two lines is plenty. The body ends with what was
+   kept or what to do next, so it gets room for a whole sentence beside a button
+   on the narrowest phone. */
 html.mobile .toast-title,
 html.mobile .toast-body {
     display: -webkit-box;
@@ -1127,6 +1250,7 @@ html.mobile .toast-body {
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
+html.mobile .toast-body { -webkit-line-clamp: 3; }
 
 /* Focus rings stay visible for keyboard users on tablets and hardware keyboards
    (accessibility-1). */
@@ -1284,15 +1408,12 @@ html.mobile .file-row.is-revealing .row-more {
 
 /* ============================ REDUCED MOTION ============================ */
 @media (prefers-reduced-motion: reduce) {
-    html.mobile .tab-pill,
+    html.mobile .tab-glider,
     html.mobile .tab-icon,
     html.mobile .mobile-sheet,
     html.mobile .sheet-scrim,
     html.mobile .topbar-search-shell,
     html.mobile .topbar-search-shell .topbar-search { transition: none; }
-    /* The pill still needs to mark the active tab, so only its movement goes;
-       opacity carries the meaning and stays (design-taste: keep comprehension). */
-    html.mobile .tab-item.active .tab-pill { transform: translate(-50%, -50%) scale(1); }
     html.mobile .mobile-fab .upload-menu,
     html.mobile .upload-scrim,
     html.mobile .file-list-box[data-nav] { animation: none; }

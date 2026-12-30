@@ -159,8 +159,8 @@ test.describe('phone', () => {
         const fab = await box(page.locator('.mobile-fab'));
         expect(390 - (fab.x + fab.width)).toBe(GUTTER);
         const tabs = await box(page.locator('.tab-bar'));
-        expect(tabs.x).toBe(0);
-        expect(tabs.width).toBe(390);
+        expect(tabs.x).toBe(GUTTER);
+        expect(390 - (tabs.x + tabs.width)).toBe(GUTTER);
         // The add button floats one gutter above the bar, never on it.
         expect(tabs.y - (fab.y + fab.height)).toBe(GUTTER);
     });

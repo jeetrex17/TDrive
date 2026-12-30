@@ -16,7 +16,7 @@ import { GallerySource } from '../ui/gallery/gallery-source';
 import { clearSearch } from './search';
 import { appActions } from './app-actions';
 import { canOwnerActOnFile } from './file-list';
-import { clearSelection, openSelectedItemsDownload, openSelectedItemsMove, startSelectionMode, trashSelectedItems, updateSelectionBar } from './selection';
+import { clearSelection, isSelecting, openSelectedItemsDownload, openSelectedItemsMove, startSelectionMode, trashSelectedItems, updateSelectionBar } from './selection';
 import { showContextMenu, type ContextMenuItem } from '../ui/menus/context-menu-store';
 import { beginRender, cachedThumb, rearmLocked, setActive, setRoot, teardown as teardownGalleryController } from '../ui/gallery/gallery-controller';
 import { albumsView, galleryView, photosMode, type PhotosMode } from '../ui/gallery/gallery-store';
@@ -28,7 +28,6 @@ import { closeChannel } from '../ui/channels/channel-store';
 import type { PreviewNavigationItem } from './modals/preview';
 import { setFileThumbnailsActive } from '../ui/file-list/file-thumbnail-controller';
 import { isVideoFile } from './media-types';
-import { selectionBarState } from '../ui/selection/selection-bar-store';
 
 let galleryEl: HTMLElement | null = null;
 let renderToken = 0;
@@ -361,7 +360,7 @@ function onGalleryClick(event: MouseEvent): void {
     const index = Number(cell.dataset.index ?? -1);
     const item = currentSource?.peek(index);
     if (!item || item.msgId !== Number(cell.dataset.id)) return;
-    if (isMobilePlatform() && (get(selectionBarState).active || state.selectedItems.size > 0)) {
+    if (isMobilePlatform() && isSelecting()) {
         toggleGallerySelection(index);
         return;
     }

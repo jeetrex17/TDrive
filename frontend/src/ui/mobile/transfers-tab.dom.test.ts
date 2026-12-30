@@ -33,6 +33,7 @@ vi.mock('../../modules/resumable-downloads', async (importOriginal) => {
 });
 
 import TransfersTab from './TransfersTab.svelte';
+import { failedUploadReports } from '../modals/failed-uploads-store';
 import { historyEvents, type TransferEvent } from '../notifications/notif-store';
 import { resumableUploads } from '../../modules/resumable-uploads';
 import { resumableDownloads } from '../../modules/resumable-downloads';
@@ -290,5 +291,28 @@ describe('a download that has not worked out its size yet', () => {
         expect(host.textContent).toContain('Preparing');
         clickStop('plan.pdf');
         expect(cancelTransfersInDirection).toHaveBeenCalledExactlyOnceWith('down');
+    });
+});
+
+describe('a failed upload', () => {
+    const failure = { index: 0, name: 'clip.mp4', message: 'rpc error code 500: INTERNAL', code: 'not_sent', retryable: true };
+    const report = { paths: ['/tmp/clip.mp4'], failures: [failure], parentId: '', encrypt: false, driveId: 1, driveTitle: 'My Drive', activityId: 'upload-1' };
+    const row = () => transfer({ id: 'xfer:up:upload-1', name: 'Uploaded 0 files', status: 'failed', itemsDone: 0, itemsTotal: 1 });
+    afterEach(() => failedUploadReports.set([]));
+
+    it('is listed once, by name, with a Retry', () => {
+        failedUploadReports.set([report]);
+        render([row()]);
+        expect(host.querySelector('button[aria-label="Retry clip.mp4"]')).not.toBeNull();
+        expect(host.textContent).not.toContain('Uploaded 0 files');
+        expect(host.textContent).not.toContain('INTERNAL');
+    });
+
+    it('offers a review instead when Telegram may already have the file', () => {
+        failedUploadReports.set([{ ...report, failures: [{ ...failure, code: 'outcome_unknown', retryable: false }] }]);
+        render([row()]);
+        expect(host.querySelector('button[aria-label^="Retry"]')).toBeNull();
+        expect(host.querySelector('button[aria-label="Review failed files"]')).not.toBeNull();
+        expect(host.textContent).toContain('Check the folder before uploading it again.');
     });
 });

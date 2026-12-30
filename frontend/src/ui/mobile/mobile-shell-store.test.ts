@@ -9,7 +9,7 @@ import {
     activeTransferCount,
     downloadSharePaths,
     driveSwitcherOpen,
-    fileListCount,
+    fileListCountLabel,
     forgetDownloadSharePath,
     clearDownloadSharePaths,
     recentTransferEvents,
@@ -58,13 +58,19 @@ describe('mobile-shell-store', () => {
         expect(get(activeDrive)?.title).toBe('Team assets');
     });
 
-    it('counts only loaded file rows for the header', () => {
-        expect(get(fileListCount)).toBe(0);
+    it('counts folders and files apart, and claims nothing while the list is not loaded', () => {
+        for (const stateKind of ['loading', 'error'] as const) {
+            fileListView.set({ kind: 'state', stateKind, title: '' } as never);
+            expect(get(fileListCountLabel)).toBe('');
+        }
+        fileListView.set({ kind: 'state', stateKind: 'empty', title: '' } as never);
+        expect(get(fileListCountLabel)).toBe('Empty');
         fileListView.set({ kind: 'rows', rows: [
             { kind: 'file', selectionKey: 'a' },
             { kind: 'folder', selectionKey: 'b' },
+            { kind: 'folder', selectionKey: 'c' },
         ] as never });
-        expect(get(fileListCount)).toBe(2);
+        expect(get(fileListCountLabel)).toBe('2 folders, 1 file');
     });
 
     it('counts active transfers for the tab badge', () => {

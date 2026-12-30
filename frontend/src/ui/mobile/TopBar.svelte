@@ -15,7 +15,7 @@
     import { appActions } from '../../modules/app-actions';
     import { clearSearch } from '../../modules/search';
     import { clearSelection, selectAllRows, startSelectionMode } from '../../modules/selection';
-    import { albumsView, photosMode } from '../gallery/gallery-store';
+    import { albumsView, galleryView, photosMode } from '../gallery/gallery-store';
     import { pushSheet } from '../modals/sheet-stack';
     import { selectionBarState } from '../selection/selection-bar-store';
     import { sidebarState } from '../sidebar/sidebar-store';
@@ -28,7 +28,7 @@
         activeTab,
         closeAccountDetail,
         ringState,
-        fileListCount,
+        fileListCountLabel,
         openDriveSwitcher,
         type MobileTab,
     } from './mobile-shell-store';
@@ -57,30 +57,16 @@
     const folderName = $derived($breadcrumbPath[$breadcrumbPath.length - 1]?.name ?? '');
     const driveName = $derived($activeDrive?.title || 'Drive');
     const driveKind = $derived($activeDrive?.kind === 'shared' ? 'Shared' : 'Personal');
-    const countLabel = $derived(
-        $fileListCount === 0 ? 'No files'
-        : $fileListCount === 1 ? '1 file'
-        : `${$fileListCount} files`,
-    );
     // A drive titled the same as its kind ("Personal") would read "Personal ·
     // Personal · 16 files" with the name above it, so where the two are the same
     // word the kind is dropped and only the count remains.
     const kindRepeatsName = $derived(driveName.trim().toLowerCase() === driveKind.toLowerCase());
     // While the search field is open the rows are results, not the drive, so
-    // the header says only what kind of drive this is rather than "No files".
+    // the header says only what kind of drive this is rather than a count.
     const driveMeta = $derived(
         searchOpen ? (kindRepeatsName ? '' : driveKind)
-        : kindRepeatsName ? countLabel
-        : `${driveKind} · ${countLabel}`,
+        : [kindRepeatsName ? '' : driveKind, $fileListCountLabel].filter(Boolean).join(' · '),
     );
-    // Inside a folder the row set mixes folders and files, so "items" is the
-    // honest noun where the drive header can say "files".
-    const itemsLabel = $derived(
-        $fileListCount === 0 ? 'Empty'
-        : $fileListCount === 1 ? '1 item'
-        : `${$fileListCount} items`,
-    );
-
     // Selecting takes the tab bar away and the selection bar keeps the bulk
     // actions, so the count and the way out belong here. An iPhone has no
     // hardware BACK: without a Done on screen there is no exit from the mode at
@@ -105,7 +91,9 @@
             ? (albumTiles.find((tile) => tile.folderId === photosView.tile.folderId)?.countLabel ?? photosView.tile.countLabel)
             : '',
     );
-    const canSelectPhotos = $derived(photosView.kind !== 'albums');
+    const canSelectPhotos = $derived(
+        photosView.kind !== 'albums' && $galleryView.status !== 'empty' && $galleryView.status !== 'error',
+    );
 
     let sortOpen = $state(false);
     let sortMenuEl = $state<HTMLElement | null>(null);
@@ -289,7 +277,7 @@
                 </button>
                 <span class="topbar-folder-titles">
                     <h1 class="topbar-folder-title" title={folderName}>{folderName}</h1>
-                    <span class="topbar-folder-meta">{itemsLabel}</span>
+                    <span class="topbar-folder-meta">{searchOpen ? '' : $fileListCountLabel}</span>
                 </span>
             {:else}
                 <!-- The ring is the queue's own button, so it is a sibling of the
@@ -301,7 +289,7 @@
                             type="button"
                             class="drive-header-btn"
                             aria-haspopup="dialog"
-                            aria-label={`${driveName}, ${driveKind} drive, ${countLabel}. Switch drive`}
+                            aria-label={`${driveName}, ${driveKind} drive${$fileListCountLabel && !searchOpen ? `, ${$fileListCountLabel}` : ''}. Switch drive`}
                             onclick={openDriveSwitcher}
                         >
                             <span class="drive-header-name" title={driveName}>{driveName}</span>
