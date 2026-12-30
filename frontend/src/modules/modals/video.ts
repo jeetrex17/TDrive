@@ -26,6 +26,7 @@ import {
 import { formatBytes } from "../../utils";
 import { isIOSPlayableVideo, isRemuxableVideo, isWebviewDirectVideo, videoFormatLabel } from "../media-types";
 import { appActions } from "../app-actions";
+import { enqueueDownload, shareFromDrive } from "../transfers";
 import { accessEncryptedResource } from "../encryption";
 import { forgetNativePlayer, prefersNativePlayer, rememberNativePlayer, type NativeMemoryTarget } from "../video/native-memory";
 import {
@@ -850,8 +851,17 @@ function setProtectedPlayback(protectedContent: boolean): void {
     if (videoDOM.modal) videoDOM.modal.dataset.protected = String(protectedContent);
     const shell = byID<HTMLElement>("video-shell");
     if (shell) shell.dataset.protected = String(protectedContent);
+    // A source's video is not a drive file, so there is nothing of ours to save.
+    const savable = !protectedContent && Boolean(activeOpenAttempt && !activeOpenAttempt.target.open);
+    for (const button of [videoDOM.shareButton, videoDOM.downloadButton]) if (button) button.hidden = !savable;
     if (protectedContent) videoDOM.video?.setAttribute('controlslist', 'nodownload');
     else videoDOM.video?.removeAttribute('controlslist');
+}
+
+function savePlaying(save: typeof enqueueDownload | typeof shareFromDrive): void {
+    if (!activeOpenAttempt || activeMediaProtected || activeOpenAttempt.target.open) return;
+    const { target, scope } = activeOpenAttempt;
+    void save(target.id, target.name, target.size || 0, scope.channelId);
 }
 
 function updateMediaText(name: string, size: number, title = "") {
@@ -1852,6 +1862,8 @@ export function activateVideoModal(): () => void {
     bindVideoPlaylist(controlListeners.signal);
     unbindVideoDOM = bindVideoDOM(videoDOM, {
         close: () => { void closeVideoModal(); },
+        share: () => savePlaying(shareFromDrive),
+        download: () => savePlaying(enqueueDownload),
         retry: retryVideoOpen,
         toggleFullscreen: () => { void geometry?.toggleFullscreen(); },
         pointerMove: handleVideoPointerMove,

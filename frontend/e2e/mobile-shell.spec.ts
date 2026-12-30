@@ -420,7 +420,7 @@ test('a file can be shared from its menu and from the photo viewer', async ({ pa
         ...overrides,
         ...galleryPlans([SECOND_PHOTO]),
         ShareDriveFile: resolves({ result: { ok: true }, saved_path: '/tmp/shared' }),
-        ShareFile: resolves({ ok: true }),
+        ShareFiles: resolves({ ok: true }),
         Haptic: resolves(null),
     }, { url: '/?mobile=ios' });
     await expect(page.locator('#success-screen.mobile-shell')).toBeVisible();
@@ -435,6 +435,50 @@ test('a file can be shared from its menu and from the photo viewer', async ({ pa
     await viewer.getByRole('button', { name: 'Share', exact: true }).click();
     await expect.poll(async () => (await mock.calls('ShareDriveFile')).map((call) => call.args.slice(0, 2)))
         .toEqual([[1, 101], [1, SECOND_PHOTO.msg_id]]);
+});
+
+test('selected files leave in one share sheet', async ({ page }) => {
+    const mock = await bootTDrive(page, {
+        ...overrides,
+        ShareDriveFile: resolves({ result: { ok: true }, saved_path: '/tmp/Downloads/.shared/1/notes.txt' }),
+        ShareFiles: resolves({ ok: true }),
+        Haptic: resolves(null),
+    }, { url: '/?mobile=ios' });
+    await page.getByRole('button', { name: /^Sort and more/ }).click();
+    await page.getByRole('menuitem', { name: 'Select' }).click();
+    await page.getByRole('listitem', { name: /notes\.txt/ }).click();
+    await page.getByRole('listitem', { name: /budget\.pdf/ }).click();
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Share' }).click();
+
+    await expect.poll(async () => (await mock.calls('ShareFiles')).map((call) => (call.args[0] as string[]).length)).toEqual([2]);
+    expect((await mock.calls('ShareDriveFile')).map((call) => call.args[1])).toEqual([101, 102]);
+});
+
+test('an interrupted Android share is offered again, not saved to Downloads', async ({ page }) => {
+    await page.addInitScript(() => {
+        const host = window as unknown as { wails: Record<string, unknown>; bridgeCalls: string[]; _wailsAndroidCallback: (id: string, result: string, error: null) => void };
+        host.bridgeCalls = [];
+        const answer = (method: string) => (id: string, json: string) => {
+            host.bridgeCalls.push(`${method} ${json}`);
+            setTimeout(() => host._wailsAndroidCallback(id, '', null), 0);
+        };
+        host.wails = { ...host.wails, saveToDownloads: answer('save'), shareFiles: answer('share') };
+    });
+    const path = '/data/files/TDrive/Downloads/.shared/1/notes.txt';
+    await bootTDrive(page, {
+        ...overrides,
+        ListResumableDownloads: resolves({ result: { ok: true }, jobs: [{
+            job_id: 'job-1', channel_id: 1, logical_msg_id: 101, name: 'notes.txt', status: 'completed',
+            verified_bytes: 1200, total_bytes: 1200, error: '', saved_path: path,
+        }] }),
+        DiscardResumableDownload: resolves({ ok: true }),
+        Haptic: resolves(null),
+    }, { url: '/?mobile=android' });
+
+    await expect(page.getByText('notes.txt ready to share')).toBeVisible();
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { bridgeCalls: string[] }).bridgeCalls))
+        .toEqual([`share ${JSON.stringify([path])}`]);
 });
 
 test('sliding along the tab bar moves the highlight and opens the tab it lands on', async ({ page }) => {

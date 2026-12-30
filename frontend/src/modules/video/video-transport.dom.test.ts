@@ -73,6 +73,8 @@ function mountDOM(): VideoDOM {
         filename: span('filename'),
         meta: span('meta'),
         closeButton: button('close'),
+        shareButton: button('share'),
+        downloadButton: button('download'),
         nativeViewport: div('native-viewport'),
         standalone: div('standalone'),
         video: document.createElement('video'),

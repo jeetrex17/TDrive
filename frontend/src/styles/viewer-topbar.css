@@ -61,6 +61,7 @@
     -webkit-tap-highlight-color: transparent;
     transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
 }
+.viewer-icon-btn[hidden] { display: none; }
 
 .viewer-icon-btn svg { width: 20px; height: 20px; }
 

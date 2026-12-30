@@ -1,6 +1,9 @@
 <script lang="ts">
     import { get } from 'svelte/store';
     import { desktopCopy, desktopLocale } from '../i18n/desktop-copy';
+    import { isMobilePlatform } from '../../api/runtime';
+    import DownloadIcon from '@lucide/svelte/icons/download';
+    import Share2Icon from '@lucide/svelte/icons/share-2';
     import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
     import ListVideoIcon from '@lucide/svelte/icons/list-video';
     import VideoPlaylistPanel from "./VideoPlaylistPanel.svelte";
@@ -22,6 +25,7 @@
         onSelectPlaylistItem = () => undefined,
         onUpdateVideoAutoNext = () => undefined,
     }: Props = $props();
+    const mobile = isMobilePlatform();
     let preferences = $derived($videoPlaybackPreferences);
     // The transport controller owns these labels once the controls are bound.
     const initialControlCopy = get(desktopCopy);
@@ -47,6 +51,12 @@
         {#snippet meta()}
             <span id="video-meta" class="video-meta"></span>
             <span id="video-protected" class="video-protected" title={$desktopCopy("View only. Saving and forwarding are disabled.")} hidden>{$desktopCopy("Protected")}</span>
+        {/snippet}
+        {#snippet actions()}
+            {#if mobile}
+                <button id="video-share" class="viewer-icon-btn" type="button" aria-label="Share" hidden><Share2Icon aria-hidden="true" /></button>
+                <button id="video-download" class="viewer-icon-btn" type="button" aria-label="Download" hidden><DownloadIcon aria-hidden="true" /></button>
+            {/if}
         {/snippet}
     </ViewerTopBar>
 

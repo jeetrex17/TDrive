@@ -582,6 +582,7 @@ for (const platform of ['ios', 'android']) {
         const video = page.locator('#video-player');
         await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
         await expect(page.locator('#video-protected')).toBeVisible();
+        await expect(page.locator('#video-shell').getByRole('button', { name: /^(Share|Download)$/ })).toHaveCount(0);
         await expect(video).toHaveAttribute('controlslist', 'nodownload');
         await expect(video).not.toHaveAttribute('poster', /.+/);
         expect(await video.evaluate((element) => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);

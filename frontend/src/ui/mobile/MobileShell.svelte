@@ -7,7 +7,7 @@
     import { navigateToIndex } from '../../modules/navigation';
     import { enterPhotos, exitPhotos } from '../../modules/gallery';
     import { closeTrash } from '../../modules/trash/controller';
-    import { clearSelection, trashSelectedItems, openSelectedItemsDownload, openSelectedItemsMove } from '../../modules/selection';
+    import { clearSelection, trashSelectedItems, openSelectedItemsDownload, openSelectedItemsMove, shareSelectedItems } from '../../modules/selection';
     import { selectedSharedDriveCopyAction } from '../../modules/context-menu';
     import { selectionBarState } from '../selection/selection-bar-store';
     import FeatureLayer from '../app/FeatureLayer.svelte';
@@ -254,6 +254,7 @@
         {#if dashboardVisible}
             <SelectionBar
                 onDownload={openSelectedItemsDownload}
+                onShare={shareSelectedItems}
                 onMove={openSelectedItemsMove}
                 onCopy={selectionCopy?.action}
                 onDelete={trashSelectedItems}

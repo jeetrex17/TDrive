@@ -1,6 +1,7 @@
 <script lang="ts">
     import FolderInputIcon from '@lucide/svelte/icons/folder-input';
     import DownloadIcon from '@lucide/svelte/icons/download';
+    import Share2Icon from '@lucide/svelte/icons/share-2';
     import CopyIcon from '@lucide/svelte/icons/copy';
     import Trash2Icon from '@lucide/svelte/icons/trash-2';
     import XIcon from '@lucide/svelte/icons/x';
@@ -10,13 +11,15 @@
 
     interface SelectionBarProps {
         onDownload: () => void;
+        /** Phone only: opens the share sheet for the selection. */
+        onShare?: () => void;
         onMove: () => void;
         onCopy?: () => void;
         onDelete: () => void;
         onClear: () => void;
     }
 
-    let { onDownload, onMove, onCopy, onDelete, onClear }: SelectionBarProps = $props();
+    let { onDownload, onShare, onMove, onCopy, onDelete, onClear }: SelectionBarProps = $props();
 
     const numberLocale = $derived($desktopLocale === 'en' ? undefined : $desktopLocale);
     const count = $derived(numberLocale ? $selectionBarState.count.toLocaleString(numberLocale) : String($selectionBarState.count));
@@ -38,6 +41,14 @@
         </span>
         <span class="selection-btn-label">{$desktopCopy('Download')}</span>
     </button>
+    {#if onShare}
+        <button class="selection-btn" type="button" aria-label="Share" onclick={onShare}>
+            <span class="selection-btn-icon" aria-hidden="true">
+                <Share2Icon size={22} strokeWidth={1.75} />
+            </span>
+            <span class="selection-btn-label">Share</span>
+        </button>
+    {/if}
     <button id="selection-move" class="selection-btn" type="button" title={$desktopCopy('Move')} aria-label={$desktopCopy('Move')} onclick={onMove}>
         <span class="selection-btn-icon" aria-hidden="true">
             <FolderInputIcon size={22} strokeWidth={1.75} />

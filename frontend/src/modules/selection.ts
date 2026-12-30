@@ -5,7 +5,7 @@ import { state } from '../state';
 import { getInteractiveFileListRows } from '../ui/file-list/file-list-store';
 import { moveToTrash } from './modals/delete';
 import { openMoveModal } from './modals/move';
-import { enqueueDownload, enqueueFolderDownload } from './transfers';
+import { enqueueDownload, enqueueFolderDownload, shareFilesFromDrive, shareFromDrive } from './transfers';
 import { notify } from './notifications';
 import { selectionBarState, setSelectionCount, setSelectionModeActive } from '../ui/selection/selection-bar-store';
 import { setSelectedFileRowKeys } from '../ui/file-list/row-state-store';
@@ -337,15 +337,47 @@ export function openSelectedItemsMove(): void {
 }
 
 export function openSelectedItemsDownload(): void {
+    const downloads = selectedDownloads();
+    if (!downloads) return;
+    for (const { item, channelId } of downloads) {
+        if (item.type === 'folder') {
+            enqueueFolderDownload(item.id, item.name, 0, channelId);
+        } else {
+            enqueueDownload(item.id, item.name, item.size ?? 0, channelId);
+        }
+    }
+    clearSelection();
+}
+
+/** Phone only: one share sheet for everything selected. */
+export function shareSelectedItems(): void {
+    const downloads = selectedDownloads();
+    if (!downloads) return;
+    // No share sheet takes a folder, and dropping it quietly would send less
+    // than what was picked.
+    const files = downloads.flatMap(({ item, channelId }) => item.type === 'folder'
+        ? [] : [{ id: item.id, name: item.name, size: item.size ?? 0, channelId }]);
+    if (files.length < downloads.length) {
+        notify({ level: 'info', title: "Folders can't be shared", body: 'Select only files, then share.', history: false });
+        return;
+    }
+    const [only] = files;
+    if (files.length === 1) void shareFromDrive(only.id, only.name, only.size, only.channelId);
+    else shareFilesFromDrive(files);
+    clearSelection();
+}
+
+/** The selection with its drives, or null once the reader has been told why not. */
+function selectedDownloads(): { item: FileCommandItem; channelId: number | null }[] | null {
     const items = getSelectionPayload();
-    if (items.length === 0) return;
+    if (items.length === 0) return null;
     if (items.length > MAX_BULK_DOWNLOAD_ITEMS) {
         notify({
             level: 'warning',
             title: noticeMessage('Too many downloads'),
             body: noticeMessage('Select up to {count} items at a time.', { count: MAX_BULK_DOWNLOAD_ITEMS }),
         });
-        return;
+        return null;
     }
     const downloads = items.map((item) => ({
         item,
@@ -359,16 +391,9 @@ export function openSelectedItemsDownload(): void {
             title: noticeMessage('Download unavailable'),
             body: noticeMessage('Refresh the drive and select the items again.'),
         });
-        return;
+        return null;
     }
-    for (const { item, channelId } of downloads) {
-        if (item.type === 'folder') {
-            enqueueFolderDownload(item.id, item.name, 0, channelId);
-        } else {
-            enqueueDownload(item.id, item.name, item.size ?? 0, channelId);
-        }
-    }
-    clearSelection();
+    return downloads;
 }
 
 export function activateSelectionBar(): () => void {
