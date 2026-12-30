@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Browser, Call } from '@wailsio/runtime';
 import {
     BackendInvocationError,
     invokeBackend,
@@ -43,6 +44,7 @@ import {
     isIOSPlatform,
     isMobilePlatform,
     onRuntimeEvent,
+    openExternalUrl,
     RuntimeUnavailableError,
     waitForGatewayReady,
 } from './runtime';
@@ -171,6 +173,19 @@ describe('typed gateway runtime boundary', () => {
 
         expect(callback).toHaveBeenCalledExactlyOnceWith({ channel_id: 1 });
         expect(stop).toHaveBeenCalledOnce();
+    });
+});
+
+describe('openExternalUrl', () => {
+    it.each([['ios', true], ['android', true], ['darwin', false]])('opens links the way %s can', (os, native) => {
+        vi.mocked(Browser.OpenURL).mockReset().mockResolvedValue(undefined);
+        vi.mocked(Call.ByID).mockClear();
+        vi.stubGlobal('window', { _wails: { environment: { OS: os } }, location: { search: '' } });
+
+        openExternalUrl('https://example.com');
+
+        expect(vi.mocked(Call.ByID).mock.calls.map((call) => call[1])).toEqual(native ? ['https://example.com'] : []);
+        expect(Browser.OpenURL).toHaveBeenCalledTimes(native ? 0 : 1);
     });
 });
 

@@ -1,6 +1,7 @@
 import { Browser, Events, System, Window } from "@wailsio/runtime";
 import {
     Haptic as rawHaptic,
+    OpenExternalURL as rawOpenExternalURL,
     OpenTelegramApps as rawOpenTelegramApps,
     SafeAreaInsets as rawSafeAreaInsets,
     SetImmersive as rawSetImmersive,
@@ -170,8 +171,9 @@ export function openTelegramApps(): void {
 /** Opens a URL natively when available and otherwise uses the browser fallback. */
 export function openExternalUrl(url: string): void {
     if (isGatewayReady()) {
-        void Browser.OpenURL(url).catch((cause) => {
-            console.warn("Browser.OpenURL failed:", cause);
+        const opened = isMobilePlatform() ? invokeBackend(() => rawOpenExternalURL(url)) : Browser.OpenURL(url);
+        void opened.catch((cause) => {
+            console.warn("Could not open the link:", cause);
             openExternalUrlInBrowser(url);
         });
         return;
@@ -197,17 +199,14 @@ function mobileOverride(): "mobile" | "ios" | "android" | null {
 }
 
 /**
- * The Android host answers `wails.platform()` synchronously from its
- * JavascriptInterface, which makes it usable before the environment has been
- * hydrated. The other hosts have no such call, so this only ever says
+ * The Android host answers `wails.platform()` synchronously from the script it
+ * installs before the page runs, which makes it usable before the environment
+ * has been hydrated. The other hosts have no such call, so this only ever says
  * "android" or nothing.
  */
 function bridgePlatform(): string | null {
     if (typeof window === "undefined") return null;
     const bridge = window.wails;
-    // Android throws "Java bridge method can't be invoked on a non-injected
-    // object" when an interface method is called without its receiver, so the
-    // call has to stay attached to `window.wails`.
     if (!bridge || typeof bridge.platform !== "function") return null;
     try {
         return bridge.platform();
@@ -317,8 +316,8 @@ export function isGatewayReady(): boolean {
 
 /**
  * The message bridge each Wails host installs before the page runs: WebView2
- * on Windows, the WKWebView handler on macOS and iOS, the JavascriptInterface
- * on Android. It is the readiness signal on the phones, where beta.22 never
+ * on Windows, the WKWebView handler on macOS and iOS, the start script on
+ * Android. It is the readiness signal on the phones, where beta.22 never
  * injects `_wails.environment`.
  */
 function nativeBridgePresent(): boolean {

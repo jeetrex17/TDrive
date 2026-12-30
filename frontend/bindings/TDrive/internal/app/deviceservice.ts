@@ -39,6 +39,14 @@ export function Haptic(kind: string): $CancellablePromise<void> {
 }
 
 /**
+ * OpenExternalURL opens a web or mail link in the phone's own app for it.
+ * Browser.OpenURL cannot: it launches desktop executables phones do not have.
+ */
+export function OpenExternalURL(link: string): $CancellablePromise<void> {
+    return $Call.ByID(381905142, link);
+}
+
+/**
  * OpenTelegramApps uses the mobile browser bridge. The native host receives
  * only Telegram's public setup address, never the values from the form.
  */

@@ -10,6 +10,7 @@
     import Volume2Icon from '@lucide/svelte/icons/volume-2';
     import VolumeXIcon from '@lucide/svelte/icons/volume-x';
     import { isMobilePlatform, updateMediaPlayback } from '../../api';
+    import { bindExternalLinks } from '../../modules/external-links';
     import { createZoomPanController } from '../preview/zoom-pan';
     import { bindTouchGestures } from '../preview/touch-gestures';
     import ModalShell from '../modals/ModalShell.svelte';
@@ -421,11 +422,15 @@
     $effect(() => {
         if (typeof window === 'undefined') return;
 
+        let unbindLinks: (() => void) | undefined;
         const handleMessage = (event: MessageEvent): void => {
             if (!pdfFrameEl || event.source !== pdfFrameEl.contentWindow) return;
             if (!isPdfFrameMessage(event.data)) return;
 
             if (event.data.type === 'loaded') {
+                unbindLinks?.();
+                const frame = pdfFrameEl.contentDocument;
+                unbindLinks = frame ? bindExternalLinks(frame) : undefined;
                 pdfLoading = false;
                 pdfError = '';
                 pdfPageCount = Math.max(0, Math.floor(event.data.pages));
@@ -437,7 +442,10 @@
         };
 
         window.addEventListener('message', handleMessage);
-        return () => window.removeEventListener('message', handleMessage);
+        return () => {
+            window.removeEventListener('message', handleMessage);
+            unbindLinks?.();
+        };
     });
 </script>
 

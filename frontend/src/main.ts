@@ -16,6 +16,7 @@ import { initializeNativeTheme } from './ui/theme/native-theme';
 import { initializeTheme } from './ui/theme/theme-controller';
 import { trackInputModality } from './modules/input-modality';
 import { deriveVideoPlaylist } from './modules/video/video-playlist';
+import { bindExternalLinks } from './modules/external-links';
 import { activatePhotoBackup } from './modules/photo-backup/controller';
 import { activatePhotoBackupOnDashboard } from './modules/photo-backup/activation';
 import { getInteractiveFileListRows } from './ui/file-list/file-list-store';
@@ -119,6 +120,7 @@ const lifecycle: AppLifecycle = {
         // Dynamic Type must start before authentication resolves: the auth and
         // recovery screens are just as important to scale as the dashboard.
         registerDisposer(activateSystemTextScale());
+        registerDisposer(bindExternalLinks(document));
 
         void initializeFileSortPersistence(loadFileSortPreference, saveFileSortPreference);
         registerDisposer(await initializeNativeTheme());

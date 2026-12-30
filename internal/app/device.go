@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"net/url"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -94,4 +96,32 @@ func (s *DeviceService) SetImmersive(on bool) {
 // only Telegram's public setup address, never the values from the form.
 func (*DeviceService) OpenTelegramApps() {
 	application.Mobile.OpenURL("https://my.telegram.org/apps")
+}
+
+// OpenExternalURL opens a web or mail link in the phone's own app for it.
+// Browser.OpenURL cannot: it launches desktop executables phones do not have.
+func (*DeviceService) OpenExternalURL(link string) error {
+	if err := validateExternalURL(link); err != nil {
+		return err
+	}
+	application.Mobile.OpenURL(link)
+	return nil
+}
+
+func validateExternalURL(link string) error {
+	parsed, err := url.Parse(link)
+	if err != nil {
+		return errors.New("invalid link")
+	}
+	switch parsed.Scheme {
+	case "http", "https":
+		if parsed.Host != "" {
+			return nil
+		}
+	case "mailto":
+		if parsed.Opaque != "" {
+			return nil
+		}
+	}
+	return errors.New("only web and mail links can be opened")
 }

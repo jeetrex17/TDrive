@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import FileViewerModal from './FileViewerModal.svelte';
+import { PDF_VIEWER_FRAME_SOURCE } from './pdf-frame';
 import { closeFileViewerView, openFileViewerView } from './file-viewer-store';
 
 Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
@@ -9,6 +10,9 @@ Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
         return this.parentElement;
     },
 });
+
+const bindExternalLinks = vi.hoisted(() => vi.fn());
+vi.mock('../../modules/external-links', () => ({ bindExternalLinks }));
 
 let host: HTMLElement;
 let app: Record<string, unknown> | null = null;
@@ -130,5 +134,32 @@ describe('FileViewerModal text behavior', () => {
         expect(rawBody?.textContent).toContain('# Hello');
         expect(rawBody?.textContent).toContain('**world**');
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('FileViewerModal PDF links', () => {
+    it('routes links in the PDF frame until the viewer closes', async () => {
+        const unbind = vi.fn();
+        bindExternalLinks.mockReturnValue(unbind);
+        openFileViewerView({
+            kind: 'pdf', token: 'tok', url: 'http://127.0.0.1/file.pdf', title: 'file.pdf',
+            meta: 'PDF', mimeType: 'application/pdf', loading: false, error: '',
+        });
+        mountViewer();
+        const frame = await waitForElement<HTMLIFrameElement>('.pdf-frame');
+        const source = {} as Window;
+        const frameDocument = document.implementation.createHTMLDocument();
+        Object.defineProperty(frame, 'contentWindow', { value: source });
+        Object.defineProperty(frame, 'contentDocument', { value: frameDocument });
+
+        const loaded = new MessageEvent('message', { data: { source: PDF_VIEWER_FRAME_SOURCE, type: 'loaded', pages: 1 } });
+        Object.defineProperty(loaded, 'source', { value: source });
+        window.dispatchEvent(loaded);
+
+        expect(bindExternalLinks).toHaveBeenCalledExactlyOnceWith(frameDocument);
+        expect(unbind).not.toHaveBeenCalled();
+        await unmount(app!);
+        app = null;
+        expect(unbind).toHaveBeenCalledOnce();
     });
 });

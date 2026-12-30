@@ -5,24 +5,25 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.content.Context;
 import android.content.Intent;
-import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.core.content.ContextCompat;
 import com.wails.app.BuildConfig;
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * WailsJSBridge provides the JavaScript interface that allows the web frontend
- * to communicate with the Go backend. This is exposed to JavaScript as the
- * `window.wails` object.
- *
- * Similar to iOS's WKScriptMessageHandler but using Android's addJavascriptInterface.
+ * WailsJSBridge carries calls from the web frontend to the Go backend. The page
+ * reaches it as `window.wails`, which AppPage.bridgeScript() builds on a message
+ * channel that only TDrive's own page is given.
  */
 public class WailsJSBridge {
     private static final String TAG = "WailsJSBridge";
     private static final boolean DEBUG = BuildConfig.DEBUG;
     // Pooled threads avoid unbounded thread creation under high call volume.
     private static final ExecutorService executor = Executors.newCachedThreadPool();
+    // Messages arrive on the UI thread. One worker keeps them in order.
+    private static final ExecutorService messages = Executors.newSingleThreadExecutor();
 
     private final WailsBridge bridge;
     private final WebView webView;
@@ -32,6 +33,43 @@ public class WailsJSBridge {
     public WailsJSBridge(WailsBridge bridge, WebView webView) {
         this.bridge = bridge;
         this.webView = webView;
+    }
+
+    /** Takes one ["method", ...arguments] message from the page. */
+    void receive(final String message) {
+        if (message == null) return;
+        messages.execute(() -> {
+            try {
+                dispatch(new JSONArray(message));
+            } catch (Exception e) {
+                Log.w(TAG, "Invalid bridge message", e);
+            }
+        });
+    }
+
+    private void dispatch(JSONArray call) throws JSONException {
+        String method = call.getString(0);
+        String first = call.optString(1);
+        String second = call.optString(2);
+        switch (method) {
+            case "invoke": invoke(first); break;
+            case "log": log(first, second); break;
+            case "invokeAsync": invokeAsync(first, second); break;
+            case "pickFolder": pickFolder(first); break;
+            case "materializeFiles": materializeFiles(first, second); break;
+            case "releaseFiles": releaseFiles(first, second); break;
+            case "photoBackupAccess": photoBackupAccess(first); break;
+            case "requestPhotoBackupAccess": requestPhotoBackupAccess(first); break;
+            case "photoBackupPolicyStatus": photoBackupPolicyStatus(first); break;
+            case "pickPhotoBackupFolder": pickPhotoBackupFolder(first); break;
+            case "listPhotoBackupAssets": listPhotoBackupAssets(first, second); break;
+            case "materializePhotoBackupAsset": materializePhotoBackupAsset(first, second); break;
+            case "releasePhotoBackupAsset": releasePhotoBackupAsset(first, second); break;
+            case "saveToDownloads": saveToDownloads(first, second); break;
+            case "postNotification": postNotification(first, second); break;
+            case "foregroundService": foregroundService(first, second); break;
+            default: Log.w(TAG, "Unknown bridge method: " + method);
+        }
     }
 
     void mobilePlayer(final String callbackId, final String payload) {
@@ -66,16 +104,14 @@ public class WailsJSBridge {
     }
 
     /**
-     * Send a message to Go and return the response synchronously.
+     * Send a message to Go. Nothing is returned to the page.
      * Called from JavaScript: wails.invoke(message)
      *
-     * @param message The message to send (JSON string)
-     * @return The response from Go (JSON string)
+     * @param message The message to send
      */
-    @JavascriptInterface
-    public String invoke(String message) {
+    public void invoke(String message) {
         if (DEBUG) Log.d(TAG, "Invoke called: " + message);
-        return bridge.handleMessage(message);
+        bridge.handleMessage(message);
     }
 
     /**
@@ -86,7 +122,6 @@ public class WailsJSBridge {
      * @param callbackId The callback ID to use for the response
      * @param message The message to send (JSON string)
      */
-    @JavascriptInterface
     public void invokeAsync(final String callbackId, final String payload) {
         if (DEBUG) Log.d(TAG, "InvokeAsync called: " + payload);
 
@@ -118,7 +153,6 @@ public class WailsJSBridge {
      * An empty string means the picker was dismissed, and only that: an empty
      * folder answers with a manifest holding no files.
      */
-    @JavascriptInterface
     public void pickFolder(final String callbackId) {
         final MainActivity activity = activity();
         if (activity == null) {
@@ -135,7 +169,6 @@ public class WailsJSBridge {
      *
      * Called from JavaScript: wails.materializeFiles(callbackId, idsJson)
      */
-    @JavascriptInterface
     public void materializeFiles(final String callbackId, final String idsJson) {
         final MainActivity activity = activity();
         if (activity == null) {
@@ -151,7 +184,6 @@ public class WailsJSBridge {
      *
      * Called from JavaScript: wails.releaseFiles(callbackId, idsJson)
      */
-    @JavascriptInterface
     public void releaseFiles(final String callbackId, final String idsJson) {
         final MainActivity activity = activity();
         if (activity == null) {
@@ -162,21 +194,21 @@ public class WailsJSBridge {
     }
 
     /** Read the current photo/video library grant without opening a dialog. */
-    @JavascriptInterface public void photoBackupAccess(final String callbackId) {
+    public void photoBackupAccess(final String callbackId) {
         MainActivity activity = activity();
         if (activity == null) { sendCallback(callbackId, null, "media library unavailable"); return; }
         sendCallback(callbackId, activity.photoBackupAccess().toString(), null);
     }
 
     /** Ask only for the system media permissions appropriate for this Android version. */
-    @JavascriptInterface public void requestPhotoBackupAccess(final String callbackId) {
+    public void requestPhotoBackupAccess(final String callbackId) {
         MainActivity activity = activity();
         if (activity == null) { sendCallback(callbackId, null, "media library unavailable"); return; }
         activity.requestPhotoBackupAccess(callbackId);
     }
 
     /** Current network and battery constraints; this does not schedule work. */
-    @JavascriptInterface public void photoBackupPolicyStatus(final String callbackId) {
+    public void photoBackupPolicyStatus(final String callbackId) {
         MainActivity activity = activity();
         if (activity == null) { sendCallback(callbackId, null, "media policy unavailable"); return; }
         sendCallback(callbackId, activity.photoBackupPolicyStatus().toString(), null);
@@ -188,28 +220,28 @@ public class WailsJSBridge {
      * is not pickFolder: that one is the import picker, and it holds a document
      * tree that a backup pick must not disturb.
      */
-    @JavascriptInterface public void pickPhotoBackupFolder(final String callbackId) {
+    public void pickPhotoBackupFolder(final String callbackId) {
         MainActivity activity = activity();
         if (activity == null) { sendCallback(callbackId, null, "folder picker unavailable"); return; }
         activity.runOnUiThread(() -> activity.pickPhotoBackupFolder(callbackId));
     }
 
     /** Return one bounded page of photo/video assets; paths are deliberately omitted. */
-    @JavascriptInterface public void listPhotoBackupAssets(final String callbackId, final String requestJson) {
+    public void listPhotoBackupAssets(final String callbackId, final String requestJson) {
         MainActivity activity = activity();
         if (activity == null) { sendCallback(callbackId, null, "media library unavailable"); return; }
         activity.listPhotoBackupAssets(callbackId, requestJson);
     }
 
     /** Stage exactly one durable MediaStore asset for an upload. */
-    @JavascriptInterface public void materializePhotoBackupAsset(final String callbackId, final String requestJson) {
+    public void materializePhotoBackupAsset(final String callbackId, final String requestJson) {
         MainActivity activity = activity();
         if (activity == null) { sendCallback(callbackId, null, "media library unavailable"); return; }
         activity.materializePhotoBackupAsset(callbackId, requestJson);
     }
 
     /** Delete the single staged copy after its upload completes. */
-    @JavascriptInterface public void releasePhotoBackupAsset(final String callbackId, final String requestJson) {
+    public void releasePhotoBackupAsset(final String callbackId, final String requestJson) {
         MainActivity activity = activity();
         if (activity == null) { sendCallback(callbackId, "", null); return; }
         activity.releasePhotoBackupAsset(callbackId, requestJson);
@@ -224,7 +256,6 @@ public class WailsJSBridge {
      * Called from JavaScript: wails.saveToDownloads(callbackId, json)
      * with json {"path":"/data/.../files/TDrive/Downloads/plan.pdf"}.
      */
-    @JavascriptInterface
     public void saveToDownloads(final String callbackId, final String json) {
         final MainActivity activity = activity();
         if (activity == null) {
@@ -284,7 +315,6 @@ public class WailsJSBridge {
      * would mean a page that wants to report a failure mid-transfer having to
      * describe the service it is not trying to change.
      */
-    @JavascriptInterface
     public void postNotification(final String callbackId, final String json) {
         final MainActivity activity = activity();
         if (activity == null) {
@@ -319,7 +349,6 @@ public class WailsJSBridge {
         return spec == null ? "" : spec.optString(field, "");
     }
 
-    @JavascriptInterface
     public void foregroundService(final String callbackId, final String json) {
         final MainActivity activity = activity();
         if (activity == null) {
@@ -381,7 +410,6 @@ public class WailsJSBridge {
      * @param level The log level (debug, info, warn, error)
      * @param message The message to log
      */
-    @JavascriptInterface
     public void log(String level, String message) {
         switch (level.toLowerCase()) {
             case "debug":
@@ -400,28 +428,6 @@ public class WailsJSBridge {
                 Log.v(TAG + "/JS", message);
                 break;
         }
-    }
-
-    /**
-     * Get the platform name
-     * Called from JavaScript: wails.platform()
-     *
-     * @return "android"
-     */
-    @JavascriptInterface
-    public String platform() {
-        return "android";
-    }
-
-    /**
-     * Check if we're running in debug mode
-     * Called from JavaScript: wails.isDebug()
-     *
-     * @return true if debug build, false otherwise
-     */
-    @JavascriptInterface
-    public boolean isDebug() {
-        return BuildConfig.DEBUG;
     }
 
     /**
