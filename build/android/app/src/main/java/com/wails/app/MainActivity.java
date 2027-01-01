@@ -375,17 +375,18 @@ public class MainActivity extends AppCompatActivity {
      * the unchecked interface.
      */
     private void installHostChannel() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-                || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            Log.e(TAG, "Android System WebView is too old to run TDrive");
-            return;
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                java.util.Set<String> origins = java.util.Collections.singleton(AppPage.ORIGIN);
+                WebViewCompat.addWebMessageListener(webView, AppPage.CHANNEL, origins,
+                        (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                            if (isMainFrame && AppPage.owns(sourceOrigin.toString())) jsBridge.receive(message.getData());
+                        });
+                WebViewCompat.addDocumentStartJavaScript(webView, AppPage.bridgeScript(), origins);
+                return;
+            }
         }
-        java.util.Set<String> origins = java.util.Collections.singleton(AppPage.ORIGIN);
-        WebViewCompat.addWebMessageListener(webView, AppPage.CHANNEL, origins,
-                (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
-                    if (isMainFrame && AppPage.owns(sourceOrigin.toString())) jsBridge.receive(message.getData());
-                });
-        WebViewCompat.addDocumentStartJavaScript(webView, AppPage.bridgeScript(), origins);
+        Log.e(TAG, "Android System WebView is too old to run TDrive");
     }
 
     /**
@@ -602,7 +603,7 @@ public class MainActivity extends AppCompatActivity {
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
                         new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
             }
-            String name = file.getName().toLowerCase();
+            String name = file.getName().toLowerCase(Locale.ROOT);
             String mime = name.endsWith(".mp4") ? "video/mp4"
                     : name.endsWith(".mov") ? "video/quicktime"
                     : name.endsWith(".jpg") || name.endsWith(".jpeg") ? "image/jpeg"
@@ -1142,7 +1143,14 @@ public class MainActivity extends AppCompatActivity {
      * folder itself, so picking the same folder twice names the same source
      * instead of opening a second one over the same files.
      */
-    private static final class TreeSource {
+    static final class TreeSource {
+        // Persist the same source IDs on releases before MediaStore named the primary volume.
+        private static final String PRIMARY_VOLUME = "external_primary";
+
+        static String volumeName(String root) {
+            return "primary".equals(root) ? PRIMARY_VOLUME : root.toLowerCase(Locale.ROOT);
+        }
+
         final String volume;   // "external_primary", or a card's lowercased UUID
         final String relative; // "DCIM/Camera/", always with a trailing slash
 
@@ -1174,7 +1182,7 @@ public class MainActivity extends AppCompatActivity {
         @Nullable
         String pathPrefix(Context context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return relative;
-            if (!MediaStore.VOLUME_EXTERNAL_PRIMARY.equals(volume)) return null;
+            if (!PRIMARY_VOLUME.equals(volume)) return null;
             File external = android.os.Environment.getExternalStorageDirectory();
             return external == null ? null : external.getAbsolutePath() + "/" + relative;
         }
@@ -1271,8 +1279,7 @@ public class MainActivity extends AppCompatActivity {
         if (path.isEmpty()) {
             throw new IOException("Choose a folder inside your storage, or use All photos and videos.");
         }
-        String volume = "primary".equals(root)
-                ? MediaStore.VOLUME_EXTERNAL_PRIMARY : root.toLowerCase(Locale.US);
+        String volume = TreeSource.volumeName(root);
         TreeSource source = new TreeSource(volume, path + "/");
         if (source.pathPrefix(this) == null) {
             throw new IOException("This version of Android can only back up folders in internal storage.");

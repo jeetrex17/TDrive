@@ -700,8 +700,10 @@ public class WailsBridge {
                     }
                 } else {
                     int vis = activity.getWindow().getDecorView().getSystemUiVisibility();
-                    if ("dark".equals(style)) vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                    else if ("light".equals(style)) vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        if ("dark".equals(style)) vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                        else if ("light".equals(style)) vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    }
                     int flags = View.SYSTEM_UI_FLAG_FULLSCREEN;
                     if (systemBars) {
                         flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -1220,11 +1222,8 @@ public class WailsBridge {
                 charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                         || status == BatteryManager.BATTERY_STATUS_FULL;
             }
-            boolean lowPower = false;
             PowerManager pm = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
-            if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                lowPower = pm.isPowerSaveMode();
-            }
+            boolean lowPower = pm != null && pm.isPowerSaveMode();
             return new JSONObject().put("level", level)
                     .put("charging", charging).put("lowPower", lowPower).toString();
         } catch (Exception e) {
