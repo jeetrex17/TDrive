@@ -49,7 +49,7 @@ export enum Phase {
     PhaseReady = "ready",
 
     /**
-     * swapping files
+     * reverifying payload or swapping files
      */
     PhaseInstalling = "installing",
 

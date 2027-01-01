@@ -140,6 +140,10 @@ func (a *App) openURL(url string) {
 	if a == nil || a.wails == nil {
 		return
 	}
+	if application.System.IsPlatform(application.PlatformAndroid) {
+		application.Mobile.OpenURL(url)
+		return
+	}
 	_ = a.wails.Browser.OpenURL(url)
 }
 

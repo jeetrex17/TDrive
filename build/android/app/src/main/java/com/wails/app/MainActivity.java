@@ -191,6 +191,7 @@ public class MainActivity extends AppCompatActivity {
         GalleryImage.nativeInit();
         GalleryVideo.nativeInit();
         BiometricVault.initialize(this);
+        AndroidUpdateInstaller.initialize(this, bridge);
         bridge.initialize();
 
         // Set up WebView
@@ -2230,6 +2231,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        AndroidUpdateInstaller.shutdown(this);
         BiometricVault.shutdown(this);
         super.onDestroy();
         unregisterSystemEventReceivers();
