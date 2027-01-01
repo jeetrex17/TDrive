@@ -40,6 +40,7 @@ import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.webkit.WebViewAssetLoader;
@@ -63,6 +64,7 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -160,7 +162,7 @@ public class MainActivity extends AppCompatActivity {
     // Staging is intentionally independent of discovery lifetime: durable
     // queues keep MediaStore IDs, and every materialization revalidates them.
     private final Map<String, File> stagedPhotoBackupAssets = new ConcurrentHashMap<>();
-    private final Map<String, AtomicBoolean> stagingPhotoBackupAssets = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, AtomicBoolean> stagingPhotoBackupAssets = new ConcurrentHashMap<>();
     private final Object photoBackupStageLock = new Object();
     // Includes in-progress copies and completed sources awaiting release.
     // All access is protected by photoBackupStageLock.
@@ -172,6 +174,7 @@ public class MainActivity extends AppCompatActivity {
     private BroadcastReceiver batteryReceiver;
     private BroadcastReceiver screenReceiver;
     private BroadcastReceiver powerSaveReceiver;
+    private BroadcastReceiver legacyNetworkReceiver;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
 
@@ -430,9 +433,14 @@ public class MainActivity extends AppCompatActivity {
      * the result is delivered to JS as a "common:capture" event.
      */
     public void launchCameraCapture(boolean video) {
-        if (checkSelfPermission("android.permission.CAMERA") != PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                bridge.emitEvent("common:capture", "{\"error\":\"camera permission denied\"}");
+                return;
+            }
             pendingCaptureIsVideo = video;
-            requestPermissions(new String[]{"android.permission.CAMERA"}, CAMERA_PERMISSION_REQUEST);
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, CAMERA_PERMISSION_REQUEST);
             return;
         }
         try {
@@ -763,18 +771,15 @@ public class MainActivity extends AppCompatActivity {
             int level = battery == null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
             int scale = battery == null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            Network network = connectivityManager == null ? null : connectivityManager.getActiveNetwork();
-            NetworkCapabilities caps = connectivityManager == null || network == null ? null : connectivityManager.getNetworkCapabilities(network);
-            boolean connected = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-            String type = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "wifi"
-                    : caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "cellular"
-                    : connected ? "other" : "none";
+            NetworkStatus network = NetworkStatus.current(connectivityManager);
+            boolean connected = network.connected;
+            String type = network.backupType();
             out.put("supported", true).put("status", connected ? "ready" : "offline").put("detail", connected ? "network available" : "no active network")
                     .put("batteryLevel", scale > 0 ? level / (double) scale : -1)
                     .put("lowPowerMode", pm != null && pm.isPowerSaveMode())
                     .put("wifi", "wifi".equals(type))
                     .put("network", new JSONObject().put("connected", connected).put("type", type)
-                            .put("metered", caps != null && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)));
+                            .put("metered", network.metered));
         } catch (Exception e) {
             try { out.put("supported", false).put("status", "unavailable").put("detail", "system status unavailable"); } catch (Exception ignored) { }
         }
@@ -1871,21 +1876,33 @@ public class MainActivity extends AppCompatActivity {
         screenFilter.addAction(Intent.ACTION_USER_PRESENT);
         registerReceiver(screenReceiver, screenFilter);
 
-        // Network connectivity / transport type / cellular signal strength.
+        registerNetworkListener();
+    }
+
+    private void registerNetworkListener() {
         connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (connectivityManager != null) {
+        if (connectivityManager == null) return;
+        try {
+            // Only Android 8+ guarantees the default network's capabilities on connection.
+            // Earlier versions can read the active network when the system broadcasts a change.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                legacyNetworkReceiver = new BroadcastReceiver() {
+                    @Override public void onReceive(Context context, Intent intent) {
+                        emitCurrentNetwork();
+                    }
+                };
+                registerReceiver(legacyNetworkReceiver, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION));
+                return;
+            }
             networkCallback = new ConnectivityManager.NetworkCallback() {
-                @Override public void onAvailable(Network network) { emitNetwork(network); }
-                @Override public void onLost(Network network) { emitNetworkDisconnected(); }
+                @Override public void onLost(Network network) { emitNetwork(NetworkStatus.OFFLINE); }
                 @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                    emitNetwork(network);
+                    emitNetwork(NetworkStatus.fromCapabilities(caps));
                 }
             };
-            try {
-                connectivityManager.registerDefaultNetworkCallback(networkCallback);
-            } catch (Exception e) {
-                Log.e(TAG, "registerDefaultNetworkCallback failed", e);
-            }
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Network listener registration failed", e);
         }
     }
 
@@ -1939,6 +1956,8 @@ public class MainActivity extends AppCompatActivity {
         powerSaveReceiver = null;
         safeUnregister(screenReceiver);
         screenReceiver = null;
+        safeUnregister(legacyNetworkReceiver);
+        legacyNetworkReceiver = null;
         if (connectivityManager != null && networkCallback != null) {
             try {
                 connectivityManager.unregisterNetworkCallback(networkCallback);
@@ -1966,14 +1985,7 @@ public class MainActivity extends AppCompatActivity {
     /** Push current battery / network / theme so a freshly-loaded UI is populated. */
     private void emitSystemSnapshot() {
         emitBattery(registerSticky(Intent.ACTION_BATTERY_CHANGED));
-        if (connectivityManager != null) {
-            Network active = connectivityManager.getActiveNetwork();
-            if (active != null) {
-                emitNetwork(active);
-            } else {
-                emitNetworkDisconnected();
-            }
-        }
+        emitCurrentNetwork();
         emitTheme();
     }
 
@@ -2010,55 +2022,24 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void emitNetwork(@Nullable Network network) {
+    private void emitCurrentNetwork() {
         try {
-            boolean connected = false;
-            String type = "none";
-            boolean metered = false;
-            Integer signal = null;
-            if (connectivityManager != null && network != null) {
-                NetworkCapabilities caps = connectivityManager.getNetworkCapabilities(network);
-                if (caps != null) {
-                    connected = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                        type = "wifi";
-                    } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-                        type = "cellular";
-                    } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
-                        type = "wired";
-                    } else {
-                        type = "other";
-                    }
-                    metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        int s = caps.getSignalStrength();
-                        if (s != Integer.MIN_VALUE) {
-                            signal = s; // dBm; closer to 0 is a stronger signal
-                        }
-                    }
-                }
-            }
-            JSONObject o = new JSONObject();
-            o.put("connected", connected);
-            o.put("type", type);
-            o.put("metered", metered);
-            if (signal != null) {
-                o.put("signal", (int) signal);
-            }
-            if (bridge != null) bridge.emitSystemEvent("android:NetworkChanged", o.toString());
-        } catch (Exception e) {
-            Log.e(TAG, "emitNetwork failed", e);
+            emitNetwork(NetworkStatus.current(connectivityManager));
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Reading the active network failed", e);
         }
     }
 
-    private void emitNetworkDisconnected() {
+    private void emitNetwork(NetworkStatus status) {
         try {
             JSONObject o = new JSONObject();
-            o.put("connected", false);
-            o.put("type", "none");
-            o.put("metered", false);
+            o.put("connected", status.connected);
+            o.put("type", status.type);
+            o.put("metered", status.metered);
+            if (status.signal != null) o.put("signal", status.signal);
             if (bridge != null) bridge.emitSystemEvent("android:NetworkChanged", o.toString());
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.e(TAG, "emitNetwork failed", e);
         }
     }
 
