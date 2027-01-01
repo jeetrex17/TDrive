@@ -658,19 +658,16 @@ html.mobile #viewer-modal .file-viewer-shell {
     border-radius: 0;
     box-shadow: none;
 }
+/* A long name shortens; it never pushes the buttons off the screen. */
+html.mobile .file-viewer-head { min-width: 0; }
 html.mobile .file-viewer-topbar.is-phone {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
-    gap: 4px;
     min-height: 44px;
-    padding: var(--inset-top) 8px 0;
+    padding: var(--inset-top) var(--space-2) 0 var(--space-4);
 }
 html.mobile .file-viewer-topbar.is-phone .viewer-title {
     font-size: var(--type-md);
     font-weight: var(--weight-strong);
-    text-align: center;
 }
-html.mobile .file-viewer-topbar.is-phone .viewer-actions { justify-content: flex-end; }
 html.mobile .file-viewer-subbar {
     display: flex;
     justify-content: center;

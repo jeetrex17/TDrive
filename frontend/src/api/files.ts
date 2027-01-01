@@ -27,7 +27,8 @@ import {
     SelectFiles as rawSelectFiles,
     SelectFolder as rawSelectFolder,
     SetFileDropEnabled as rawSetFileDropEnabled,
-    ShareFile as rawShareFile,
+    ShareDriveFile as rawShareDriveFile,
+    ShareFiles as rawShareFiles,
     UploadToDriveFS as rawUploadToDriveFs,
     RetryUploadToDriveFS as rawRetryUploadToDriveFs,
 } from "../../bindings/TDrive/internal/app/app";
@@ -210,10 +211,15 @@ export async function downloadFolder(channelId: number, folderId: string, reques
     return normalizeDownloadResult(await invokeBackend(rawDownloadFolder, channelId, folderId, requestId));
 }
 
-// Opens the OS share sheet for a file TDrive already wrote into its sandbox.
-// Mobile only in practice; desktop downloads land wherever the user chose.
-export async function shareFile(path: string): Promise<OperationResult> {
-    return normalizeOperationResult(await invokeBackend(rawShareFile, path), "Could not open the share sheet");
+/** Fetches a file into private storage for the phone's share sheet. */
+export async function shareDriveFile(channelId: number, messageId: number, accessHash: number, requestId: string): Promise<DownloadResult> {
+    return normalizeDownloadResult(await invokeBackend(rawShareDriveFile, channelId, messageId, accessHash, requestId));
+}
+
+// Opens one iOS share sheet for files TDrive already wrote into its sandbox.
+// Callers go through modules/share-sheet, which also covers Android.
+export async function shareFiles(paths: string[]): Promise<OperationResult> {
+    return normalizeOperationResult(await invokeBackend(rawShareFiles, paths), "Could not open the share sheet");
 }
 
 export async function planImport(paths: string[], encrypt: boolean, extract: boolean): Promise<ImportPlan> {

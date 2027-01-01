@@ -3,9 +3,9 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"runtime"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -15,18 +15,6 @@ import (
 // screen does not lock and suspend the app mid-upload.
 func mobileKeepAwake(on bool) {
 	application.Mobile.SetKeepAwake(on)
-}
-
-// shareFileNative hands a sandbox file to the OS share sheet: the activity
-// view controller on iOS, the send chooser on Android, where the host turns a
-// file URL into a FileProvider content URI (see build/android WailsBridge).
-func shareFileNative(path string) error {
-	payload, err := json.Marshal(map[string]string{"url": fileURL(path)})
-	if err != nil {
-		return err
-	}
-	application.Mobile.Share(string(payload))
-	return nil
 }
 
 // registerMobileLifecycle ties OS suspend/resume to the engine. Backgrounding a
@@ -70,6 +58,7 @@ func (a *App) mobileEnterForeground() {
 	if a == nil || a.engine == nil {
 		return
 	}
+	go pruneSharedFiles(time.Now())
 	a.leavePhotoBackupBackground()
 	if !a.authReady.Load() {
 		return

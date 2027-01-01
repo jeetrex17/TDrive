@@ -148,6 +148,8 @@ test('mobile selects source files from row actions and adds more files by tappin
     const secondRow = page.locator('.channel-row-main').filter({ hasText: second.name });
     await secondRow.click();
     await expect(secondRow).toHaveAttribute('aria-pressed', 'true');
+    // The actions take the tab bar's place rather than sitting under it.
+    await expect(page.getByRole('navigation', { name: 'Primary' })).toBeHidden();
     await page.getByRole('button', { name: 'Save 2 files to My Drive' }).click();
     await expect(page.getByRole('dialog', { name: 'Save to My Drive' })).toBeVisible();
     expect(await mock.calls('OpenChannelMedia')).toEqual([]);
@@ -225,18 +227,6 @@ async function expectToastActionOnRight(toast: Locator): Promise<void> {
     expect(close).not.toBeNull();
     expect(action!.x).toBeGreaterThanOrEqual(copy!.x + copy!.width);
     expect(close!.x).toBeGreaterThanOrEqual(action!.x + action!.width);
-}
-
-async function expectMobileToastActionBelowCopy(toast: Locator): Promise<void> {
-    const copy = await toast.locator('.toast-content').boundingBox();
-    const action = await toast.getByRole('button', { name: 'Undo' }).boundingBox();
-    const close = await toast.getByRole('button', { name: 'Dismiss' }).boundingBox();
-    expect(copy).not.toBeNull();
-    expect(action).not.toBeNull();
-    expect(close).not.toBeNull();
-    expect(action!.y).toBeGreaterThanOrEqual(copy!.y + copy!.height - 2);
-    expect(action!.x).toBeGreaterThanOrEqual(copy!.x);
-    expect(close!.x).toBeGreaterThan(copy!.x + copy!.width - 2);
 }
 
 test('desktop channels sit beside the drives and keep the app header', async ({ page }) => {
@@ -330,10 +320,12 @@ test('mobile channels open inside Files with their own way back', async ({ page 
     await page.getByRole('dialog', { name: 'Actions' }).getByRole('button', { name: 'Remove from TDrive' }).click();
     const toast = page.locator('.toast').filter({ hasText: 'Removed Field Recordings' });
     await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
-    await expectMobileToastActionBelowCopy(toast);
+    await expectToastActionOnRight(toast);
     await toast.screenshot({ path: 'test-results/toast-action-mobile.png' });
     await page.setViewportSize({ width: 320, height: 640 });
-    await expectMobileToastActionBelowCopy(toast);
+    await expectToastActionOnRight(toast);
+    // Beside it, but never at the cost of a readable line.
+    expect((await toast.locator('.toast-content').boundingBox())!.width).toBeGreaterThan(110);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await toast.screenshot({ path: 'test-results/toast-action-mobile-320.png' });
     expect(await mock.calls('DisconnectChannelSource')).toHaveLength(0);
@@ -590,6 +582,7 @@ for (const platform of ['ios', 'android']) {
         const video = page.locator('#video-player');
         await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
         await expect(page.locator('#video-protected')).toBeVisible();
+        await expect(page.locator('#video-shell').getByRole('button', { name: /^(Share|Download)$/ })).toHaveCount(0);
         await expect(video).toHaveAttribute('controlslist', 'nodownload');
         await expect(video).not.toHaveAttribute('poster', /.+/);
         expect(await video.evaluate((element) => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);

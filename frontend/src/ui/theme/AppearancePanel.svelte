@@ -443,10 +443,16 @@
     }
     :global(html.mobile) .appearance-section { min-width: 0; }
 
-    /* A full-width option row is resilient to Dynamic Type. */
+    :global(html.mobile) .section-heading {
+        font-size: var(--type-sm);
+        font-weight: var(--weight-semibold);
+        letter-spacing: 0;
+        text-transform: none;
+    }
+
+    /* One segmented control, the same as the upload dialog's. */
     :global(html.mobile) .mode-grid {
         position: relative;
-        grid-template-columns: 1fr;
         gap: 2px;
         padding: 3px;
         background: var(--overlay-white-1);
@@ -455,18 +461,18 @@
     }
     :global(html.mobile) .mode-card {
         flex-direction: row;
-        justify-content: flex-start;
-        min-height: 48px;
-        padding: 0 12px;
-        gap: 10px;
+        min-height: 44px;
+        padding: 0 var(--space-3);
+        gap: var(--space-2);
+        font-size: var(--type-base);
         background: transparent;
         border: 0;
         border-radius: var(--radius-md);
     }
     :global(html.mobile) .mode-card.selected {
-        background: var(--color-accent);
-        color: var(--color-on-accent);
-        box-shadow: none;
+        background: var(--color-surface-3);
+        color: var(--color-text);
+        box-shadow: var(--shadow-sm);
     }
     /* The pill already says which half is chosen. A chip behind the glyph is a
        second answer to the same question, and on the half that is not chosen it

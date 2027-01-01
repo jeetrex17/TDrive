@@ -621,6 +621,31 @@ func (a *App) PreviewFile(msgID int) PreviewResult {
 // argument rather than a late ActiveChannelID lookup because a queued frontend
 // transfer may begin after the user has switched drives.
 func (a *App) DownloadFile(channelID int64, msgID int, TgMsgID int, requestID string) DownloadResult {
+	result := a.downloadFileTo(channelID, msgID, TgMsgID, requestID, a.chooseDownloadPath)
+	// An iPhone download stays in the app container, so offer the share sheet
+	// as soon as the bytes are on disk: Files can list the container, but
+	// sending the file straight on is the thing worth saving a trip for.
+	//
+	// Android must not do this. There the host moves the download into public
+	// Downloads once this call returns and deletes the sandbox copy, so a
+	// chooser opened here would be holding a file that is about to vanish.
+	shareCompletedIOSDownload(result)
+	return result
+}
+
+// ShareDriveFile fetches a drive file into private storage for the phone's share
+// sheet, without leaving a copy in the user's Downloads. The caller opens the
+// sheet, so that several files share one and a sheet that fails to open is not
+// silent. It uses the same serialized, cancellable slot as DownloadFile. Desktop
+// reports unsupported.
+func (a *App) ShareDriveFile(channelID int64, msgID int, TgMsgID int, requestID string) DownloadResult {
+	if !application.System.IsMobile() {
+		return DownloadResult{Result: operationFailure(fmt.Errorf("sharing files: %w", errors.ErrUnsupported))}
+	}
+	return a.downloadFileTo(channelID, msgID, TgMsgID, requestID, chooseSharePath)
+}
+
+func (a *App) downloadFileTo(channelID int64, msgID int, TgMsgID int, requestID string, choose fileservice.ChooseSavePathFunc) DownloadResult {
 	if !validFrontendDownloadRequestID(requestID) || !validFrontendDownloadID(channelID) || !validFrontendDownloadID(int64(msgID)) || !validFrontendDownloadID(int64(TgMsgID)) {
 		return DownloadResult{Result: operationFailure(errors.New("invalid download request identifiers"))}
 	}
@@ -634,16 +659,7 @@ func (a *App) DownloadFile(channelID int64, msgID int, TgMsgID int, requestID st
 	}
 	ctx := fileservice.WithDownloadProgressID(downloadCtx, requestID)
 	defer finish()
-	result := svc.StartResumableDownload(ctx, channelID, msgID, TgMsgID, a.chooseDownloadPath)
-	// An iPhone download stays in the app container, so offer the share sheet
-	// as soon as the bytes are on disk: Files can list the container, but
-	// sending the file straight on is the thing worth saving a trip for.
-	//
-	// Android must not do this. There the host moves the download into public
-	// Downloads once this call returns and deletes the sandbox copy, so a
-	// chooser opened here would be holding a file that is about to vanish.
-	shareCompletedIOSDownload(result)
-	return downloadOperationResult(result)
+	return downloadOperationResult(svc.StartResumableDownload(ctx, channelID, msgID, TgMsgID, choose))
 }
 
 // DownloadFolder restores the selected projected folder beneath a destination

@@ -51,6 +51,11 @@ type BaseInteractiveRow = {
      */
     timeLabel?: string;
     /**
+     * The folder this row lives in, set by lists that mix folders, such as
+     * search. The phone's meta line leads with it in place of type and age.
+     */
+    locationLabel?: string;
+    /**
      * Renders `actions` on the row itself on the phone as well as the desktop,
      * instead of folding them into the overflow menu and offering a swipe.
      *
@@ -117,6 +122,8 @@ export type FileListStateAction = Readonly<{
 export type FileListStateView = {
     kind: 'state';
     stateKind: 'loading' | 'empty' | 'error';
+    /** What an empty list is a list of; a folder unless said otherwise. */
+    icon?: 'trash' | 'search';
     title: FileListText;
     body?: FileListText;
     actions?: readonly FileListStateAction[];

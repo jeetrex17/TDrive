@@ -314,6 +314,18 @@ the completed private file remains available until export succeeds. iOS offers
 its share sheet only after an explicit download completes. Phone suspension
 stops active work, so resume occurs when the app is running again.
 
+Sharing a drive file on a phone uses the same journal through `ShareDriveFile`,
+which publishes to a private folder under
+[`Downloads/.shared`](../../internal/app/share.go). Nothing is added to the
+public Downloads folder. The frontend then opens one system sheet for everything
+asked for together ([`share-sheet.ts`](../../frontend/src/modules/share-sheet.ts)):
+through Go on iOS and the host bridge on Android, both of which report whether it
+opened. A share finished after an interruption waits as a notice instead of
+opening the sheet or being exported as a download. The receiving app may
+still be reading after the sheet closes, so copies are removed only once they
+are a day old, when the app returns to the foreground. Empty folders stay: they
+are the destinations of paused jobs.
+
 The previous [`downloadProjectedFileToPath`](../../backend/services/file/download_file.go)
 path remains for folder assembly. It reads an immutable projected revision into
 a sibling temporary file, verifies length and replaces the destination only

@@ -92,11 +92,13 @@ describe('ringState', () => {
         expect(get(ringState)).toBe('active');
     });
 
-    it('keeps a failure visible while other work carries on', () => {
-        // The broken thing is the part the user can act on, so progress must
-        // not paint over it.
+    it('leaves a failed transfer to the Transfers badge', () => {
+        historyEvents.set([transfer('failed', 'xfer:up:1')]);
+        expect(get(ringState)).toBe('idle');
+        expect(get(transferAttentionCount)).toBe(1);
+
         historyEvents.set([transfer('failed', 'xfer:up:1'), transfer('active', 'xfer:up:2')]);
-        expect(get(ringState)).toBe('attention');
+        expect(get(ringState)).toBe('active');
     });
 
     it('puts a failed drive sync above a failed transfer', () => {

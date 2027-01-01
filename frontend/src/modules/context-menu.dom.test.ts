@@ -8,13 +8,15 @@ const menu = vi.hoisted(() => ({ showContextMenu: vi.fn(), hideContextMenu: vi.f
 const transfers = vi.hoisted(() => ({
     enqueueDownload: vi.fn(),
     enqueueFolderDownload: vi.fn(),
+    shareFromDrive: vi.fn(),
     importFolderWithParentID: vi.fn(),
     uploadWithParentID: vi.fn(),
 }));
 const sourceCopies = vi.hoisted(() => ({ openSharedDriveCopy: vi.fn() }));
 const selectedItems = vi.hoisted(() => vi.fn<() => FileCommandItem[]>(() => []));
 
-vi.mock('../api', () => ({ isMobilePlatform: () => false }));
+const platform = vi.hoisted(() => ({ mobile: false }));
+vi.mock('../api', () => ({ isMobilePlatform: () => platform.mobile }));
 vi.mock('./transfers', () => transfers);
 vi.mock('./source-copies', () => sourceCopies);
 vi.mock('./selection', () => ({
@@ -96,6 +98,7 @@ beforeEach(() => {
     state.myUserID = 7;
     state.currentFolderId = '';
     selectedItems.mockReturnValue([]);
+    platform.mobile = false;
 });
 
 afterEach(() => {
@@ -126,6 +129,21 @@ describe('the row context menu', () => {
         showRowContextMenu(renderRow('file:42'), 10, 20);
 
         expect(shownLabels()).toContain('Delete');
+    });
+
+    it('shares a file from the drive its row came from, on a phone only', () => {
+        showFileListRows([publishedFileRow()]);
+        showRowContextMenu(renderRow('file:42'), 10, 20);
+        expect(shownLabels()).not.toContain('Share');
+
+        menu.showContextMenu.mockClear();
+        platform.mobile = true;
+        showRowContextMenu(list!.querySelector<HTMLElement>('.drive-row')!, 10, 20);
+        const items = menu.showContextMenu.mock.calls[0][2] as ContextMenuItem[];
+        const share = items.find((item) => item.type !== 'divider' && item.label === 'Share');
+        if (!share || share.type === 'divider') throw new Error('no Share');
+        void share.action();
+        expect(transfers.shareFromDrive).toHaveBeenCalledWith(42, 'notes.txt', 2048, 5);
     });
 
     it('withholds Rename and Delete when the published row forbids them', () => {

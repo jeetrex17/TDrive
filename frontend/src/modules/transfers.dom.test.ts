@@ -50,6 +50,7 @@ vi.mock('./notifications', () => ({ notify: mocks.notify, dismissNotification: m
 vi.mock('./app-actions', () => ({ appActions: () => ({ refreshFiles: mocks.refreshFiles }) }));
 vi.mock('./notif-bell', () => ({
     forgetResumableUpload: vi.fn(),
+    removeTransfer: vi.fn(),
     setTransferNote: vi.fn(),
     markTransferDone: mocks.markTransferDone,
     pushTransferStart: mocks.pushTransferStart,
@@ -931,6 +932,29 @@ describe('safe failed-file retry', () => {
         await retryFailedUploads();
         expect(app.RetryUploadToDriveFS).toHaveBeenNthCalledWith(2, ['/tmp/b/same.txt'], ['folder-1'], false, 1);
         expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries straight from a report only when every file is safe to send again', async () => {
+        const { failedUploadReports } = await import('../ui/modals/failed-uploads-store');
+        const { retryFailedUploadReport } = await import('./transfers');
+        await partialBatch();
+        await retryFailedUploadReport(get(failedUploadReports)[0]);
+        expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(1);
+
+        failedUploadReports.set([]);
+        app.PlanImport.mockResolvedValue({ files: 1, folders: 0, archives: 0 });
+        app.SelectFiles.mockResolvedValue(['/tmp/safe.txt']);
+        app.RetryUploadToDriveFS.mockResolvedValueOnce({
+            result: { ok: false, error: { code: 'io', message: 'x' } }, files: [],
+            failures: [{ index: 0, name: 'safe.txt', message: 'not sent', code: 'not_sent', retryable: true }],
+        });
+        await uploadWithParentID('folder-1');
+        const report = get(failedUploadReports)[0];
+        await retryFailedUploadReport(report);
+        await retryFailedUploadReport(report);
+        expect(app.RetryUploadToDriveFS).toHaveBeenCalledTimes(3);
+        expect(app.RetryUploadToDriveFS).toHaveBeenLastCalledWith(['/tmp/safe.txt'], ['folder-1'], false, 1);
+        expect(get(failedUploadReports)).toEqual([]);
     });
 
     it('reports a structured failure once, in plain words, linked to its batch', async () => {

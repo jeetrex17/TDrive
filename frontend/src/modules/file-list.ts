@@ -8,7 +8,7 @@ import { tick } from 'svelte';
 import { get, readonly, writable } from 'svelte/store';
 import { breadcrumbPath } from '../ui/chrome/breadcrumb-store';
 import type { ContextMenuDetail } from '../ui/menus/context-menu-store';
-import { clearSelection, deselectRow, extendSelectionToIndex, handleRowSelection, isRowSelected, trashSelectedItems, reconcileSelection, selectAllRows, selectRow, getRowKey } from './selection';
+import { clearSelection, deselectRow, extendSelectionToIndex, handleRowSelection, isRowSelected, isSelecting, trashSelectedItems, reconcileSelection, selectAllRows, selectRow, getRowKey } from './selection';
 import { openRenameModal } from './modals/rename';
 import { moveToTrash } from './modals/delete';
 import { openNewFolderModal } from './modals/folder';
@@ -307,8 +307,8 @@ function fileActions(name: string): FileListAction[] {
 // then the size and date it can see in the columns, so a reader hears what a
 // sighted user reads across the row rather than the name alone. Existing
 // `getByRole('row', { name: 'File: ...' })` selectors match this as a substring.
-function rowAnnouncement(prefix: string, name: string, sizeLabel: string, dateLabel: string): string {
-    return [`${prefix}: ${name}`, sizeLabel, dateLabel].filter(Boolean).join(', ');
+function rowAnnouncement(prefix: string, name: string, sizeLabel: string, dateLabel: string, location?: string): string {
+    return [`${prefix}: ${name}`, location && `in ${location}`, sizeLabel, dateLabel].filter(Boolean).join(', ');
 }
 
 export function buildFolderRow(folder: FolderRowInput, parentId: string, overrides: Partial<FolderListRow> = {}): FolderListRow {
@@ -339,8 +339,10 @@ export function buildFolderRow(folder: FolderRowInput, parentId: string, overrid
             name,
             sizeLabel,
             dateLabel,
+            overrides.locationLabel,
         ),
         timeLabel: overrides.timeLabel,
+        ...(overrides.locationLabel ? { locationLabel: overrides.locationLabel } : {}),
         actionsInline: overrides.actionsInline,
         actions: overrides.actions ?? [folderAction()],
         onClick: overrides.onClick,
@@ -383,8 +385,10 @@ export function buildFileRow(file: FileRowInput, parentId: string, overrides: Pa
             name,
             sizeLabel,
             uploadTime > 0 ? formatDate(uploadTime) : '',
+            overrides.locationLabel,
         ),
         timeLabel: overrides.timeLabel,
+        ...(overrides.locationLabel ? { locationLabel: overrides.locationLabel } : {}),
         actionsInline: overrides.actionsInline,
         uploaderID,
         uploadTime,
@@ -504,7 +508,7 @@ function rowDetailLines(row: FolderListRow | FileListFileRow): ContextMenuDetail
     if (added > 0) {
         lines.push({ label: row.kind === 'folder' ? 'Updated' : 'Added', value: formatDate(added), icon: 'added' });
     }
-    lines.push({ label: 'Location', value: rowLocationLabel(), icon: 'location' });
+    lines.push({ label: 'Location', value: row.locationLabel ?? rowLocationLabel(), icon: 'location' });
     return lines;
 }
 
@@ -856,8 +860,8 @@ function publishLoadedFileData(list: HTMLElement, request: FileRefreshRequest, d
             renderFileState(
                 list,
                 'empty',
-                'No files yet.',
-                '',
+                state.currentFolderId ? 'This folder is empty' : 'No files yet',
+                'Files you add here show up in this list.',
                 { label: 'Upload files', onClick: () => chooseFilesForCurrentFolder() },
                 { label: 'Upload folder', onClick: () => chooseFolderForCurrentFolder() },
                 { label: 'Create folder', onClick: openNewFolderModal },
@@ -979,8 +983,8 @@ function isTrashMode() {
     return state.virtualView === 'trash';
 }
 
-// On a phone a tap opens the row (the desktop double click) unless something is
-// already selected, when it toggles the row instead, and the trailing button
+// On a phone a tap opens the row (the desktop double click) unless rows are
+// being selected, when it toggles the row instead, and the trailing button
 // opens the row's menu.
 function handleMobileRowAction(e: MouseEvent, row: HTMLElement): boolean {
     const target = e.target as HTMLElement;
@@ -1018,7 +1022,7 @@ function handleMobileRowAction(e: MouseEvent, row: HTMLElement): boolean {
 function handleMobileTap(e: MouseEvent, element: HTMLElement, row: InteractiveFileListRow) {
     if (handleMobileRowAction(e, element)) return;
     setFocusedRow(element, { preventScroll: true });
-    if (state.selectedItems.size > 0) {
+    if (isSelecting()) {
         toggleRowSelection(element);
         return;
     }

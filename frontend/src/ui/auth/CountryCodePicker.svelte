@@ -159,7 +159,7 @@
         background: var(--bg-dark);
         color: var(--text-muted);
     }
-    .country-code-search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .country-code-search:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
     .country-code-search input {
         flex: 1;
         min-width: 0;

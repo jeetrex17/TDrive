@@ -602,30 +602,6 @@ html.mobile .gallery-skeleton-cell {
     animation: file-skeleton-shimmer 1.65s linear var(--skeleton-delay, 0ms) infinite;
 }
 
-html.mobile .gallery-empty {
-    min-height: 60vh;
-    justify-content: center;
-    padding: 32px 24px;
-    gap: 6px;
-}
-html.mobile .gallery-empty-icon {
-    width: 48px;
-    height: 48px;
-    margin-bottom: 6px;
-    color: var(--color-text-subtle);
-}
-html.mobile .gallery-empty-title { font-size: var(--type-lg); text-wrap: balance; }
-html.mobile .gallery-empty-sub { font-size: var(--mobile-type-body); line-height: 1.5; }
-html.mobile .gallery-empty-actions { margin-top: 14px; }
-html.mobile .gallery-empty-actions .primary-btn,
-html.mobile .gallery-empty-actions .secondary-btn {
-    width: auto;
-    min-height: 44px;
-    padding: 0 18px;
-    font-size: var(--mobile-type-body);
-}
-html.mobile .gallery-empty-actions .primary-btn:active { transform: scale(var(--press-scale)); }
-
 /* ----- Phone lightbox ----- */
 /* Fullscreen on the viewer palette, chrome that a tap toggles, no chevrons
    (a swipe moves through the set) and the info card as a sheet. A swipe down
@@ -674,6 +650,8 @@ html.mobile .preview-counter {
 }
 html.mobile .preview-nav { display: none; }
 html.mobile .preview-counter { bottom: calc(var(--inset-bottom) + 16px); }
+/* The details sheet is translucent and covers the same corner. */
+html.mobile .preview-overlay.is-info-open .preview-counter { visibility: hidden; }
 html.mobile .preview-loading { width: min(200px, calc(100vw - 80px)); }
 html.mobile .preview-locked { padding: 96px 20px calc(var(--inset-bottom) + 40px); }
 html.mobile .preview-info {
@@ -719,6 +697,7 @@ html.mobile .preview-info-close {
 html.mobile .preview-info-close svg { width: 18px; height: 18px; }
 /* Clear the bigger close button. */
 html.mobile .info-date { padding-right: 46px; }
+.info-date span { display: inline-block; white-space: pre; }
 
 /* ----- Phone locked lightbox ----- */
 /* The rest of the phone lightbox drops its glass; the locked state has to drop

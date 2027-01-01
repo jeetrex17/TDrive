@@ -12,6 +12,7 @@
 // what a row is, free to drift from the first.
 import { state } from '../../state';
 import type { TrashEntry } from '../../api/trash';
+import { showFileListState } from '../../ui/file-list/file-list-store';
 import { buildFileRow, buildFolderRow, fileThumbnailIdentity, renderFileListRows, renderFileState } from '../file-list';
 import { askPurgeTrashEntry, loadTrash, restoreEntry, trashEntries } from './controller';
 import { entryOrigin, purgeCountdown } from '../../ui/trash/trash-view';
@@ -138,12 +139,13 @@ export function renderTrashRows(): void {
     if (!list) return;
     const entries = get(trashEntries);
     if (entries.length === 0) {
-        renderFileState(
-            list,
-            'empty',
-            'Nothing in the trash',
-            'Anything you delete waits here until its time runs out, so you can put it back.',
-        );
+        list.removeAttribute('aria-rowcount');
+        showFileListState({
+            stateKind: 'empty',
+            icon: 'trash',
+            title: 'Nothing in the trash',
+            body: 'Anything you delete waits here until its time runs out, so you can put it back.',
+        });
         return;
     }
     const now = Date.now();

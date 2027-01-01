@@ -6,6 +6,7 @@
     import ImageIcon from '@lucide/svelte/icons/image';
     import Music2Icon from '@lucide/svelte/icons/music-2';
     import PauseIcon from '@lucide/svelte/icons/pause';
+    import Share2Icon from '@lucide/svelte/icons/share-2';
     import PlayIcon from '@lucide/svelte/icons/play';
     import Volume2Icon from '@lucide/svelte/icons/volume-2';
     import VolumeXIcon from '@lucide/svelte/icons/volume-x';
@@ -27,11 +28,13 @@
     interface Props {
         onClose: () => void;
         onDownload: () => void;
+        /** Phone only: opens the share sheet for this file. */
+        onShare?: () => void;
     }
 
-    let { onClose, onDownload }: Props = $props();
+    let { onClose, onDownload, onShare }: Props = $props();
 
-    // The phone header is a 44px bar: download, the file name, close.
+    // The phone header is a 44px bar: share, download, the file name, close.
     const mobile = isMobilePlatform();
 
     const TEXT_CHUNK_BYTES = 512 * 1024;
@@ -487,11 +490,12 @@
 {#snippet viewerHeader()}
     {#if mobile}
     <div class="file-viewer-head">
-        <!-- Download leads and close trails, where the photo and video
-             viewers put it; an empty slot keeps the name centred. -->
         <ViewerTopBar class="file-viewer-topbar is-phone" titleId="file-viewer-title" title={$fileViewerState.title || $desktopCopy("Open file")} closeLabel={$desktopCopy("Close file")} {onClose}>
-            {#snippet leading()}
-                <span class="file-viewer-leading">{@render downloadButton()}</span>
+            {#snippet actions()}
+                {#if onShare && !$fileViewerState.readOnly && !$fileViewerState.protected}
+                    <button class="viewer-icon-btn" type="button" onclick={onShare} aria-label="Share"><Share2Icon aria-hidden="true" /></button>
+                {/if}
+                {@render downloadButton()}
             {/snippet}
         </ViewerTopBar>
         {#if $fileViewerState.protected}<div class="file-viewer-subbar">{@render protectedBadge()}</div>{/if}

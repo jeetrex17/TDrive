@@ -62,6 +62,14 @@ describe('relativeTimeLabel', () => {
     });
 });
 
+describe('rows from several folders', () => {
+    it('lead with the folder, keeping both ends of a deep path', () => {
+        expect(rowMetaLine(fileRow({ locationLabel: 'Trips' }), NOW_MS)).toBe('Trips · 2 MB');
+        expect(rowMetaLine(fileRow({ locationLabel: 'Trips / 2026 / Goa / Day 3' }), NOW_MS)).toBe('Trips / … / Day 3 · 2 MB');
+        expect(rowMetaLine(folderRow({ locationLabel: 'Work' }), NOW_MS)).toBe('Work');
+    });
+});
+
 describe('rowTypeLabel', () => {
     it('names the kind in plain words', () => {
         expect(rowTypeLabel(fileRow())).toBe('PDF');

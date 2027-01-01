@@ -3,7 +3,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import FileViewerModal from '../../ui/viewers/FileViewerModal.svelte';
 import { get } from 'svelte/store';
 import { fileViewerState } from '../../ui/viewers/file-viewer-store';
-import { activateFileViewerModal, closeFileViewer, downloadActiveFile, openFileViewer, teardownFileViewerModal } from './file-viewer';
+import { activateFileViewerModal, closeFileViewer, downloadActiveFile, openFileViewer, shareActiveFile, teardownFileViewerModal } from './file-viewer';
 import { canOpenFileViewer } from '../media-types';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     events: new Map<string, () => void>(),
     eventsOn: vi.fn(),
     enqueueDownload: vi.fn(),
+    shareFromDrive: vi.fn(),
     notify: vi.fn(),
     accessEncryptedResource: vi.fn(async (_encrypted: boolean, open: () => Promise<unknown>) => open()),
 }));
@@ -30,7 +31,7 @@ vi.mock('../../api', () => ({
     },
 }));
 vi.mock('../../ui/viewers/pdf-frame', () => ({ pdfViewerFrameSrc: () => 'about:blank', isPdfFrameMessage: () => false }));
-vi.mock('../transfers', () => ({ enqueueDownload: mocks.enqueueDownload }));
+vi.mock('../transfers', () => ({ enqueueDownload: mocks.enqueueDownload, shareFromDrive: mocks.shareFromDrive }));
 vi.mock('../notifications', () => ({ notify: mocks.notify }));
 vi.mock('../encryption', () => ({ accessEncryptedResource: mocks.accessEncryptedResource }));
 
@@ -66,7 +67,7 @@ beforeAll(() => {
         document.body.appendChild(host);
         viewerComponent = mount(FileViewerModal, {
                     target: host,
-                    props: { onClose: closeFileViewer, onDownload: downloadActiveFile },
+                    props: { onClose: closeFileViewer, onDownload: downloadActiveFile, onShare: shareActiveFile },
                 });
     host = document.getElementById('viewer-modal')!;
     activateFileViewerModal();
@@ -102,7 +103,10 @@ describe('encrypted file viewer lifecycle', () => {
     it('reports stream errors without restoring a closed viewer', async () => {
         mocks.openStream.mockRejectedValueOnce(new Error('stream failed'));
         await openFileViewer({ id: 1, name: 'a.txt', size: 1 });
-        expect(get(fileViewerState)).toMatchObject({ loading: false, error: 'Error: stream failed' });
+        expect(get(fileViewerState)).toMatchObject({ loading: false, error: 'stream failed' });
+        mocks.openStream.mockRejectedValueOnce(new Error('rpc error code 500: INTERNAL'));
+        await openFileViewer({ id: 1, name: 'a.txt', size: 1 });
+        expect(get(fileViewerState).error).toBe('Telegram is not reachable right now. Try again.');
         mocks.openStream.mockRejectedValueOnce('');
         await openFileViewer({ id: 1, name: 'a.txt', size: 1 });
         expect(get(fileViewerState).error).toBe('Could not open file');
@@ -148,7 +152,9 @@ describe('encrypted file viewer lifecycle', () => {
         expect(host.querySelector<HTMLButtonElement>('[aria-label="Download"]')).toBeNull();
         mocks.enqueueDownload.mockClear();
         downloadActiveFile();
+        shareActiveFile();
         expect(mocks.enqueueDownload).not.toHaveBeenCalled();
+        expect(mocks.shareFromDrive).not.toHaveBeenCalled();
     });
 
     it.each(['image', 'pdf', 'text'] as const)('opens a source %s by its admitted kind with no drive operations', async (kind) => {

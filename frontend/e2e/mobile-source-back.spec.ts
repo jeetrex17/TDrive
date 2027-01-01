@@ -27,7 +27,11 @@ test('Android Back clears a Telegram source selection before leaving the source'
     await expect(save).toBeVisible();
     const focusedOnEntry = await row.evaluate((element) => document.activeElement === element);
 
-    await page.getByRole('button', { name: /^Transfers/ }).click();
+    // The actions replace the tab bar, but a tap already on its way to a tab must
+    // still not cost the selection.
+    await expect(page.getByRole('navigation', { name: 'Primary' })).toBeHidden();
+    await page.locator('.tab-item').filter({ hasText: 'Transfers' }).dispatchEvent('click');
+    await expect(page.getByRole('heading', { name: 'Transfers', exact: true })).toBeVisible();
     expect(await page.evaluate(() => window.__tdriveHandleBack?.())).toBe(true);
     await expect(save).toBeVisible();
 

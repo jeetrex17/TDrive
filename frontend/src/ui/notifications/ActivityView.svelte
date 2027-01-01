@@ -417,6 +417,9 @@
         .activity-filters button { min-height: 36px; padding-inline: var(--space-3); font-size: var(--type-sm); }
         .activity-item { padding-block: var(--space-4); }
     }
+    /* A thumb scrolls the row sideways; a second line for one filter reads as a mistake. */
+    :global(html.mobile) .activity-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    :global(html.mobile) .activity-filters::-webkit-scrollbar { display: none; }
 
     /* One column: the list, and a chosen item's details in its place with a
        way back. The desktop panel and a phone both read this way. */

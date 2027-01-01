@@ -11,7 +11,7 @@ import { openRenameModal } from './modals/rename';
 import { openMoveModal } from './modals/move';
 import { openNewFolderModal } from './modals/folder';
 import { navigateToFolder } from './navigation';
-import { enqueueDownload, enqueueFolderDownload, importFolderWithParentID, uploadWithParentID } from './transfers';
+import { enqueueDownload, enqueueFolderDownload, importFolderWithParentID, shareFromDrive, uploadWithParentID } from './transfers';
 import { canOpenFileViewer, isImageFile, isVideoFile } from './media-types';
 import { openImagePreview } from './image-preview';
 import { appActions } from './app-actions';
@@ -127,13 +127,15 @@ export function buildFileContextMenuItems(row: FileListFileRow, { folderGroup = 
         items.push({ label: desktopMenuText('open'), icon: 'open', primary: tile, shortcut: 'Enter', action: () => { void appActions().openFile({ id: fileID, name: fileName, size: fileSize, encrypted }); } });
     }
     items.push({ label: desktopText('Download'), icon: 'download', primary: tile, action: () => enqueueDownload(fileID, fileName, fileSize, sourceChannelId) });
+    if (isMobilePlatform()) items.push({ label: 'Share', icon: 'share', primary: tile, action: () => shareFromDrive(fileID, fileName, fileSize, sourceChannelId) });
 
     const fileTarget: FileCommandItem = fileSource === 'tg'
         ? { type: 'file', id: fileID, name: fileName, size: fileSize, parentId: state.currentFolderId, source: 'tg' }
         : { type: 'file', id: fileID, name: fileName, size: fileSize, parentId: state.currentFolderId, source: 'fs' };
-    if (canRename) items.push({ label: `${desktopText('Rename')}…`, icon: 'rename', primary: tile, shortcut: 'F2', action: () => openRenameModal(fileTarget) });
-    items.push({ label: `${desktopMenuText('moveTo')}…`, icon: 'move', primary: tile, action: () => openMoveModal(fileTarget) });
+    // A sixth tile would not fit, so Rename joins the list where a copy is offered.
     const copy = sharedDriveCopyAction([row], tile);
+    if (canRename) items.push({ label: `${desktopText('Rename')}…`, icon: 'rename', primary: tile && !copy, shortcut: 'F2', action: () => openRenameModal(fileTarget) });
+    items.push({ label: `${desktopMenuText('moveTo')}…`, icon: 'move', primary: tile, action: () => openMoveModal(fileTarget) });
     if (copy) items.push(copy);
 
     // Upload/new-folder/refresh belong to the folder background, not to the

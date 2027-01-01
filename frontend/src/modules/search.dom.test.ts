@@ -39,6 +39,7 @@ vi.mock('./selection', () => ({
     handleRowSelection: mocks.handleRowSelection,
     deselectRow: mocks.deselectRow,
     isRowSelected: mocks.isRowSelected,
+    isSelecting: () => state.selectedItems.size > 0,
     selectRow: mocks.selectRow,
 }));
 vi.mock('./navigation', () => ({ renderBreadcrumb: vi.fn() }));
@@ -293,6 +294,24 @@ describe('search scheduling', () => {
         expect(state.currentFolderId).toBe('reports');
         expect(mocks.refreshFiles).toHaveBeenCalledTimes(1);
         expect(reachedList).not.toHaveBeenCalled();
+    });
+
+    it('tells the phone row which folder each result is in', async () => {
+        state.activeChannel = { id: 2, title: 'Team assets', kind: 'shared' };
+        state.searchQuery = 'report';
+        const hit = { parentId: '', size: 1 };
+        mocks.search.mockResolvedValue([
+            { ...hit, type: 'folder', id: 'r', name: 'Reports', path: 'My Drive / Work / Reports' },
+            { ...hit, type: 'folder', id: 't', name: 'Top', path: 'My Drive / Top' },
+            { ...hit, type: 'file', id: '1', name: 'report.pdf', path: 'My Drive / Work' },
+            { ...hit, type: 'file', id: '2', name: 'root.pdf', path: 'My Drive' },
+        ]);
+
+        await runGlobalSearch();
+
+        const locations = [...mocks.buildFolderRow.mock.calls, ...mocks.buildFileRow.mock.calls]
+            .slice(-4).map((call) => (call[2] as { locationLabel?: string }).locationLabel);
+        expect(locations).toEqual(['Work', 'Team assets', 'Work', 'Team assets']);
     });
 
     it('leaves a mobile folder result action button to the shared row action handler', async () => {

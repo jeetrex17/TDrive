@@ -17,6 +17,7 @@ vi.mock('../../modules/search', () => ({ clearSearch: vi.fn() }));
 vi.mock('../../modules/gallery', () => ({ showPhotos: vi.fn() }));
 vi.mock('../../modules/app-actions', () => ({ appActions: () => ({ triggerRefresh }) }));
 
+import { galleryView } from '../gallery/gallery-store';
 import TopBar from './TopBar.svelte';
 import { selectionBarState } from '../selection/selection-bar-store';
 import { sidebarState } from '../sidebar/sidebar-store';
@@ -169,6 +170,16 @@ describe('selection header', () => {
 
         expect(button).not.toBeNull();
         expect(startSelectionMode).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not offer to select where there are no photos', () => {
+        render('photos');
+        for (const status of ['empty', 'error'] as const) {
+            galleryView.set({ status });
+            flushSync();
+            expect(target.querySelector('[aria-label="Select photos"]')).toBeNull();
+        }
+        galleryView.set({ status: 'loading' });
     });
 
     it('shows selection mode before the first photo is chosen', () => {

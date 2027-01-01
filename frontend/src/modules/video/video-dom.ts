@@ -13,6 +13,8 @@ export interface VideoDOM {
     filename: HTMLElement | null;
     meta: HTMLElement | null;
     closeButton: HTMLButtonElement | null;
+    shareButton: HTMLButtonElement | null;
+    downloadButton: HTMLButtonElement | null;
     nativeViewport: HTMLElement | null;
     standalone: HTMLElement | null;
     video: HTMLVideoElement | null;
@@ -56,6 +58,8 @@ export interface VideoDOM {
 
 export interface VideoDOMHandlers {
     close(): void;
+    share(): void;
+    download(): void;
     retry(): void;
     toggleFullscreen(): void;
     pointerMove(event: PointerEvent): void;
@@ -76,6 +80,8 @@ export function collectVideoDOM(host: HTMLElement | null = document.getElementBy
         filename: byID('video-filename'),
         meta: byID('video-meta'),
         closeButton: byID('video-close'),
+        shareButton: byID('video-share'),
+        downloadButton: byID('video-download'),
         nativeViewport: byID('video-native-viewport'),
         standalone: byID('video-standalone'),
         video: byID('video-player'),
@@ -142,6 +148,8 @@ export function bindVideoDOM(dom: VideoDOM, handlers: VideoDOMHandlers): () => v
         cleanups.push(() => target.removeEventListener(type, listener));
     };
     listen(dom.closeButton, 'click', handlers.close as EventListener);
+    listen(dom.shareButton, 'click', handlers.share as EventListener);
+    listen(dom.downloadButton, 'click', handlers.download as EventListener);
     listen(dom.errorCloseButton, 'click', handlers.close as EventListener);
     listen(dom.errorRetryButton, 'click', handlers.retry as EventListener);
     listen(dom.fullscreenButton, 'click', handlers.toggleFullscreen as EventListener);

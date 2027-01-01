@@ -222,7 +222,7 @@ describe('Telegram sign-in methods', () => {
         flushSync();
         const password = host.querySelector<HTMLInputElement>('#telegram-password')!;
         expect(password.type).toBe('text');
-        button('Unlock').click();
+        button('Sign in').click();
         expect(props.onPassword).toHaveBeenCalledWith(' secret ');
         beginAuthSubmission('password');
         failAuthSubmission('password', 'Incorrect password. Try again.');

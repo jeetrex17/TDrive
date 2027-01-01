@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"TDrive/backend/datadir"
 	"TDrive/backend/projection"
@@ -214,7 +215,7 @@ func TestDownloadsDirFallsBackToTheDataDirectory(t *testing.T) {
 	}
 }
 
-func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
+func TestShareFilesOnlySharesSandboxFiles(t *testing.T) {
 	root := t.TempDir()
 	datadir.Set(root)
 	t.Cleanup(func() { datadir.Set("") })
@@ -224,16 +225,6 @@ func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
 	}
 	app := &App{}
 
-	outside := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outside, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if res := app.ShareFile(outside); res.OK || res.Error.Code != OperationCodePermissionDenied {
-		t.Fatalf("outside path: got %+v, want permission_denied", res)
-	}
-	if res := app.ShareFile(filepath.Join(base, "Downloads", "missing.txt")); res.OK || res.Error.Code != OperationCodeNotFound {
-		t.Fatalf("missing file: got %+v, want not_found", res)
-	}
 	inside := filepath.Join(base, "Downloads", "plan.pdf")
 	if err := os.MkdirAll(filepath.Dir(inside), 0o700); err != nil {
 		t.Fatal(err)
@@ -241,9 +232,70 @@ func TestShareFileOnlySharesSandboxFiles(t *testing.T) {
 	if err := os.WriteFile(inside, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := app.ShareFiles([]string{inside, outside}); res.OK || res.Error.Code != OperationCodePermissionDenied {
+		t.Fatalf("outside path: got %+v, want permission_denied", res)
+	}
+	if res := app.ShareFiles([]string{inside, filepath.Join(base, "Downloads", "missing.txt")}); res.OK || res.Error.Code != OperationCodeNotFound {
+		t.Fatalf("missing file: got %+v, want not_found", res)
+	}
 	// Desktop has no share sheet, so a valid path still fails, but only at
 	// the native step: the code is the generic failure, not a denial.
-	if res := app.ShareFile(inside); res.OK || res.Error.Code != OperationCodeFailed {
+	if res := app.ShareFiles([]string{inside}); res.OK || res.Error.Code != OperationCodeFailed {
 		t.Fatalf("desktop share: got %+v, want operation_failed", res)
+	}
+}
+
+func TestSharedCopiesKeepTheirNameAndExpire(t *testing.T) {
+	datadir.Set(t.TempDir())
+	t.Cleanup(func() { datadir.Set("") })
+	var paths []string
+	for range 3 {
+		path, err := chooseSharePath("../plan.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(path) != "plan.pdf" || !under(filepath.Dir(filepath.Dir(path)), path) {
+			t.Fatalf("share path = %q", path)
+		}
+		if !isShareCopy(path) {
+			t.Errorf("%q is not recognized as a share copy", path)
+		}
+		paths = append(paths, path)
+	}
+	if downloads, err := downloadsDir(); err != nil || isShareCopy(filepath.Join(downloads, "plan.pdf")) {
+		t.Errorf("an ordinary download counts as a share copy (err %v)", err)
+	}
+	old, fresh, paused := paths[0], paths[1], paths[2]
+	now := time.Now()
+	for path, age := range map[string]time.Duration{old: shareRetention + time.Hour, fresh: time.Hour} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now, now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pruneSharedFiles(now)
+
+	if _, err := os.Stat(filepath.Dir(old)); !os.IsNotExist(err) {
+		t.Errorf("expired copy still there: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Errorf("a copy the recipient may still be reading was removed: %v", err)
+	}
+	// Where a paused share will be written when it resumes.
+	if _, err := os.Stat(filepath.Dir(paused)); err != nil {
+		t.Errorf("paused destination removed: %v", err)
+	}
+}
+
+func TestShareDriveFileIsPhoneOnly(t *testing.T) {
+	if res := (&App{}).ShareDriveFile(1, 2, 2, "request"); res.Result.OK || res.Result.Error == nil {
+		t.Fatalf("desktop share = %+v, want a failure", res)
 	}
 }

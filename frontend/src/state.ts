@@ -62,6 +62,8 @@ type DownloadQueueBase = {
 export type FileDownloadQueueItem = DownloadQueueBase & {
     kind: 'file';
     id: number;
+    /** Fetched to hand to the phone's share sheet, not to keep in Downloads. */
+    share?: true;
 };
 
 export type FolderDownloadQueueItem = DownloadQueueBase & {

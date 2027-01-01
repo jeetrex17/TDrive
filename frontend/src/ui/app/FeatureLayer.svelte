@@ -264,6 +264,9 @@
             onDownload={() => {
                 void import('../../modules/modals/file-viewer').then(({ downloadActiveFile }) => downloadActiveFile());
             }}
+            onShare={() => {
+                void import('../../modules/modals/file-viewer').then(({ shareActiveFile }) => shareActiveFile());
+            }}
         />
     </div>
     <div id="preview-modal" class="modal-overlay preview-overlay" style="display: none;" aria-hidden="true">

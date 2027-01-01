@@ -9,8 +9,12 @@
     import FingerprintIcon from '@lucide/svelte/icons/fingerprint';
     import InfoIcon from '@lucide/svelte/icons/info';
     import LockIcon from '@lucide/svelte/icons/lock';
+    import Share2Icon from '@lucide/svelte/icons/share-2';
     import XIcon from '@lucide/svelte/icons/x';
     import ViewerTopBar from '../viewers/ViewerTopBar.svelte';
+    import { isMobilePlatform } from '../../api/runtime';
+
+    const mobile = isMobilePlatform();
 </script>
 
 <div lang={$desktopLocale} id="preview-shell" class="preview-shell" role="dialog" aria-modal="true" aria-labelledby="preview-filename">
@@ -19,6 +23,11 @@
             <button id="preview-info-btn" class="viewer-icon-btn" type="button" aria-label={$desktopCopy("Photo info")} aria-pressed="false" title={$desktopCopy("Info (i)")}>
                 <InfoIcon aria-hidden="true" />
             </button>
+            {#if mobile}
+                <button id="preview-share" class="viewer-icon-btn" type="button" aria-label="Share">
+                    <Share2Icon aria-hidden="true" />
+                </button>
+            {/if}
             <button id="preview-download" class="viewer-icon-btn" type="button" aria-label={$desktopCopy("Download original")} title={$desktopCopy("Download original")}>
                 <DownloadIcon aria-hidden="true" />
             </button>

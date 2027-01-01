@@ -5,6 +5,7 @@
     import FolderIcon from '@lucide/svelte/icons/folder';
     import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
     import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+    import InfoIcon from '@lucide/svelte/icons/info';
     import Link2Icon from '@lucide/svelte/icons/link-2';
     import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
@@ -216,7 +217,7 @@
             <div class="account-row account-row-static">
                 <HardDriveIcon class="account-row-icon" size={20} strokeWidth={1.9} aria-hidden="true" />
                 <span class="account-row-label">
-                    <span>Used in</span>
+                    <span>Space used</span>
                     <span class="account-row-detail" title={storageDriveName}>{storageDriveName}</span>
                 </span>
                 <span class="account-row-value">{storageLabel}</span>
@@ -286,8 +287,8 @@
         </div>
     </section>
 
-    <section class="account-group" aria-label="Appearance">
-        <h2 class="mobile-section-label">Appearance</h2>
+    <section class="account-group" aria-label="Display">
+        <h2 class="mobile-section-label">Display</h2>
         <div class="account-card">
             <button
                 bind:this={appearanceOpener}
@@ -305,16 +306,20 @@
 
     <section class="account-group" aria-label="About TDrive">
         <h2 class="mobile-section-label">About</h2>
-        <div class="account-card account-about">
-            <div class="account-about-name">TDrive</div>
-            <div class="account-about-tagline">Your Telegram, as a drive.</div>
+        <div class="account-card">
+            <div class="account-row account-row-static">
+                <InfoIcon class="account-row-icon" size={20} strokeWidth={1.9} aria-hidden="true" />
+                <span class="account-row-label">
+                    <span>TDrive</span>
+                    <span class="account-row-detail">Your Telegram, as a drive.</span>
+                </span>
+                {#if version}<span class="account-row-value account-about-version">Version {version}</span>{/if}
+            </div>
             <button type="button" class="account-row" onclick={openAnalyticsPrivacyNotice}>
-                <ShieldIcon class="account-row-icon" size={20} aria-hidden="true" />
+                <ShieldIcon class="account-row-icon" size={20} strokeWidth={1.9} aria-hidden="true" />
                 <span class="account-row-label">Usage privacy</span>
+                <ChevronRightIcon class="account-row-chevron" size={18} strokeWidth={2} aria-hidden="true" />
             </button>
-            {#if version}
-                <div class="account-about-version">Version {version}</div>
-            {/if}
         </div>
     </section>
 

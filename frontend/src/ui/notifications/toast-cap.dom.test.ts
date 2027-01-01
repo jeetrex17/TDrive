@@ -1,4 +1,4 @@
-// On a phone the toast stack sits above the tab bar and shows at most two
+// On a phone the toast stack sits under the header and shows at most two
 // (spec 2.6); the module evicts the oldest to keep the queue short. Placement
 // itself is CSS; this covers the cap, which is the behavioural half.
 

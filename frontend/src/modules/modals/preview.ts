@@ -4,7 +4,7 @@ import { desktopText } from '../../ui/i18n/desktop-copy';
 import { state } from '../../state';
 import { notify } from '../notifications';
 import { isEncryptionPasswordRequired } from '../errors';
-import { enqueueDownload } from '../transfers';
+import { enqueueDownload, shareFromDrive } from '../transfers';
 import { renderImageInfoHTML } from './preview-info';
 import { isDismissSwipe, VIEWER_CHROME_HIDE_MS } from './viewer-chrome';
 import { readExif, type ImageExif } from '../exif';
@@ -754,12 +754,12 @@ function updateNavChrome() {
     }
 }
 
-function handleDownloadFromPreview() {
+function savePreviewItem(save: typeof enqueueDownload | typeof shareFromDrive) {
     const id = Number(activePreviewItem?.id || 0);
     if (!id) return;
     const name = String(activePreviewItem?.name || "");
     const size = Number(activePreviewItem?.size || 0);
-    enqueueDownload(id, name, size);
+    void save(id, name, size);
 }
 
 function toggleInfoPanel() {
@@ -1188,7 +1188,11 @@ export function activatePreviewModal(): () => void {
     }) as EventListener);
     listenPreview(dom.downloadButton, "click", ((event: MouseEvent) => {
         event.stopPropagation();
-        handleDownloadFromPreview();
+        savePreviewItem(enqueueDownload);
+    }) as EventListener);
+    listenPreview(dom.shareButton, "click", ((event: MouseEvent) => {
+        event.stopPropagation();
+        savePreviewItem(shareFromDrive);
     }) as EventListener);
     listenPreview(dom.infoButton, "click", ((event: MouseEvent) => {
         event.stopPropagation();

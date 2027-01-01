@@ -66,9 +66,9 @@ func (a *App) ResumeDownload(channelID int64, jobID, requestID string) DownloadR
 		}
 	}
 	ctx := fileservice.WithDownloadProgressID(downloadCtx, requestID)
-	result := svc.ResumeDownload(ctx, jobID)
+	result := downloadOperationResult(svc.ResumeDownload(ctx, jobID))
 	shareCompletedIOSDownload(result)
-	return downloadOperationResult(result)
+	return result
 }
 
 // PauseResumableDownload retains verified bytes for a later attempt.
@@ -116,11 +116,13 @@ func downloadJobForChannel(a *App, svc *fileservice.Service, channelID int64, jo
 	return fileservice.ResumableDownload{}, fmt.Errorf("%w: download job", fs.ErrNotExist)
 }
 
-func shareCompletedIOSDownload(result fileservice.DownloadResult) {
-	if result.Status != "success" || result.SavedPath == "" || !application.System.IsPlatform(application.PlatformIOS) {
+// shareCompletedIOSDownload offers a finished iPhone download to other apps. A
+// file fetched only to be shared is left to the frontend, which asked for it.
+func shareCompletedIOSDownload(result DownloadResult) {
+	if !result.Result.OK || result.SavedPath == "" || isShareCopy(result.SavedPath) || !application.System.IsPlatform(application.PlatformIOS) {
 		return
 	}
-	if err := shareFileNative(result.SavedPath); err != nil {
+	if err := shareFilesNative([]string{result.SavedPath}); err != nil {
 		fmt.Printf("Warning: share sheet failed: %v\n", err)
 	}
 }

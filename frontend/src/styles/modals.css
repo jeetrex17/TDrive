@@ -202,6 +202,22 @@ html.mobile .modal-sheet input,
 html.mobile .modal-sheet textarea,
 html.mobile .modal-sheet select { font-size: max(16px, var(--type-md)); }
 
+/* The system's own empty radio and checkbox all but vanish on a sheet. */
+html.mobile .modal-choice-row :is(input[type="radio"], input[type="checkbox"]) {
+    width: 20px;
+    height: 20px;
+    min-height: 0;
+    margin-top: 0;
+}
+html.mobile .modal-choice-row :is(input[type="radio"], input[type="checkbox"]:not(:checked)) {
+    border: 1.5px solid var(--color-text-subtle);
+    background: transparent;
+    appearance: none;
+}
+html.mobile .modal-choice-row input[type="checkbox"] { border-radius: var(--radius-sm); }
+html.mobile .modal-choice-row input[type="radio"] { border-radius: var(--radius-pill); }
+html.mobile .modal-choice-row input[type="radio"]:checked { border: 6px solid var(--color-accent); }
+
 /* Actions become a stacked, full-width, thumb-reachable footer. Primary on
    top so it sits closest to the content it confirms. */
 html.mobile .modal-sheet .modal-actions {

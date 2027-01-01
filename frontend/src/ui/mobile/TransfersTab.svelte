@@ -1,7 +1,7 @@
 <script lang="ts">
     import FailedUploadReports from '../notifications/FailedUploadReports.svelte';
     import { failedUploadReports, dismissFailedUploadReport } from '../modals/failed-uploads-store';
-    import { reviewFailedUploads } from '../../modules/transfers';
+    import { retryFailedUploadReport, reviewFailedUploads } from '../../modules/transfers';
     import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
     import { type TransferEvent } from '../notifications/notif-store';
     import { visibleActiveTransfers, visibleRecentEvents, standaloneResumableUploads as resumableUploads } from '../notifications/visible-history';
@@ -18,15 +18,17 @@
     import { pauseDownload, resumableDownloads } from '../../modules/resumable-downloads';
     import { cancelSingleUpload, cancelTransfersInDirection, cancelUploadFile, clearHistory, parseTransferKey } from '../../modules/notif-bell';
     import { isPhotoBackupActivity } from '../../modules/photo-backup/activity';
-    import { humanizeBackendError } from '../../modules/errors';
-    import { notify } from '../../modules/notifications';
     import { downloadRetryFor } from '../../modules/transfers';
-    import { shareFile } from '../../api';
+    import { shareSavedCopy } from '../../modules/share-sheet';
     import { downloadSharePaths, forgetDownloadSharePath } from './mobile-shell-store';
 
     /** How many transfers are in flight; more than one earns a way to stop the lot. */
     const visibleActive = visibleActiveTransfers;
-    const visibleRecent = $derived($visibleRecentEvents.filter((entry) => entry.kind === 'transfer' || entry.level === 'error' || entry.level === 'warning'));
+    // A batch where nothing arrived is told once, by the report that can act on it.
+    const reported = $derived(new Set($failedUploadReports.map((report) => `xfer:up:${report.activityId}`)));
+    const visibleRecent = $derived($visibleRecentEvents.filter((entry) => entry.kind === 'transfer'
+        ? !(entry.itemsDone === 0 && reported.has(entry.id))
+        : entry.level === 'error' || entry.level === 'warning'));
     const queued = $derived($uploadActivities.filter((entry) => entry.status === 'queued').sort((a, b) => a.addedAt - b.addedAt));
     const hasActive = $derived($resumableUploads.length + $resumableDownloads.length + queued.length > 0 || $visibleActive.length > 0);
     const inFlight = $derived($visibleActive.length + queued.length + $resumableUploads.filter((job) => job.status === 'uploading').length + $resumableDownloads.filter((job) => job.status === 'downloading').length);
@@ -92,17 +94,7 @@
     function shareFor(transferId: string): (() => void) | undefined {
         const path = $downloadSharePaths.get(transferId);
         if (!path) return undefined;
-        return () => {
-            void shareFile(path)
-                .then((result) => {
-                    if (!result.ok) {
-                        notify({ level: 'error', title: 'Could not share', body: humanizeBackendError(result.error) });
-                    }
-                })
-                .catch((error: unknown) => {
-                    notify({ level: 'error', title: 'Could not share', body: humanizeBackendError(error) });
-                });
-        };
+        return () => { void shareSavedCopy(path); };
     }
 </script>
 
@@ -116,7 +108,7 @@
             <p class="mobile-empty-body">Uploads and downloads show up here.</p>
         </div>
     {:else}
-        <FailedUploadReports variant="mobile" reports={$failedUploadReports} onReview={reviewFailedUploads} onDismiss={dismissFailedUploadReport} />
+        <FailedUploadReports variant="mobile" reports={$failedUploadReports} onReview={reviewFailedUploads} onRetry={retryFailedUploadReport} onDismiss={dismissFailedUploadReport} />
         {#if hasActive}
             <div class="transfers-section-head">
                 <h2 class="mobile-section-label">Active</h2>

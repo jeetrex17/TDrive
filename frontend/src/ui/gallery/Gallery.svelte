@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
     import ImageIcon from '@lucide/svelte/icons/image';
+    import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
     import { state as appState } from '../../state';
     import { isMobilePlatform } from '../../api';
     import { appActions } from '../../modules/app-actions';
@@ -161,16 +162,18 @@
         <div class="gallery-status" role="status">Loading photos…</div>
     {/if}
 {:else if $galleryView.status === 'error'}
-    <div class="gallery-empty" role="alert">
-        <div class="gallery-empty-title">Could not load photos.</div>
+    <div class="gallery-empty is-error" role="alert">
+        {#if mobile}<div class="gallery-empty-icon"><TriangleAlertIcon size={30} strokeWidth={2} aria-hidden="true" /></div>{/if}
+        <div class="gallery-empty-title">{mobile ? 'Could not load photos' : 'Could not load photos.'}</div>
         <div class="gallery-empty-sub">Check your connection and try again.</div>
         <div class="gallery-empty-actions"><button class="primary-btn" type="button" onclick={() => appActions().refreshFiles()}>Retry</button></div>
     </div>
 {:else if $galleryView.status === 'empty'}
     <div class="gallery-empty">
         <div class="gallery-empty-icon"><ImageIcon size={48} strokeWidth={1.5} aria-hidden="true" /></div>
-        <div class="gallery-empty-title">{mobile ? 'No photos in this drive.' : 'No photos yet'}</div>
+        <div class="gallery-empty-title">{mobile ? 'No photos yet' : 'No photos yet'}</div>
         {#if mobile}
+            <div class="gallery-empty-sub">Photos and videos in this drive show up here.</div>
             <div class="gallery-empty-actions"><button class="primary-btn" type="button" onclick={() => chooseFilesForCurrentFolder()}>Upload photos</button></div>
         {:else}
             <div class="gallery-empty-sub">Images you upload to this drive show up here.</div>

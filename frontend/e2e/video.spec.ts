@@ -149,6 +149,27 @@ test('plays a real file, and closing it releases the backend session', async ({ 
     await expect.poll(async () => (await mock.calls('CloseMedia')).length).toBeGreaterThan(0);
 });
 
+test('a phone can share or save the video it is playing', async ({ page }) => {
+    await serveFixture(page);
+    const mock = await bootTDrive(page, {
+        GetMediaStats: resolves({ playback: {}, thumbnails: {} }),
+        UpdateMediaPlayback: resolves(null),
+        GetFolderContents: resolves({ folders: [], files: [VIDEO_FILE] }),
+        OpenMedia: resolves(opened()),
+        ShareDriveFile: resolves({ result: { ok: true }, saved_path: '/tmp/Downloads/.shared/1/clip.mp4' }),
+        ShareFiles: resolves({ ok: true }),
+        DownloadFile: resolves({ result: { ok: true }, saved_path: '/tmp/clip.mp4' }),
+        Haptic: resolves(null),
+    }, { url: '/?mobile=ios' });
+    await openTheVideo(page);
+
+    const bar = page.locator('.video-topbar');
+    await bar.getByRole('button', { name: 'Share' }).click();
+    await expect.poll(async () => (await mock.calls('ShareFiles')).length).toBe(1);
+    await bar.getByRole('button', { name: 'Download' }).click();
+    await expect.poll(async () => (await mock.calls('DownloadFile')).map((call) => call.args[1])).toEqual([VIDEO_FILE.msg_id]);
+});
+
 test('the mounted playlist scrolls with hidden scrollbars', async ({ page }) => {
     await serveFixture(page);
     await page.addInitScript(() => localStorage.setItem('tdrive.video.auto-next.v1', 'false'));

@@ -1,6 +1,6 @@
 import { closeMedia, isMobilePlatform, setScreenProtect, onRuntimeEvent, openStream, type MediaOpenResult } from '../../api';
 import { formatBytes } from '../../utils';
-import { enqueueDownload } from '../transfers';
+import { enqueueDownload, shareFromDrive } from '../transfers';
 import { notify } from '../notifications';
 import { accessEncryptedResource } from '../encryption';
 import { acquireScreenProtection } from '../../ui/viewers/view-only-guards';
@@ -162,7 +162,7 @@ export async function openFileViewer(target: FileViewerTarget, sourceOpener?: ()
     } catch (error) {
         if (seq !== openSeq) return;
         syncScreenProtection(false);
-        setFileViewerError(sourceOpener ? toAppError(error, { source: 'backend' }).message : String(error || 'Could not open file'));
+        setFileViewerError(error ? toAppError(error, { source: 'backend' }).message : 'Could not open file');
     } finally {
         if (seq === openSeq) setFileViewerLoading(false);
     }
@@ -192,4 +192,9 @@ export function closeFileViewer(): void {
 export function downloadActiveFile(): void {
     if (!activeTarget || activeReadOnly || activeTarget.protected) return;
     enqueueDownload(activeTarget.id, activeTarget.name, activeTarget.size);
+}
+
+export function shareActiveFile(): void {
+    if (!activeTarget || activeReadOnly || activeTarget.protected) return;
+    void shareFromDrive(activeTarget.id, activeTarget.name, activeTarget.size);
 }

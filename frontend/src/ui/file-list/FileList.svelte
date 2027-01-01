@@ -331,6 +331,7 @@
 {#if $fileListView.kind === 'state'}
     <FileState
         kind={$fileListView.stateKind}
+        icon={$fileListView.icon}
         title={$fileListView.title}
         body={$fileListView.body ?? ''}
         actions={$fileListView.actions ?? []}
