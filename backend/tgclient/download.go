@@ -17,6 +17,11 @@ import (
 // serves. Offsets that are multiples of it satisfy every alignment rule.
 const downloadBlockBytes = int64(RangeReadMaxBytes)
 
+// IsRetryableRead extends transport recovery to idempotent download reads.
+func IsRetryableRead(err error) bool {
+	return IsTransientTransport(err) || IsRPCUnavailable(err)
+}
+
 // downloadBlockRetry bounds how long one block keeps retrying in place before
 // the transfer gives up. gotd needs up to its ping timeout to notice that a
 // pooled connection went quiet, so the backoff climbs past that before the
@@ -24,6 +29,7 @@ const downloadBlockBytes = int64(RangeReadMaxBytes)
 func downloadBlockRetry() FloodWaitRetryPolicy {
 	return FloodWaitRetryPolicy{
 		MaxRetries:          2,
+		IsTransient:         IsRetryableRead,
 		MaxWait:             30 * time.Second,
 		MaxTotalWait:        time.Minute,
 		MaxTransientRetries: 6,

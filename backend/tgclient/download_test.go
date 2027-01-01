@@ -209,3 +209,23 @@ func (b writerAtBuf) WriteAt(p []byte, off int64) (int, error) {
 	}
 	return copy(b[off:], p), nil
 }
+
+func TestDocumentDownloadRetriesRPCUnavailableOnlyOnRead(t *testing.T) {
+	unavailable := fmt.Errorf("invoke pool: %w", tgerr.New(-503, "Timeout"))
+	policy := DefaultWriteFloodWaitRetryPolicy()
+	policy.Sleep = func(context.Context, time.Duration) error {
+		t.Fatal("write policy retried an ambiguous response")
+		return nil
+	}
+	if err := policy.Do(t.Context(), func() error { return unavailable }); err != unavailable {
+		t.Fatalf("write returned %v, want original error", err)
+	}
+	src := newBlockSource(downloadBlockBytes)
+	src.failures[0] = []error{unavailable}
+	d, sleeps := src.download(t)
+	out := make([]byte, downloadBlockBytes)
+	err := d.parallel(t.Context(), writerAtBuf(out), 1)
+	if err != nil || len(*sleeps) != 1 || !bytes.Equal(out, src.data) {
+		t.Fatalf("read error = %v, retries = %d, want one retry and the full document", err, len(*sleeps))
+	}
+}
