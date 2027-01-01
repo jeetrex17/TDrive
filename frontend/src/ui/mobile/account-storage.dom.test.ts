@@ -11,6 +11,7 @@ vi.mock('../../api', () => ({
     getStorageUsed: mocks.getStorageUsed,
     getAppVersion: mocks.getAppVersion,
     isMobilePlatform: () => true,
+    isAndroidPlatform: () => false,
 }));
 vi.mock('../../modules/channels', () => ({ switchActiveChannel: vi.fn() }));
 vi.mock('../../modules/modals/encryption-settings', () => ({ openEncryptionSettingsModal: vi.fn() }));

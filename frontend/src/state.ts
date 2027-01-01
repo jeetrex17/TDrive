@@ -4,6 +4,7 @@ import type { FolderIndex } from './modules/folder-index';
 import type { ImportProgress } from './modules/import-progress';
 import type { DriveChannel, DriveKind, PendingJoin, RootFile } from './types';
 import type { FileCommandItem, FileDragState } from './ui/file-list/types';
+import { writable } from 'svelte/store';
 
 // Centralized state shared by the typed controllers and rendered surfaces.
 
@@ -43,6 +44,9 @@ export const idleTransferActivity: TransferActivity = Object.freeze({
     upload: false,
     download: false,
 });
+
+// Notify observers even while a transfer is preparing, before its first progress event.
+export const transferDirections = writable(idleTransferActivity);
 
 type DownloadQueueBase = {
     key: string;
@@ -210,6 +214,7 @@ export function setTransferDirectionActive(direction: TransferDirection, active:
     const current = state.transferActivity;
     if (current[direction] === active) return;
     state.transferActivity = Object.freeze({ ...current, [direction]: active });
+    transferDirections.set(state.transferActivity);
 }
 
 function normalizeFolderIndexDriveKey(driveKey: string | number | null | undefined): string | null {

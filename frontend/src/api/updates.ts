@@ -1,8 +1,10 @@
 import {
+    AndroidUpdateOnWifi as rawAndroidUpdateOnWifi,
     AppVersion as rawAppVersion,
     CancelUpdateDownload as rawCancelUpdateDownload,
     CheckForUpdate as rawCheckForUpdate,
     DownloadUpdate as rawDownloadUpdate,
+    DownloadUpdateOnWifi as rawDownloadUpdateOnWifi,
     GetUpdateState as rawGetUpdateState,
     InstallUpdateAndRestart as rawInstallUpdateAndRestart,
     OpenUpdatePage as rawOpenUpdatePage,
@@ -70,12 +72,27 @@ export async function getUpdateState(): Promise<UpdateSnapshot> {
     return normalizeUpdateSnapshot(await invokeBackend(rawGetUpdateState));
 }
 
+export async function androidUpdateOnWifi(): Promise<boolean> {
+    return (await invokeBackend(rawAndroidUpdateOnWifi)) === true;
+}
+
+export function onAndroidInstallResult(callback: (status: "cancelled" | "failed") => void): RuntimeUnsubscribe {
+    return onRuntimeEvent("android:UpdateInstall", (payload) => {
+        const { status } = asRecord(payload);
+        if (status === "cancelled" || status === "failed") callback(status);
+    });
+}
+
 export async function checkForUpdate(): Promise<UpdateSnapshot> {
     return normalizeUpdateSnapshot(await invokeBackend(rawCheckForUpdate));
 }
 
 export async function downloadUpdate(): Promise<void> {
     await invokeBackend(rawDownloadUpdate);
+}
+
+export async function downloadUpdateOnWifi(): Promise<void> {
+    await invokeBackend(rawDownloadUpdateOnWifi);
 }
 
 export async function cancelUpdateDownload(): Promise<void> {

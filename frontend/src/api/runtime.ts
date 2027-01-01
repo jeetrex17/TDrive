@@ -66,6 +66,7 @@ export interface RuntimeEventMap {
     native_media_state: [payload: unknown];
     encrypted_media_sessions_closed: [];
     "android:NetworkChanged": [payload: unknown];
+    "android:UpdateInstall": [payload: unknown];
     "android:BatteryChanged": [payload: unknown];
     "ios:NetworkChanged": [payload: unknown];
     "ios:BatteryChanged": [payload: unknown];

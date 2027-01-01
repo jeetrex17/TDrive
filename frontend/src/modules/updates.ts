@@ -12,12 +12,14 @@ import {
     getMountStatus,
     getUpdateState,
     installUpdateAndRestart,
+    isAndroidPlatform,
     isMobilePlatform,
     onRuntimeEvent,
     onUpdateState,
     openUpdatePage,
 } from '../api';
 import { state } from '../state';
+import { activateAndroidUpdates } from './android-updates';
 import { notify } from './notifications';
 import { backendErrorNotice, humanizeBackendError } from './errors';
 import { isVersionSkipped, type UpdateState } from '../ui/updates/update-model';
@@ -41,6 +43,7 @@ let firstCheckTimer: ReturnType<typeof setTimeout> | null = null;
 let intervalTimer: ReturnType<typeof setInterval> | null = null;
 let stopUpdateState: (() => void) | null = null;
 let stopOpenUpdates: (() => void) | null = null;
+let stopAndroidUpdates: (() => void) | null = null;
 let versionReady: Promise<void> | null = null;
 
 // Versions we've already acted on, so a phase that re-emits (or a failed
@@ -49,8 +52,14 @@ const announced = new Set<string>();
 const autoDownloaded = new Set<string>();
 
 export function activateUpdates(): () => void {
-    // Phones update through their app stores: no checks, panel, or toasts.
-    if (started || isMobilePlatform()) return teardownUpdates;
+    if (started) return teardownUpdates;
+    if (isMobilePlatform()) {
+        if (isAndroidPlatform()) {
+            started = true;
+            stopAndroidUpdates = activateAndroidUpdates();
+        }
+        return teardownUpdates;
+    }
     started = true;
 
     stopUpdateState = onUpdateState(applyState);
@@ -73,6 +82,8 @@ export function activateUpdates(): () => void {
 }
 
 export function teardownUpdates(): void {
+    stopAndroidUpdates?.();
+    stopAndroidUpdates = null;
     if (firstCheckTimer) clearTimeout(firstCheckTimer);
     if (intervalTimer) clearInterval(intervalTimer);
     stopUpdateState?.();
