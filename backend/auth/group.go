@@ -102,8 +102,23 @@ func CheckInvite(ctx context.Context, api *tg.Client, hash string) (InviteInfo, 
 	}
 }
 
+func importInvite(ctx context.Context, api *tg.Client, hash string) (tg.UpdatesClass, error) {
+	result, err := api.MessagesImportChatInvite(ctx, hash)
+	if err != nil {
+		return nil, err
+	}
+	switch joined := result.(type) {
+	case *tg.MessagesChatInviteJoinResultOk:
+		return joined.Updates, nil
+	case *tg.MessagesChatInviteJoinResultWebView:
+		return nil, fmt.Errorf("complete this invite in Telegram")
+	default:
+		return nil, fmt.Errorf("unexpected invite result %T", result)
+	}
+}
+
 func RequestJoin(ctx context.Context, api *tg.Client, hash string) error {
-	if _, err := api.MessagesImportChatInvite(ctx, hash); err != nil {
+	if _, err := importInvite(ctx, api, hash); err != nil {
 		msg := strings.ToUpper(err.Error())
 		if strings.Contains(msg, "INVITE_REQUEST_SENT") || strings.Contains(msg, "REQUEST_SENT") {
 			return nil
@@ -169,7 +184,7 @@ func ParseInviteHash(link string) (string, error) {
 // JoinByInvite accepts a parsed invite hash and returns the channel ID +
 // access hash of the joined channel.
 func JoinByInvite(ctx context.Context, api *tg.Client, hash string) (channelID, accessHash int64, err error) {
-	updates, err := api.MessagesImportChatInvite(ctx, hash)
+	updates, err := importInvite(ctx, api, hash)
 	if err != nil {
 		return 0, 0, fmt.Errorf("import invite: %w", err)
 	}

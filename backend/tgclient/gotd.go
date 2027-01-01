@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"runtime"
 	"slices"
 	"strings"
@@ -20,7 +21,6 @@ import (
 	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
-	"golang.org/x/sync/singleflight"
 )
 
 // Gotd is the production Client implementation. It keeps one long-lived gotd
@@ -36,27 +36,15 @@ type Gotd struct {
 	client       *telegram.Client
 	uploads      *uploadPool
 	uploadWindow uploadWindow
-
-	// mediaMu guards the per-data-center connections that carry file bytes:
-	// CDN invokers and upload.getFile pools. They belong to the run scope and
-	// are closed with it; poolRetryAt backs off a data center whose pool could
-	// not be dialed, and poolFlights lets concurrent first reads share a dial.
-	mediaMu     sync.Mutex
-	cdn         map[int]telegram.CloseInvoker
-	pools       map[int]telegram.CloseInvoker
-	poolRetryAt map[int]time.Time
-	poolFlights singleflight.Group
+	stalledFiles map[int]*tg.Client
 }
 
 // NewGotd constructs a Client that dispatches onto one shared connection built
 // from the given factory. In production wire this to auth.Connect.
 func NewGotd(connect func() (*telegram.Client, error)) *Gotd {
 	g := &Gotd{
-		connect:     connect,
-		cdn:         make(map[int]telegram.CloseInvoker),
-		pools:       make(map[int]telegram.CloseInvoker),
-		poolRetryAt: make(map[int]time.Time),
-		writes:      newWriteCoordinator(time.Now, sleepContext),
+		connect: connect,
+		writes:  newWriteCoordinator(time.Now, sleepContext),
 	}
 	g.conn = newLiveConn(g.scope)
 	return g
@@ -71,7 +59,6 @@ func (g *Gotd) scope(runCtx context.Context, ready func()) error {
 		return fmt.Errorf("tgclient: connect: %w", err)
 	}
 	return client.Run(runCtx, func(rctx context.Context) error {
-		defer g.closeMediaConns()
 		uploads := &uploadPool{open: client.Pool}
 		defer uploads.close()
 		g.mu.Lock()
@@ -80,6 +67,10 @@ func (g *Gotd) scope(runCtx context.Context, ready func()) error {
 		g.mu.Unlock()
 		ready()
 		<-rctx.Done()
+		g.mu.Lock()
+		g.client = nil
+		g.stalledFiles = nil
+		g.mu.Unlock()
 		return rctx.Err()
 	})
 }
@@ -95,7 +86,7 @@ func (g *Gotd) acquire(ctx context.Context) (*telegram.Client, error) {
 	client := g.client
 	g.mu.Unlock()
 	if client == nil {
-		return nil, fmt.Errorf("tgclient: client unavailable after connect")
+		return nil, fmt.Errorf("tgclient: connection scope ending: %w", net.ErrClosed)
 	}
 	return client, nil
 }
@@ -118,27 +109,7 @@ func (g *Gotd) runClient(ctx context.Context, fn func(ctx context.Context, clien
 
 // Close tears down the shared connection. Safe to call once at shutdown.
 func (g *Gotd) Close() {
-	g.closeMediaConns()
 	g.conn.Close()
-}
-
-// closeMediaConns drops every CDN invoker and getFile pool. They are dialed
-// again on demand by the next run scope.
-func (g *Gotd) closeMediaConns() {
-	g.mediaMu.Lock()
-	conns := make([]telegram.CloseInvoker, 0, len(g.cdn)+len(g.pools))
-	for _, conn := range g.cdn {
-		conns = append(conns, conn)
-	}
-	for _, pool := range g.pools {
-		conns = append(conns, pool)
-	}
-	g.cdn = make(map[int]telegram.CloseInvoker)
-	g.pools = make(map[int]telegram.CloseInvoker)
-	g.mediaMu.Unlock()
-	for _, conn := range conns {
-		_ = conn.Close()
-	}
 }
 
 func normalizeError(err error) error {
@@ -712,12 +683,14 @@ func (g *Gotd) DownloadFileThumbnail(ctx context.Context, peer InputPeer, msgID 
 			FileReference: doc.FileReference,
 			ThumbSize:     thumbType,
 		}
-		return g.downloadVia(ctx, client, doc, func(api *tg.Client) error {
-			if _, err := downloader.NewDownloader().Download(api, location).Stream(ctx, w); err != nil {
-				return fmt.Errorf("tgclient: download thumbnail: %w", err)
-			}
-			return nil
-		})
+		api, err := g.downloadAPI(ctx, client, doc.DCID)
+		if err != nil {
+			return err
+		}
+		if _, err := downloader.NewDownloader().Download(api, location).Stream(ctx, w); err != nil {
+			return fmt.Errorf("tgclient: download thumbnail: %w", err)
+		}
+		return nil
 	})
 }
 

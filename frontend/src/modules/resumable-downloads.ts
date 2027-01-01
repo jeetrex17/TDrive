@@ -30,7 +30,6 @@ let requestSequence = 0;
 const starting = new Set<string>();
 const busy = new Set<string>();
 const exporting = new Set<string>();
-const samples = new Map<string, { bytes: number; at: number; speed: number }>();
 
 function transferId(job: ResumableDownload): string {
     return `file:${job.channelId}:${job.logicalMsgId}`;
@@ -95,14 +94,32 @@ export async function acknowledgeCompletedDownload(channelId: number, jobId: str
     }
 }
 
+function mergeCheckpoint(job: ResumableDownload, previous?: ResumableDownload): ResumableDownload {
+    // A list or state snapshot may have been captured before a newer checkpoint.
+    if (job.status !== 'downloading' || previous?.status !== 'downloading' || previous.totalBytes !== job.totalBytes) return job;
+    return { ...job, verifiedBytes: Math.max(previous.verifiedBytes, job.verifiedBytes), speed: previous.speed };
+}
+
 function putJob(job: ResumableDownload): void {
-    if (job.channelId !== activeChannelId) return;
-    resumableDownloads.update((current) => {
-        const previous = current.find((entry) => entry.jobId === job.jobId);
-        const next = { ...job, speed: job.status === 'downloading' ? previous?.speed ?? 0 : 0 };
-        return [...current.filter((entry) => entry.jobId !== job.jobId), next];
-    });
+    const current = get(resumableDownloads);
+    const previous = current.find((entry) => entry.jobId === job.jobId);
+    resumableDownloads.set([...current.filter((entry) => entry.jobId !== job.jobId), mergeCheckpoint(job, previous)]);
     if (job.status === 'completed') void finishRecoveredDownload(job);
+}
+
+/** The queue spans drives. Time each dispatch once, after its Save dialog closes. */
+function trackQueuedStart() {
+    let last: { requestId: string; jobId: string } | undefined;
+    return (job: ResumableDownload) => {
+        const requestId = state.activeDownloadRequestId;
+        if (job.status !== 'downloading' || !requestId || !isQueuedInThisProcess(job)
+            || last?.requestId === requestId || last?.jobId === job.jobId) return;
+        const item = state.downloadQueue.find((entry) => entry.key === state.activeDownloadId);
+        if (item?.kind !== 'file' || item.state !== 'downloading'
+            || item.channelId !== job.channelId || item.id !== job.logicalMsgId) return;
+        last = { requestId, jobId: job.jobId };
+        pushTransferStart({ id: item.key, direction: 'down', name: item.name, total: job.totalBytes });
+    };
 }
 
 /** A late list result from another drive cannot replace the current drive. */
@@ -117,10 +134,8 @@ export async function refreshResumableDownloads(): Promise<void> {
         const jobs = await listResumableDownloads(channelId);
         if (request !== generation || channelId !== activeChannelId) return;
         const old = get(resumableDownloads);
-        resumableDownloads.set(jobs.filter((job) => job.channelId === channelId).map((job) => ({
-            ...job,
-            speed: job.status === 'downloading' ? old.find((entry) => entry.jobId === job.jobId)?.speed ?? 0 : 0,
-        })));
+        resumableDownloads.set(jobs.filter((job) => job.channelId === channelId)
+            .map((job) => mergeCheckpoint(job, old.find((entry) => entry.jobId === job.jobId))));
         for (const job of jobs) if (job.channelId === channelId && job.status === 'completed') void finishRecoveredDownload(job);
     } catch (error) {
         // A list failure must not erase the last confirmed checkpoint view.
@@ -128,38 +143,79 @@ export async function refreshResumableDownloads(): Promise<void> {
     }
 }
 
+type RateSample = { bytes: number; at: number };
+const RATE_WINDOW_SECONDS = 8;
+
+function rateSince(start: RateSample, bytes: number, now: number): number {
+    const elapsed = now - start.at;
+    return elapsed < 500 ? 0 : Math.max(0, bytes - start.bytes) * 1000 / elapsed;
+}
+
+/** Sample on the clock, since several durable checkpoints can arrive together. */
+function trackDownloadRates(): () => void {
+    const samples = new Map<string, RateSample[]>();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    function tick() {
+        const now = performance.now();
+        const current = get(resumableDownloads);
+        const next = current.map((job) => {
+            const history = samples.get(job.jobId);
+            if (!history) return job;
+            const window = [...history.slice(-RATE_WINDOW_SECONDS), { at: now, bytes: job.verifiedBytes }];
+            samples.set(job.jobId, window);
+            const speed = rateSince(window[0], job.verifiedBytes, now);
+            return speed === job.speed ? job : { ...job, speed };
+        });
+        if (next.some((job, index) => job !== current[index])) resumableDownloads.set(next);
+    }
+    const unsubscribeJobs = resumableDownloads.subscribe((jobs) => {
+        const running = jobs.filter((job) => job.status === 'downloading');
+        for (const id of samples.keys()) {
+            if (!running.some((job) => job.jobId === id)) samples.delete(id);
+        }
+        for (const job of running) {
+            if (!samples.has(job.jobId)) samples.set(job.jobId, [{ at: performance.now(), bytes: job.verifiedBytes }]);
+        }
+        if (samples.size && timer === undefined) timer = setInterval(tick, 1000);
+        if (!samples.size && timer !== undefined) {
+            clearInterval(timer);
+            timer = undefined;
+        }
+    });
+    const unsubscribeProgress = onRuntimeEvent('download_resume_progress', (rawId, rawBytes, rawTotal) => {
+        const verifiedBytes = Number(rawBytes);
+        const jobs = get(resumableDownloads);
+        const job = jobs.find((entry) => entry.jobId === rawId && entry.status === 'downloading');
+        if (!job || !Number.isSafeInteger(verifiedBytes) || Number(rawTotal) !== job.totalBytes
+            || verifiedBytes <= job.verifiedBytes || verifiedBytes > job.totalBytes) return;
+        const start = samples.get(job.jobId)?.[0];
+        const speed = start ? rateSince(start, verifiedBytes, performance.now()) : 0;
+        resumableDownloads.set(jobs.map((entry) => entry === job ? { ...entry, verifiedBytes, speed } : entry));
+    });
+    return () => {
+        unsubscribeProgress();
+        unsubscribeJobs();
+        clearInterval(timer);
+    };
+}
+
 export function activateResumableDownloads(): () => void {
     active = true;
+    const stopRates = trackDownloadRates();
+    const recordQueuedStart = trackQueuedStart();
     const unsubscribeDrive = sidebarState.subscribe(({ activeChannelId: next }) => {
         if (next === activeChannelId) return;
         activeChannelId = next;
         resumableDownloads.set([]);
-        samples.clear();
         void refreshResumableDownloads();
     });
     const unsubscribeChanged = onRuntimeEvent('resumable_download_changed', (payload) => {
         const job = normalizeResumableDownload(payload);
-        if (!job || job.channelId !== activeChannelId) return;
+        if (!job) return;
+        recordQueuedStart(job);
+        if (job.channelId !== activeChannelId) return;
         generation += 1;
         putJob(job);
-    });
-    const unsubscribeProgress = onRuntimeEvent('download_resume_progress', (rawId, rawBytes, rawTotal) => {
-        const jobId = String(rawId ?? '');
-        const verifiedBytes = Number(rawBytes);
-        const totalBytes = Number(rawTotal);
-        if (!jobId || !Number.isFinite(verifiedBytes) || verifiedBytes < 0
-            || !Number.isFinite(totalBytes) || totalBytes < 0) return;
-        const now = performance.now();
-        const previous = samples.get(jobId);
-        const elapsed = previous ? (now - previous.at) / 1000 : 0;
-        const rate = elapsed > 0 && elapsed < 15 && verifiedBytes >= (previous?.bytes ?? 0)
-            ? (verifiedBytes - (previous?.bytes ?? 0)) / elapsed
-            : 0;
-        const speed = rate > 0 ? (previous?.speed ? previous.speed * 0.7 + rate * 0.3 : rate) : 0;
-        samples.set(jobId, { bytes: verifiedBytes, at: now, speed });
-        resumableDownloads.update((jobs) => jobs.map((job) => job.jobId === jobId && job.status === 'downloading'
-            ? { ...job, verifiedBytes: Math.min(totalBytes, verifiedBytes), totalBytes, speed }
-            : job));
     });
     let nativeConnected: boolean | null = null;
     let waking = false;
@@ -209,7 +265,7 @@ export function activateResumableDownloads(): () => void {
         activeChannelId = null;
         unsubscribeDrive();
         unsubscribeChanged();
-        unsubscribeProgress();
+        stopRates();
         unsubscribeAndroidNetwork();
         unsubscribeIOSNetwork();
         window.removeEventListener('online', browserOnline);
@@ -219,7 +275,6 @@ export function activateResumableDownloads(): () => void {
         resumableDownloads.set([]);
         starting.clear();
         busy.clear();
-        samples.clear();
     };
 }
 

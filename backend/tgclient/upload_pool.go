@@ -17,8 +17,8 @@ const (
 	pipelinedPartSize = uploader.MaximumPartSize / 2
 )
 
-// gotd sends small files serially. For known big files, use smaller parts
-// only when they fit Telegram's part budget. Never change size mid-upload.
+// For known big files, use smaller parts only when they fit Telegram's
+// part budget. Never change size mid-upload.
 func uploadPartSize(total int64) int {
 	if total > constant.UploadMaxSmallSize && total <= constant.UploadMaxParts*pipelinedPartSize {
 		return pipelinedPartSize

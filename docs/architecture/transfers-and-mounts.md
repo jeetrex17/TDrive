@@ -281,6 +281,40 @@ skipping a block; missing or damaged blocks are fetched again. Telegram range
 reads stay bounded to 1 MiB requests, so an interrupted document does not have
 to restart from its first byte.
 
+The [range workers](../../backend/services/file/download_reader.go) claim one
+missing block at a time, up to four concurrent reads per job. Each read uses
+the shared background budget to preserve capacity for playback. Workers share
+a checkpoint after every four completed blocks and flush any remainder on
+success. The journal records only synced blocks, even when they arrive out of
+order. The Activity panel estimates speed from confirmed bytes over the last
+eight seconds, including time spent waiting for Telegram.
+
+The [Telegram adapter](../../backend/tgclient/gotd_route.go) asks gotd's
+`FileDC` for the document's data center. The default engine allows four
+connections with one request per connection. gotd reuses pools within the
+current client run, follows file migrations and selects media addresses when
+Telegram advertises them for that data center. Otherwise it uses regular
+addresses. For pools that connect lazily, a failed media dial can use the
+remaining connection deadline to try a regular address in the same data
+center. This fallback happens before sending the file request. If a pooled
+file read stalls for a minute and the caller is still waiting, TDrive retries
+the read on the primary connection and bypasses that pool for the rest of
+the client run. A cancellation or Telegram error does not trigger this retry.
+
+CDN redirects use a separate transport. TDrive compares the returned bytes
+with chunks verified against hashes from Telegram's primary API, including
+when a read covers only part of a chunk. Uploads retain their own pool on
+the home data center.
+
+When Telegram returns `FLOOD_WAIT`, the [download window](../../backend/services/file/download_window.go)
+pauses new reads for that job until the latest requested deadline. Overlapping
+waits halve concurrency once, down to one read. Each successful round then
+adds one worker until the original limit is restored. The same cooldown
+applies to `FLOOD_PREMIUM_WAIT`. Range diagnostics retain the wait type and
+count received bytes separately from requested bytes. A temporary Telegram
+`-503` response uses the bounded read retry budget for the affected lookup
+or block. Upload retry rules are unchanged.
+
 Schema bootstrap creates the persistent gallery epoch before the file service
 is constructed, even when personal-drive migration has not created `files` yet.
 The download journal uses that epoch as its namespace, so a first-session

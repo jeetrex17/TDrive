@@ -1,8 +1,13 @@
 package auth
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/gotd/td/bin"
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 func TestParseInviteHashAccepts(t *testing.T) {
@@ -74,5 +79,38 @@ func TestParseInviteHashTakesPrefixBeforeSlash(t *testing.T) {
 	}
 	if got != "abc" {
 		t.Fatalf("got %q, want abc", got)
+	}
+}
+
+func TestInviteJoinResult(t *testing.T) {
+	t.Parallel()
+	var result tg.MessagesChatInviteJoinResultClass = &tg.MessagesChatInviteJoinResultOk{
+		Updates: &tg.Updates{Chats: []tg.ChatClass{&tg.Channel{ID: 24, AccessHash: 37}}},
+	}
+	var responseErr error
+	api := tg.NewClient(driveDialogInvoker(func(ctx context.Context, req bin.Encoder, out bin.Decoder) error {
+		if _, ok := req.(*tg.MessagesImportChatInviteRequest); !ok {
+			t.Fatalf("unexpected RPC %T", req)
+		}
+		out.(*tg.MessagesChatInviteJoinResultBox).ChatInviteJoinResult = result
+		return responseErr
+	}))
+	id, hash, err := JoinByInvite(t.Context(), api, "test")
+	if err != nil || id != 24 || hash != 37 {
+		t.Fatalf("join = %d, %d, %v", id, hash, err)
+	}
+	if err := RequestJoin(t.Context(), api, "test"); err != nil {
+		t.Fatal(err)
+	}
+	result = &tg.MessagesChatInviteJoinResultWebView{}
+	if _, _, err := JoinByInvite(t.Context(), api, "test"); err == nil {
+		t.Error("web view reported a joined channel")
+	}
+	if err := RequestJoin(t.Context(), api, "test"); err == nil {
+		t.Error("web view reported a submitted request")
+	}
+	responseErr = tgerr.New(400, "INVITE_REQUEST_SENT")
+	if err := RequestJoin(t.Context(), api, "test"); err != nil {
+		t.Fatal(err)
 	}
 }

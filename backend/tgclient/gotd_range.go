@@ -94,19 +94,17 @@ func (g *Gotd) ReadDocumentRange(ctx context.Context, ref DocumentRef, offset in
 	// which includes the FILE_MIGRATE hop to the file's data center.
 	started := time.Now()
 	var clientWait time.Duration
-	defer func() {
-		slog.Debug("tgclient: range read",
-			"offset", offset, "bytes", len(dst),
-			"client_wait", clientWait, "total", time.Since(started))
-	}()
-
 	var n int
+	var waitType string
 	err := g.runClient(ctx, func(ctx context.Context, client *telegram.Client) error {
 		clientWait = time.Since(started)
 		read, err := g.readDocumentRange(ctx, client, ref, offset, dst)
-		n = read
+		n, waitType = read, readWaitType(err)
 		return err
 	})
+	slog.Debug("tgclient: range read", "dc", ref.DCID,
+		"offset", offset, "bytes", len(dst), "received", n, "wait_type", waitType,
+		"client_wait", clientWait, "total", time.Since(started))
 	return n, err
 }
 
@@ -123,22 +121,18 @@ func documentRefFromTG(peer InputPeer, msgID int64, doc *tg.Document, name strin
 	}
 }
 
-// readDocumentRange reads one block over the pool for the document's data
-// center. Should that data center turn out to be wrong, the primary connection
-// repeats the read and follows Telegram's redirect.
-func (g *Gotd) readDocumentRange(ctx context.Context, client *telegram.Client, ref DocumentRef, offset int64, dst []byte) (int, error) {
+func (g *Gotd) readDocumentRange(ctx context.Context, client downloadClient, ref DocumentRef, offset int64, dst []byte) (int, error) {
 	if len(ref.InlineBytes) > 0 {
 		return readInlinePhoto(ctx, ref, offset, dst)
 	}
-	api, pooled := g.fileAPI(ctx, client, ref.DCID)
-	n, err := g.readDocumentRangeVia(ctx, client, api, ref, offset, dst)
-	if pooled && isFileMigrate(err) {
-		return g.readDocumentRangeVia(ctx, client, client.API(), ref, offset, dst)
+	api, err := g.downloadAPI(ctx, client, ref.DCID)
+	if err != nil {
+		return 0, err
 	}
-	return n, err
+	return g.readDocumentRangeVia(ctx, client, api, ref, offset, dst)
 }
 
-func (g *Gotd) readDocumentRangeVia(ctx context.Context, client *telegram.Client, api *tg.Client, ref DocumentRef, offset int64, dst []byte) (int, error) {
+func (g *Gotd) readDocumentRangeVia(ctx context.Context, client downloadClient, api *tg.Client, ref DocumentRef, offset int64, dst []byte) (int, error) {
 	limit := roundedTelegramLimit(len(dst))
 	var location tg.InputFileLocationClass = &tg.InputDocumentFileLocation{
 		ID: ref.DocumentID, AccessHash: ref.AccessHash, FileReference: ref.FileReference,
@@ -157,8 +151,6 @@ func (g *Gotd) readDocumentRangeVia(ctx context.Context, client *telegram.Client
 	req.SetPrecise(true)
 	req.SetCDNSupported(true)
 
-	// The primary connection (client.API()) is backed by invokeDirect, so
-	// gotd follows FILE_MIGRATE on it; a pool invokes on its data center only.
 	result, err := api.UploadGetFile(ctx, req)
 	if err != nil {
 		return 0, err
@@ -173,12 +165,19 @@ func (g *Gotd) readDocumentRangeVia(ctx context.Context, client *telegram.Client
 	}
 }
 
-func (g *Gotd) readCDNDocumentRange(ctx context.Context, client *telegram.Client, redirect *tg.UploadFileCDNRedirect, offset int64, limit int, dst []byte) (int, error) {
-	cdn, err := g.cdnClient(ctx, client, redirect.DCID)
+func (g *Gotd) readCDNDocumentRange(ctx context.Context, client downloadClient, redirect *tg.UploadFileCDNRedirect, offset int64, limit int, dst []byte) (int, error) {
+	// A CDN redirect is separate from a media-only file pool. The handle
+	// borrows a cached CDN connection for this read, including verification.
+	handle, err := client.CDN(ctx, redirect.DCID, 2)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("tgclient: cdn dc %d: %w", redirect.DCID, err)
 	}
-
+	defer func() {
+		if err := handle.Close(); err != nil {
+			slog.Warn("tgclient: release CDN handle", "dc", redirect.DCID, "error", err)
+		}
+	}()
+	cdn := tg.NewClient(handle)
 	plain, err := g.readCDNPlain(ctx, client, cdn, redirect, offset, limit)
 	if err != nil {
 		return 0, err
@@ -189,7 +188,7 @@ func (g *Gotd) readCDNDocumentRange(ctx context.Context, client *telegram.Client
 	return copyRequestedRange(dst, plain)
 }
 
-func (g *Gotd) readCDNPlain(ctx context.Context, client *telegram.Client, cdn *tg.Client, redirect *tg.UploadFileCDNRedirect, offset int64, limit int) ([]byte, error) {
+func (g *Gotd) readCDNPlain(ctx context.Context, client downloadClient, cdn *tg.Client, redirect *tg.UploadFileCDNRedirect, offset int64, limit int) ([]byte, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		result, err := cdn.UploadGetCDNFile(ctx, &tg.UploadGetCDNFileRequest{
 			FileToken: redirect.FileToken,
@@ -219,35 +218,12 @@ func (g *Gotd) readCDNPlain(ctx context.Context, client *telegram.Client, cdn *t
 	return nil, fmt.Errorf("tgclient: cdn range read failed")
 }
 
-func (g *Gotd) cdnClient(ctx context.Context, client *telegram.Client, dcID int) (*tg.Client, error) {
-	g.mediaMu.Lock()
-	if invoker, ok := g.cdn[dcID]; ok {
-		g.mediaMu.Unlock()
-		return tg.NewClient(invoker), nil
-	}
-	g.mediaMu.Unlock()
-
-	invoker, err := client.MediaOnly(ctx, dcID, 2)
-	if err != nil {
-		return nil, fmt.Errorf("tgclient: cdn dc %d: %w", dcID, err)
-	}
-
-	g.mediaMu.Lock()
-	if existing, ok := g.cdn[dcID]; ok {
-		g.mediaMu.Unlock()
-		_ = invoker.Close()
-		return tg.NewClient(existing), nil
-	}
-	g.cdn[dcID] = invoker
-	g.mediaMu.Unlock()
-	return tg.NewClient(invoker), nil
-}
-
-func (g *Gotd) verifyCDNRange(ctx context.Context, client *telegram.Client, cdn *tg.Client, redirect *tg.UploadFileCDNRedirect, offset int64, data []byte) error {
+func (g *Gotd) verifyCDNRange(ctx context.Context, client downloadClient, cdn *tg.Client, redirect *tg.UploadFileCDNRedirect, offset int64, data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
-	hashes, err := cdn.UploadGetCDNFileHashes(ctx, &tg.UploadGetCDNFileHashesRequest{
+	// Get trusted hashes from Telegram independently of the CDN bytes.
+	hashes, err := client.API().UploadGetCDNFileHashes(ctx, &tg.UploadGetCDNFileHashesRequest{
 		FileToken: redirect.FileToken,
 		Offset:    offset,
 	})
@@ -305,9 +281,11 @@ func verifyFileHashes(offset int64, data []byte, hashes []tg.FileHash, fetch fun
 			return fmt.Errorf("hash mismatch at %d", hashStart)
 		}
 
-		verifyEnd := hashEnd
-		if verifyEnd > end {
-			verifyEnd = end
+		// For a partial request, chunk came from a second CDN read. Only
+		// publish bytes that match the part of that chunk we verified.
+		verifyEnd := min(hashEnd, end)
+		if !slices.Equal(data[pos-offset:verifyEnd-offset], chunk[pos-hashStart:verifyEnd-hashStart]) {
+			return fmt.Errorf("inconsistent CDN bytes at %d", pos)
 		}
 		pos = verifyEnd
 		if pos == end {

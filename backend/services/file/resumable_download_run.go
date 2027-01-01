@@ -12,14 +12,11 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	tdcrypto "TDrive/backend/crypto"
 	"TDrive/backend/projection"
 	"TDrive/backend/tgclient"
-	"golang.org/x/sync/errgroup"
 )
 
 var errDownloadSourceChanged = errors.New("download source changed")
@@ -131,7 +128,7 @@ func (s *Service) runResumableDownload(ctx context.Context, job downloadJob) Dow
 		status = downloadWaitingUnlock
 	case errors.Is(err, errDownloadDestinationChanged):
 		status = downloadNeedsDestination
-	case tgclient.IsTransientTransport(err):
+	case tgclient.IsRetryableRead(err):
 		status = downloadWaitingNetwork
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		// gotd can cancel its own connection scope while the caller remains
@@ -216,85 +213,17 @@ func (s *Service) transferResumableDownload(ctx context.Context, job *downloadJo
 		if err := s.setDownloadStatus(ctx, job, downloadDownloading, "", verified); err != nil {
 			return verified, err
 		}
-		refs := make([]tgclient.DocumentRef, len(messages))
-		for i, message := range messages {
-			ref, err := ranges.ResolveDocument(ctx, peer, message)
-			if err != nil {
-				return verified, fmt.Errorf("resolve download part %d: %w", i, err)
-			}
-			if ref.Size != downloadPartSize(job.File, i) {
-				return verified, errDownloadSourceChanged
-			}
-			refs[i] = ref
+		reader := downloadReader{client: ranges, peer: peer, retry: s.sendRetryPolicy()}
+		reader.retry.IsTransient = tgclient.IsRetryableRead
+		if err := reader.resolve(ctx, job, messages); err != nil {
+			return verified, err
 		}
-		var refMu sync.Mutex
-		var done atomic.Int64
-		done.Store(verified)
-		var next atomic.Int64
-		group, groupCtx := errgroup.WithContext(ctx)
-		concurrency := s.downloadConcurrency
-		if concurrency <= 0 {
-			concurrency = 3
+		checkpoint := downloadCheckpoint{service: s, job: job, stage: stage, verified: verified}
+		err = reader.transfer(ctx, pending, s.downloadConcurrency, &checkpoint)
+		verified = checkpoint.verified
+		if err != nil {
+			return verified, err
 		}
-		for range min(concurrency, len(pending)) {
-			group.Go(func() error {
-				buf := make([]byte, tgclient.RangeReadMaxBytes)
-				for {
-					const checkpointBlocks = 8
-					first := int(next.Add(checkpointBlocks) - checkpointBlocks)
-					if first >= len(pending) {
-						return nil
-					}
-					batch := pending[first:min(first+checkpointBlocks, len(pending))]
-					hashes := make([]string, 0, len(batch))
-					var batchBytes int64
-					for _, block := range batch {
-						refMu.Lock()
-						ref := refs[block.part]
-						refMu.Unlock()
-						data := buf[:block.length]
-						if err := s.readDownloadBlock(groupCtx, ranges, &ref, peer, block.remote, data); err != nil {
-							return err
-						}
-						refMu.Lock()
-						refs[block.part] = ref
-						refMu.Unlock()
-						if n, err := stage.WriteAt(data, block.local); err != nil {
-							return fmt.Errorf("write partial download: %w", err)
-						} else if n != len(data) {
-							return io.ErrShortWrite
-						}
-						checksum := sha256.Sum256(data)
-						hashes = append(hashes, hex.EncodeToString(checksum[:]))
-						batchBytes += int64(block.length)
-					}
-					if err := stage.Sync(); err != nil {
-						return fmt.Errorf("sync partial download: %w", err)
-					}
-					tx, err := s.DB.BeginTx(groupCtx, nil)
-					if err != nil {
-						return fmt.Errorf("begin download checkpoint: %w", err)
-					}
-					for i, block := range batch {
-						if _, err := tx.ExecContext(groupCtx, `INSERT OR REPLACE INTO resumable_download_blocks
-							(job_id, part_index, block_index, byte_count, sha256) VALUES (?, ?, ?, ?, ?)`,
-							job.ID, block.part, block.index, block.length, hashes[i]); err != nil {
-							_ = tx.Rollback()
-							return fmt.Errorf("save downloaded block: %w", err)
-						}
-					}
-					if err := tx.Commit(); err != nil {
-						return fmt.Errorf("commit download checkpoint: %w", err)
-					}
-					count := min(done.Add(batchBytes), job.File.StoredSize)
-					s.emitEvent("download_resume_progress", job.ID, count, job.File.StoredSize)
-				}
-			})
-		}
-		if err := group.Wait(); err != nil {
-			return done.Load(), err
-		}
-		verified = done.Load()
 	}
 	if err := ctx.Err(); err != nil {
 		return verified, err
@@ -433,30 +362,6 @@ func (s *Service) validDownloadBlocks(ctx context.Context, jobID string, stage *
 		}
 	}
 	return valid, nil
-}
-
-func (s *Service) readDownloadBlock(ctx context.Context, client tgclient.RangeClient, ref *tgclient.DocumentRef, peer tgclient.InputPeer, offset int64, dst []byte) error {
-	return s.sendRetryPolicy().Do(ctx, func() error {
-		n, err := client.ReadDocumentRange(ctx, *ref, offset, dst)
-		if tgclient.IsFileReferenceError(err) {
-			fresh, resolveErr := client.ResolveDocument(ctx, peer, ref.MsgID)
-			if resolveErr != nil {
-				return resolveErr
-			}
-			if fresh.Size != ref.Size || fresh.DocumentID != ref.DocumentID {
-				return errDownloadSourceChanged
-			}
-			*ref = fresh
-			n, err = client.ReadDocumentRange(ctx, *ref, offset, dst)
-		}
-		if err != nil {
-			return err
-		}
-		if n != len(dst) {
-			return io.ErrUnexpectedEOF
-		}
-		return nil
-	})
 }
 
 func (s *Service) publishResumableDownload(ctx context.Context, job *downloadJob, stage *os.File, verified int64) error {

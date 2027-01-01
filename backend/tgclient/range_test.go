@@ -162,3 +162,19 @@ func hashFor(offset int64, limit int, data []byte) tg.FileHash {
 		Hash:   sum[:],
 	}
 }
+
+func TestVerifyFileHashesRejectsInconsistentPartialRead(t *testing.T) {
+	t.Parallel()
+	full := []byte("abcdefgh")
+	hash := hashFor(0, len(full), full)
+	for _, tc := range []struct {
+		offset int64
+		read   string
+	}{{0, "abX"}, {4, "Xfgh"}, {2, "cX"}} {
+		err := verifyFileHashes(tc.offset, []byte(tc.read), []tg.FileHash{hash},
+			func(tg.FileHash) ([]byte, error) { return full, nil })
+		if err == nil {
+			t.Fatalf("accepted inconsistent partial read at %d", tc.offset)
+		}
+	}
+}

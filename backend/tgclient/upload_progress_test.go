@@ -15,24 +15,30 @@ import (
 // Hold back Telegram's response while gotd reads ahead. Closing replies
 // accepts all remaining requests.
 type gatedPartClient struct {
-	replies chan bool
+	replies       chan bool
+	acceptedBytes int
 }
 
-func (c gatedPartClient) reply(ctx context.Context) (bool, error) {
+func (c *gatedPartClient) reply(ctx context.Context, size int) (bool, error) {
 	select {
 	case <-ctx.Done():
 		return false, ctx.Err()
 	case accepted, ok := <-c.replies:
+		// gotd may send the short tail before the first full part, even
+		// for small files. Record the single explicitly accepted request.
+		if ok && accepted {
+			c.acceptedBytes = size
+		}
 		return accepted || !ok, nil
 	}
 }
 
-func (c gatedPartClient) UploadSaveFilePart(ctx context.Context, _ *tg.UploadSaveFilePartRequest) (bool, error) {
-	return c.reply(ctx)
+func (c *gatedPartClient) UploadSaveFilePart(ctx context.Context, req *tg.UploadSaveFilePartRequest) (bool, error) {
+	return c.reply(ctx, len(req.Bytes))
 }
 
-func (c gatedPartClient) UploadSaveBigFilePart(ctx context.Context, _ *tg.UploadSaveBigFilePartRequest) (bool, error) {
-	return c.reply(ctx)
+func (c *gatedPartClient) UploadSaveBigFilePart(ctx context.Context, req *tg.UploadSaveBigFilePartRequest) (bool, error) {
+	return c.reply(ctx, len(req.Bytes))
 }
 
 func TestUploadBodyProgressWaitsForPartAcceptance(t *testing.T) {
@@ -50,7 +56,7 @@ func TestUploadBodyProgressWaitsForPartAcceptance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				client := gatedPartClient{replies: make(chan bool)}
+				client := &gatedPartClient{replies: make(chan bool)}
 				u := uploader.NewUploader(client).WithPartSize(tc.part).WithThreads(UploadThreads)
 				src := bytes.NewReader(make([]byte, tc.size))
 				var last int64
@@ -73,8 +79,8 @@ func TestUploadBodyProgressWaitsForPartAcceptance(t *testing.T) {
 				}
 				client.replies <- true
 				synctest.Wait()
-				if last != int64(tc.part) {
-					t.Errorf("reported %d after one accepted part, want %d", last, tc.part)
+				if last <= 0 || last != int64(client.acceptedBytes) {
+					t.Errorf("reported %d after one accepted part, want %d", last, client.acceptedBytes)
 				}
 				close(client.replies)
 				if err := <-done; err != nil || last != tc.size {
@@ -106,7 +112,7 @@ func TestUploadBodyProgressCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		u := uploader.NewUploader(gatedPartClient{replies: make(chan bool)})
+		u := uploader.NewUploader(&gatedPartClient{replies: make(chan bool)})
 		done := make(chan error, 1)
 		go func() {
 			_, err := uploadBody(ctx, u, bytes.NewReader([]byte("body")), "body", 4, func(sent, _ int64) {
