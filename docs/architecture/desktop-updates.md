@@ -1,10 +1,11 @@
-# Desktop update verification and recovery
+# Desktop and Android update verification
 
 Desktop updates authenticate a checksum manifest, validate the selected payload,
 and replace the running installation while retaining a previous copy. The
 [updater service](../../backend/updater/service.go) owns release state;
 [UpdateService](../../internal/app/updates.go) connects it to native players, restart and
-startup cleanup. Mobile stores own the mobile update path.
+startup cleanup. [Android releases](#android-installation) share the verified
+download path and use the system package installer. iOS leaves GitHub updates off.
 
 Windows processes with package identity, including sideloaded MSIX packages,
 also leave the GitHub updater disabled. The Updates panel directs these installs
@@ -28,11 +29,12 @@ so similarly named CLI archives cannot be selected as desktop payloads.
 | macOS arm64 | `TDrive-TAG-macos-arm64.zip` |
 | Windows amd64 | `TDrive-TAG-windows-amd64.zip` |
 | Linux amd64 | `TDrive-TAG-x86_64.AppImage` |
+| Android arm64 | `TDrive-TAG-android-arm64.apk` |
 
 Linux also accepts the older `TDrive-TAG-linux-amd64.AppImage` name when the new
 name is absent. Unsupported platforms and missing assets leave the release
-visible with a manual-install hint. Automatic installation also needs a writable
-installation parent and an available private update cache.
+visible with a manual-install hint. Installation needs a private update cache.
+Desktop also requires a writable installation parent.
 
 ```mermaid
 flowchart TD
@@ -110,7 +112,35 @@ This diagram shows the main path. Checks are also allowed from `up_to_date`,
 `ErrorStage = check`. State notifications are queued in order. Error fields are
 separate from phase, so a transient check failure can coexist with a ready payload.
 
-## Platform installation contracts
+## Android installation
+
+Only the signed GitHub release variant enables `GITHUB_UPDATES` and merges
+the [installer permission and private receiver](../../build/android/app/src/github/AndroidManifest.xml).
+The [dashboard controller](../../frontend/src/modules/android-updates.ts) checks
+on launch and resume when the last successful check is at least a day old.
+Failed checks retry after 30 minutes while the dashboard remains active.
+Account → About also supports explicit checks. A stored pending version is
+only a display hint. A new process checks the signed manifest again before
+offering installation.
+
+Automatic downloads are opt-in and default to unmetered Wi-Fi. The host
+checks connectivity before a Wi-Fi download and once a second during it,
+including while WebView callbacks are suspended. Losing Wi-Fi cancels that
+download and discards the partial file. Explicit downloads can use the current
+connection. Android can suspend or terminate the app in the background.
+
+The app requires a private `getFilesDir()/TDrive/updates` cache. Go checks for
+active uploads, downloads and photo backup, revalidates the ready APK, then
+passes its path and the authenticated digest directly to the
+[native installer](../../build/android/app/src/main/java/com/wails/app/AndroidUpdateInstaller.java).
+It checks the package ID, current signing certificate, version name and higher
+version code, then hashes the bytes written to the system installation session.
+Android handles confirmation and replacement. The Go state returns to `ready`
+after verification, so a permission prompt or cancelled installation permits a
+retry. Startup prunes installed versions. The desktop swap, relaunch and
+rollback cleanup below never run on Android.
+
+## Desktop installation contracts
 
 Installers stage beside the target so final renames stay on its filesystem.
 The shared [`swapPaths`](../../backend/updater/install.go) first removes an older

@@ -145,6 +145,21 @@ wails3 task android:run:device
 wails3 task android:package ARCH=arm64
 ```
 
+#### GitHub APK updates
+
+The [release workflow](../.github/workflows/release.yml) stamps the stable tag
+into Go and derives the APK version code with `scripts/android-version-code.sh`.
+With `ANDROID_REQUIRE_RELEASE_SIGNING=true`, the standard release variant
+includes the package installer permission and enables GitHub updates. Debug and
+ordinary local test builds omit the permission. Keep the same
+release signing certificate for upgrades.
+
+For an upgrade check, use two signed ARM64 builds on a disposable device.
+Confirm that denying the installation prompt leaves the old version usable,
+then retry, approve and check the new version under **Account → About**.
+The [update guide](../docs/architecture/desktop-updates.md#android-installation)
+describes download verification and the permission flow.
+
 ### iOS
 
 Use macOS with full Xcode and the iOS SDK installed. TDrive targets iOS 16 or newer.
