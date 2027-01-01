@@ -1,27 +1,12 @@
 package tgclient
 
-import (
-	"errors"
-	"testing"
+import "testing"
 
-	"github.com/gotd/td/tgerr"
-)
-
-func TestIsFileMigrateRecognizesOnlyTheRedirect(t *testing.T) {
+func TestFileTransportBudget(t *testing.T) {
 	t.Parallel()
-
-	if !isFileMigrate(tgerr.New(303, "FILE_MIGRATE_4")) {
-		t.Fatal("FILE_MIGRATE_4 was not recognized as a redirect")
-	}
-	for _, err := range []error{
-		tgerr.New(420, "FLOOD_WAIT_30"),
-		tgerr.New(400, "FILE_REFERENCE_EXPIRED"),
-		errors.New("engine forcibly closed"),
-		nil,
-	} {
-		if isFileMigrate(err) {
-			t.Fatalf("%v was mistaken for a redirect", err)
-		}
+	opts := TransportOptions(nil)
+	if opts.FileDCRegularOnly || opts.FilePoolSize != 4 || opts.FileConnRequests != 1 || opts.FilePoolSize*int64(opts.FileConnRequests) != DefaultDownloadThreads {
+		t.Fatalf("file transport: regular only %t, %d connections x %d requests", opts.FileDCRegularOnly, opts.FilePoolSize, opts.FileConnRequests)
 	}
 }
 

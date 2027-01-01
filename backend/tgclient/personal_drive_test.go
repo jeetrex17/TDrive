@@ -43,8 +43,9 @@ type dialogChannel struct {
 	photoID     int64
 }
 
-func dialogsPage(rows ...dialogChannel) tg.MessagesDialogsClass {
-	result := &tg.MessagesDialogsSlice{Count: len(rows)}
+// Count is the total number of dialogs across all pages in the folder.
+func dialogsPage(total int, rows ...dialogChannel) tg.MessagesDialogsClass {
+	result := &tg.MessagesDialogsSlice{Count: total}
 	for _, row := range rows {
 		peer := &tg.PeerChannel{ChannelID: row.id}
 		var photo tg.ChatPhotoClass = &tg.ChatPhotoEmpty{}
@@ -81,19 +82,17 @@ func dialogsPage(rows ...dialogChannel) tg.MessagesDialogsClass {
 
 func TestCollectJoinedBroadcastChannelsIncludesArchivedNonOwnersAndProtection(t *testing.T) {
 	main := &scriptedDialogsQuery{responses: []tg.MessagesDialogsClass{
-		dialogsPage(
+		dialogsPage(2,
 			dialogChannel{id: 101, title: "Joined public", broadcast: true, username: "public"},
 			dialogChannel{id: 102, title: "Group", megagroup: true},
 		),
-		&tg.MessagesDialogsSlice{},
 	}}
 	archive := &scriptedDialogsQuery{responses: []tg.MessagesDialogsClass{
-		dialogsPage(
+		dialogsPage(3,
 			dialogChannel{id: 101, title: "Duplicate", broadcast: true},
 			dialogChannel{id: 103, title: "Protected archive", broadcast: true, protected: true, photoID: 5503},
 			dialogChannel{id: 104, title: "Left", broadcast: true, left: true},
 		),
-		&tg.MessagesDialogsSlice{},
 	}}
 	got, err := collectJoinedBroadcastChannels(t.Context(), main, archive)
 	if err != nil {
@@ -110,23 +109,21 @@ func TestCollectJoinedBroadcastChannelsIncludesArchivedNonOwnersAndProtection(t 
 
 func TestCollectOwnedBroadcastChannelsPaginatesFiltersAndDeduplicates(t *testing.T) {
 	main := &scriptedDialogsQuery{responses: []tg.MessagesDialogsClass{
-		dialogsPage(
+		dialogsPage(5,
 			dialogChannel{id: 1001, title: "TDrive", creator: true, broadcast: true, topMessage: 90, createdDate: 100},
 			dialogChannel{id: 2001, title: "Joined", creator: false, broadcast: true, topMessage: 8, createdDate: 10},
 			dialogChannel{id: 2002, title: "Group", creator: true, megagroup: true, topMessage: 8, createdDate: 10},
 		),
-		dialogsPage(
+		dialogsPage(5,
 			dialogChannel{id: 1003, title: "Archive", creator: true, broadcast: true, topMessage: 7, createdDate: 25},
 			dialogChannel{id: 2003, title: "Left", creator: true, broadcast: true, left: true, topMessage: 8, createdDate: 10},
 		),
-		&tg.MessagesDialogsSlice{},
 	}}
 	archive := &scriptedDialogsQuery{responses: []tg.MessagesDialogsClass{
-		dialogsPage(
+		dialogsPage(2,
 			dialogChannel{id: 1001, title: "TDrive", creator: true, broadcast: true, topMessage: 90, createdDate: 100},
 			dialogChannel{id: 1002, title: "TDrive", creator: true, broadcast: true, createdDate: 50},
 		),
-		&tg.MessagesDialogsSlice{},
 	}}
 
 	got, err := collectOwnedBroadcastChannels(context.Background(), main, archive)
@@ -141,8 +138,8 @@ func TestCollectOwnedBroadcastChannelsPaginatesFiltersAndDeduplicates(t *testing
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("channels = %#v, want %#v", got, want)
 	}
-	if len(main.calls) != 3 || len(archive.calls) != 2 {
-		t.Fatalf("query calls = main:%d archive:%d, want 3 and 2", len(main.calls), len(archive.calls))
+	if len(main.calls) != 2 || len(archive.calls) != 1 {
+		t.Fatalf("query calls = main:%d archive:%d, want 2 and 1", len(main.calls), len(archive.calls))
 	}
 	for _, request := range append(append([]dialogs.Request{}, main.calls...), archive.calls...) {
 		if request.Limit != ownedDialogsBatchSize {
@@ -154,7 +151,7 @@ func TestCollectOwnedBroadcastChannelsPaginatesFiltersAndDeduplicates(t *testing
 func TestCollectOwnedBroadcastChannelsReturnsNoPartialResultsOnFailure(t *testing.T) {
 	wantErr := errors.New("dialog lookup failed")
 	query := &scriptedDialogsQuery{
-		responses: []tg.MessagesDialogsClass{dialogsPage(
+		responses: []tg.MessagesDialogsClass{dialogsPage(2,
 			dialogChannel{id: 1001, title: "TDrive", creator: true, broadcast: true, topMessage: 1},
 		)},
 		errAt: 2,

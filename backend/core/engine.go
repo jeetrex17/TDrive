@@ -198,7 +198,7 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 		if usingDefaultConnect {
 			liveActivity = livesync.NewTelegramActivity(256)
 			e.tg = tgclient.NewGotd(func() (*telegram.Client, error) {
-				return auth.ConnectWithOptions(telegram.Options{UpdateHandler: liveActivity})
+				return auth.ConnectWithOptions(tgclient.TransportOptions(liveActivity))
 			})
 		} else {
 			e.tg = tgclient.NewGotd(e.connect)
