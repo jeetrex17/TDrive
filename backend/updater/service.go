@@ -1,8 +1,6 @@
-// Package updater keeps a TDrive desktop build current from GitHub releases:
-// it discovers the newest published release, downloads and verifies the
-// platform payload, swaps it into place and relaunches. It has no Wails
-// dependency so the CLI can reuse it later; the app layer only translates
-// state changes into runtime events.
+// Package updater discovers GitHub releases and downloads verified payloads.
+// Desktop builds replace the running installation and relaunch. Android
+// builds hand a verified APK to the native package installer.
 package updater
 
 import (
@@ -20,7 +18,7 @@ import (
 	"time"
 )
 
-// DefaultRepo is the GitHub repository whose releases carry desktop builds.
+// DefaultRepo is the GitHub repository whose releases carry application builds.
 const DefaultRepo = "jeetrex17/TDrive"
 
 // Phase is where the updater is in the check → download → install lifecycle.
@@ -37,7 +35,7 @@ const (
 	PhaseAvailable   Phase = "available"   // newer release known, not on disk
 	PhaseDownloading Phase = "downloading" // payload streaming into the cache
 	PhaseReady       Phase = "ready"       // verified payload on disk
-	PhaseInstalling  Phase = "installing"  // swapping files
+	PhaseInstalling  Phase = "installing"  // reverifying payload or swapping files
 	PhaseInstalled   Phase = "installed"   // swap done, restart pending
 )
 
@@ -74,7 +72,7 @@ type Options struct {
 	Source         Source
 	Client         *http.Client
 	UserAgent      string
-	CacheDir       string
+	CacheDir       string // Android requires an absolute, app-private updates directory.
 	Installer      Installer
 	// manifestPublicKeys is test-only trust-root injection. Production callers
 	// always use the embedded ring; New copies every injected key.
@@ -133,7 +131,13 @@ func New(opts Options) *Service {
 	if opts.Installer == nil {
 		opts.Installer = newPlatformInstaller()
 	}
-	if opts.CacheDir == "" {
+	if opts.Platform.OS == "android" {
+		// Android's default HOME can be shared storage. Don't prune or stage
+		// anything until the host has supplied a dedicated private directory.
+		if !filepath.IsAbs(opts.CacheDir) {
+			opts.CacheDir = ""
+		}
+	} else if opts.CacheDir == "" {
 		opts.CacheDir = defaultCacheDir()
 	}
 	if opts.Source == nil {
@@ -212,7 +216,12 @@ func (s *Service) Check(ctx context.Context) State {
 
 	release, err := s.opts.Source.LatestRelease(ctx)
 	var res resolution
-	if err == nil && release.Version.Newer(s.current) {
+	newer := err == nil && release.Version.Newer(s.current)
+	if newer && s.opts.Platform.OS == "android" {
+		// Match the stable vX.Y.Z tags accepted by android-version-code.sh.
+		newer = len(release.Version.Pre) == 0 && release.Tag == "v"+release.Version.String()
+	}
+	if newer {
 		res, err = s.resolve(ctx, release)
 	}
 
@@ -226,7 +235,7 @@ func (s *Service) Check(ctx context.Context) State {
 		s.state.Phase = previous
 		s.state.Error = userMessage(err)
 		s.state.ErrorStage = "check"
-	case !release.Version.Newer(s.current):
+	case !newer:
 		s.setUpToDateLocked()
 	default:
 		s.applyResolutionLocked(release, res)
@@ -274,14 +283,16 @@ func (s *Service) resolve(ctx context.Context, release Release) (resolution, err
 	}
 	res.asset = &asset
 
-	target, err := s.resolveTarget()
-	if err != nil {
-		res.hint = userMessage(err)
-		return res, nil
-	}
-	if parent := filepath.Dir(target.Path); !dirWritable(parent) {
-		res.hint = fmt.Sprintf("TDrive can't replace itself in %s. Move it to a folder you can write to, or update manually.", parent)
-		return res, nil
+	if s.opts.Platform.OS != "android" {
+		target, err := s.resolveTarget()
+		if err != nil {
+			res.hint = userMessage(err)
+			return res, nil
+		}
+		if parent := filepath.Dir(target.Path); !dirWritable(parent) {
+			res.hint = fmt.Sprintf("TDrive can't replace itself in %s. Move it to a folder you can write to, or update manually.", parent)
+			return res, nil
+		}
 	}
 	if s.opts.CacheDir == "" {
 		res.hint = "TDrive couldn't create a private update cache, so automatic installation is disabled."
@@ -401,6 +412,13 @@ func (s *Service) setUpToDateLocked() {
 // StartDownload begins fetching the available payload in the background.
 // Progress and completion arrive through OnChange.
 func (s *Service) StartDownload() error {
+	return s.StartDownloadWhile(nil)
+}
+
+// StartDownloadWhile enforces a network preference for the life of a
+// download, even if Android suspends the WebView's connectivity listeners.
+// An explicit download has no network restriction.
+func (s *Service) StartDownloadWhile(allowed func() bool) error {
 	s.mu.Lock()
 	if s.dev {
 		s.mu.Unlock()
@@ -433,8 +451,34 @@ func (s *Service) StartDownload() error {
 	s.emitLocked()
 	s.mu.Unlock()
 
-	go s.runDownload(ctx, id, asset, want, dest)
+	go func() {
+		defer cancel()
+		if allowed != nil {
+			if !allowed() {
+				cancel()
+			} else {
+				go watchDownloadNetwork(ctx, cancel, allowed)
+			}
+		}
+		s.runDownload(ctx, id, asset, want, dest)
+	}()
 	return nil
+}
+
+func watchDownloadNetwork(ctx context.Context, cancel context.CancelFunc, allowed func() bool) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if !allowed() {
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 func (s *Service) runDownload(ctx context.Context, id uint64, asset Asset, want, dest string) {
@@ -492,29 +536,25 @@ func (s *Service) CancelDownload() {
 	}
 }
 
-// Install swaps the verified payload into place. On success the phase becomes
-// installed and the caller is expected to Relaunch and quit.
-func (s *Service) Install() error {
+// beginInstall reserves the ready payload during verification, so a competing
+// check cannot prune or replace the file while its contents are being read.
+func (s *Service) beginInstall() (path, sha256Hex string, err error) {
 	s.mu.Lock()
-	if s.state.Phase != PhaseReady || s.payload == "" {
+	if s.state.Phase != PhaseReady || s.payload == "" || s.asset == nil {
 		s.mu.Unlock()
-		return ErrNotReady
+		return "", "", ErrNotReady
 	}
-	if !s.targetDone || s.targetErr != nil {
+	if s.opts.Platform.OS != "android" && (!s.targetDone || s.targetErr != nil) {
 		s.mu.Unlock()
-		return ErrNotReady
-	}
-	if s.asset == nil {
-		s.mu.Unlock()
-		return ErrNotReady
+		return "", "", ErrNotReady
 	}
 	asset := *s.asset
-	want, ok := s.checksums[asset.Name]
-	if !ok || want == "" {
+	want := s.checksums[asset.Name]
+	if want == "" {
 		s.mu.Unlock()
-		return ErrNotReady
+		return "", "", ErrNotReady
 	}
-	payload, target := s.payload, s.target
+	payload := s.payload
 	s.state.Phase = PhaseInstalling
 	s.state.Error, s.state.ErrorStage = "", ""
 	s.emitLocked()
@@ -534,10 +574,41 @@ func (s *Service) Install() error {
 		s.state.ErrorStage = "install"
 		s.emitLocked()
 		s.mu.Unlock()
-		return verificationErr
+		return "", "", verificationErr
 	}
+	return payload, want, nil
+}
 
-	err := s.opts.Installer.Install(payload, target)
+// VerifiedAndroidAPK returns the app-private APK path and signed SHA-256
+// digest for the native installer to check while staging. Keep the payload
+// ready across permission prompts and cancellations. On success the next
+// launch prunes the installed version from the cache.
+func (s *Service) VerifiedAndroidAPK() (path, sha256Hex string, err error) {
+	if s.opts.Platform.OS != "android" {
+		return "", "", ErrNotReady
+	}
+	path, sha256Hex, err = s.beginInstall()
+	if err != nil {
+		return "", "", err
+	}
+	s.mu.Lock()
+	s.state.Phase = PhaseReady
+	s.emitLocked()
+	s.mu.Unlock()
+	return path, sha256Hex, nil
+}
+
+// Install swaps the verified desktop payload into place. On success the phase
+// becomes installed and the caller is expected to Relaunch and quit.
+func (s *Service) Install() error {
+	if s.opts.Platform.OS == "android" {
+		return ErrNotReady
+	}
+	payload, _, err := s.beginInstall()
+	if err != nil {
+		return err
+	}
+	err = s.opts.Installer.Install(payload, s.target)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -570,6 +641,9 @@ func (s *Service) Relaunch() error {
 // Call it once the new build has started successfully, so a broken update
 // still leaves the old copy on disk for manual recovery.
 func (s *Service) CleanupAfterRestart() error {
+	if s.opts.Platform.OS == "android" {
+		return nil
+	}
 	target, err := s.opts.Installer.Target()
 	if err != nil {
 		return nil

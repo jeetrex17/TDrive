@@ -20,7 +20,7 @@ const (
 	checksumsSignatureAssetName = "checksums.txt.sig"
 )
 
-// assetSuffix maps a platform to the desktop asset suffix produced by
+// assetSuffix maps a platform to the application asset suffix produced by
 // .github/workflows/release.yml. Selection is always by the exact asset name
 // because the CLI archives share the same prefix
 // ("TDrive-v1.6.0-windows-amd64-cli.zip" vs "TDrive-v1.6.0-windows-amd64.zip").
@@ -32,11 +32,13 @@ func assetSuffix(p Platform) (string, bool) {
 		return "windows-amd64.zip", true
 	case Platform{OS: "linux", Arch: "amd64"}:
 		return "x86_64.AppImage", true
+	case Platform{OS: "android", Arch: "arm64"}:
+		return "android-arm64.apk", true
 	}
 	return "", false
 }
 
-// appAssetName returns the desktop asset name for tag on platform p.
+// appAssetName returns the application asset name for tag on platform p.
 func appAssetName(tag string, p Platform) (string, bool) {
 	suffix, ok := assetSuffix(p)
 	if !ok {
@@ -54,6 +56,8 @@ func displayOS(os string) string {
 		return "Windows"
 	case "linux":
 		return "Linux"
+	case "android":
+		return "Android"
 	}
 	return os
 }

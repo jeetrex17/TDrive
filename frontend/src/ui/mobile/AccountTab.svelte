@@ -9,6 +9,7 @@
     import Link2Icon from '@lucide/svelte/icons/link-2';
     import LockKeyholeIcon from '@lucide/svelte/icons/lock-keyhole';
     import LogOutIcon from '@lucide/svelte/icons/log-out';
+    import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
     import ShieldIcon from '@lucide/svelte/icons/shield';
     import { openAnalyticsPrivacyNotice } from '../../modules/analytics-privacy';
     import PaletteIcon from '@lucide/svelte/icons/palette';
@@ -17,7 +18,11 @@
     import Avatar from '../chrome/Avatar.svelte';
     import SwitchRow from '../SwitchRow.svelte';
     import { encryptUploads, setEncryptUploads } from '../../modules/upload-preferences';
-    import { getAppVersion, getStorageUsed } from '../../api';
+    import { getAppVersion, getStorageUsed, isAndroidPlatform } from '../../api';
+    import { openAndroidUpdates } from '../../modules/android-updates';
+    import { androidUpdateEnabled, androidUpdatePrefs } from '../updates/android-update-store';
+    import { appVersionInfo, updateState } from '../updates/update-store';
+    import { progressPercent } from '../updates/update-model';
     import { formatBytes } from '../../utils';
     import { encryptionEntryVisible, profileLoaded, profileUser } from '../chrome/profile-store';
     import { sidebarState } from '../sidebar/sidebar-store';
@@ -50,18 +55,28 @@
     );
     const handle = $derived(($profileUser?.username || '').trim());
     const drives = $derived([...$sidebarState.personal, ...$sidebarState.shared]);
+    // Android loads the version with its update status. iOS has no in-app updater.
+    let iosVersion = $state('');
+    const version = $derived($appVersionInfo?.version || iosVersion);
+    onMount(() => {
+        if (isAndroidPlatform()) return;
+        void getAppVersion().then((info) => { iosVersion = info.version; }).catch(() => undefined);
+    });
+
+    const updateRow = $derived.by(() => {
+        const { phase, latest, downloadedBytes, totalBytes } = $updateState;
+        if (phase === 'ready' || phase === 'installing') return { label: 'Update ready to install', value: latest?.version };
+        if (phase === 'downloading') return { label: 'Downloading update', value: `${progressPercent(downloadedBytes, totalBytes)}%` };
+        // Before the first check of a new process, show what the last one found.
+        const found = phase === 'available' ? latest?.version : phase === 'idle' ? $androidUpdatePrefs.pendingVersion : '';
+        return found ? { label: 'Update available', value: found } : { label: 'Check for updates', value: '' };
+    });
+
     // The settings that are a screen rather than a row: each opens at the top of
     // the tab with its title and a back button in the top bar (TopBar owns both),
     // because a switch with a page behind it unfolded at the bottom of a list of
     // unrelated rows left the thing being configured off screen. The open detail
     // lives in the shell store so the top bar and this tab agree on it.
-    // Phones update through their stores, so the desktop updater that would
-    // otherwise load this never runs; support still needs the number.
-    let version = $state('');
-    onMount(() => {
-        void getAppVersion().then((info) => { version = info.version; }).catch(() => undefined);
-    });
-
     let appearanceOpener = $state<HTMLButtonElement | null>(null);
     let backupOpener = $state<HTMLButtonElement | null>(null);
     let scrollerEl = $state<HTMLElement | null>(null);
@@ -315,6 +330,14 @@
                 </span>
                 {#if version}<span class="account-row-value account-about-version">Version {version}</span>{/if}
             </div>
+            {#if $androidUpdateEnabled}
+                <button type="button" class="account-row" onclick={openAndroidUpdates}>
+                    <RefreshCwIcon class="account-row-icon" size={20} strokeWidth={1.9} aria-hidden="true" />
+                    <span class="account-row-label">{updateRow.label}</span>
+                    <span class="account-row-value">{updateRow.value}</span>
+                    <ChevronRightIcon class="account-row-chevron" size={18} strokeWidth={2} aria-hidden="true" />
+                </button>
+            {/if}
             <button type="button" class="account-row" onclick={openAnalyticsPrivacyNotice}>
                 <ShieldIcon class="account-row-icon" size={20} strokeWidth={1.9} aria-hidden="true" />
                 <span class="account-row-label">Usage privacy</span>

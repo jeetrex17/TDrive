@@ -28,6 +28,8 @@
     import { activateResumableUploads } from '../../modules/resumable-uploads';
     import { activateResumableDownloads } from '../../modules/resumable-downloads';
     import { activateUpdates } from '../../modules/updates';
+    import AndroidUpdateSheet from '../updates/AndroidUpdateSheet.svelte';
+    import { androidUpdateEnabled } from '../updates/android-update-store';
     import { confirmTrashAction } from '../../modules/trash/controller';
     import {
         cancelEncryptionPassword,
@@ -161,6 +163,9 @@
 </div>
 
 {#if $appView.kind === 'dashboard'}
+    {#if $androidUpdateEnabled}
+        <AndroidUpdateSheet />
+    {/if}
     <FeaturePortal hostId="file-list">
         <FileList />
     </FeaturePortal>

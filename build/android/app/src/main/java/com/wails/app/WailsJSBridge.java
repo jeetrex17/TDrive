@@ -2,6 +2,7 @@ package com.wails.app;
 
 import android.util.Log;
 import java.io.FileNotFoundException;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.content.Context;
@@ -441,7 +442,7 @@ public class WailsJSBridge {
      * @param message The message to log
      */
     public void log(String level, String message) {
-        switch (level.toLowerCase()) {
+        switch (level.toLowerCase(Locale.ROOT)) {
             case "debug":
                 Log.d(TAG + "/JS", message);
                 break;

@@ -56,7 +56,16 @@ The Linux arm64 CLI archive holds a static binary, so it has no glibc requiremen
 2. Open the APK and allow installation from your browser or file manager if Android asks.
 3. Install TDrive, then follow [Quick start](#quick-start).
 
-Updates are manual: download a newer APK from GitHub and install it over the existing release build. Official release updates use the same signing certificate.
+Official ARM64 builds check GitHub for updates once a day while you use TDrive.
+Go to **Account → About → Check for updates** to check now or enable automatic
+downloads. Automatic downloads are off by default and use unmetered Wi-Fi unless
+you turn off **Wi-Fi only**.
+
+When the download is ready, finish any transfers and tap **Install update**.
+If Android opens Settings, allow installs from TDrive, return to the app and tap
+**Install update** again. Confirm the update in Android. TDrive closes while it
+updates, so open it again afterwards. Your app data stays in place. If your version has no update control, install the latest signed APK
+over your current version once to get the updater.
 
 <details>
 <summary><strong>macOS first-launch warning</strong></summary>

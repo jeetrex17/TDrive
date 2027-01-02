@@ -25,7 +25,8 @@ android {
 
     def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
     def hasKeystore = keystoreFile != null && !keystoreFile.trim().isEmpty()
-    if (System.getenv("ANDROID_REQUIRE_RELEASE_SIGNING") == "true" && !hasKeystore) {
+    def githubUpdates = System.getenv("ANDROID_REQUIRE_RELEASE_SIGNING") == "true"
+    if (githubUpdates && !hasKeystore) {
         throw new GradleException("Android release signing is required but ANDROID_KEYSTORE_FILE is unset")
     }
     if (hasKeystore && ["ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"].any {
@@ -50,11 +51,13 @@ android {
 
     buildTypes {
         release {
+            buildConfigField 'boolean', 'GITHUB_UPDATES', githubUpdates.toString()
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig hasKeystore ? signingConfigs.release : signingConfigs.debug
         }
         debug {
+            buildConfigField 'boolean', 'GITHUB_UPDATES', 'false'
             debuggable true
         }
     }
@@ -66,6 +69,9 @@ android {
 
     // Source sets configuration
     sourceSets {
+        if (githubUpdates) {
+            release.manifest.srcFile 'src/github/AndroidManifest.xml'
+        }
         main {
             // JNI libraries are in jniLibs folder
             jniLibs.srcDirs = ['src/main/jniLibs']
@@ -86,6 +92,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.webkit:webkit:1.9.0'
+    implementation 'androidx.exifinterface:exifinterface:1.4.2'
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.security:security-crypto:1.1.0-alpha06'

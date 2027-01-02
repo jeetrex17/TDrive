@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 
@@ -10,23 +11,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// UpdateService owns the desktop release lifecycle: reporting what this build
-// is, asking GitHub whether there is a newer one, downloading it, swapping it
-// into place and restarting into it.
-//
-// These methods sit on one type because they all read or drive a single phase
-// machine, and because every one of them is meaningless without it: a "dev"
-// build and every mobile build leave that machine nil, and each method here
-// then degrades to PhaseDisabled instead of pretending an update is possible.
-// Grouping them also keeps the one destructive step -- replacing the bundle the
-// process is running from -- next to the checks that decide whether there is
-// anything worth replacing it with.
-//
-// The rollback cleanup that runs at startup is deliberately not a method the
-// frontend can call; see finishCleanup.
+// UpdateService checks GitHub releases and downloads verified updates.
+// Android delegates installation to the system. Desktop builds replace
+// their own installation and handle rollback cleanup at startup.
 type UpdateService struct {
-	host  serviceHost
-	shell appShell
+	host    serviceHost
+	shell   appShell
+	android *androidUpdateHost
 	// players is consulted only by InstallUpdateAndRestart; see there for why
 	// the updater has to know about media at all.
 	players nativeMediaCloser
@@ -45,13 +36,11 @@ func newUpdateService(host serviceHost, shell appShell, players nativeMediaClose
 	return &UpdateService{host: host, shell: shell, players: players, version: version, storeManaged: storeManagedUpdates()}
 }
 
-// appShell is the part of the running Wails application the updater has to
-// drive directly: ending the process once the new build is in place, and
-// handing a release page to the user's browser. It is kept out of serviceHost
-// because no other domain has any business quitting the app.
+// appShell keeps process and transfer lifecycle decisions with the app.
 type appShell interface {
 	quit()
 	openURL(url string)
+	updateTransfersActive() bool
 }
 
 // nativeMediaCloser closes every out-of-webview player. Whoever owns those
@@ -62,7 +51,7 @@ type nativeMediaCloser interface {
 	closeAllNativeMedia()
 }
 
-// updateRepo is where desktop releases are published.
+// updateRepo is where GitHub releases are published.
 const updateRepo = updater.DefaultRepo
 
 const microsoftStoreURL = "ms-windows-store://pdp/?productid=9PK3XTTDC0C0"
@@ -86,12 +75,32 @@ type AppVersionInfo struct {
 // changes can be forwarded as runtime events. It never touches the network
 // on its own; the frontend owns the schedule.
 func (s *UpdateService) initUpdater() {
-	// Mobile stores own the update path, so leave the updater nil: every entry
-	// point then reports PhaseDisabled, exactly like a "dev" desktop build.
-	if s.storeManaged || application.System.IsMobile() {
+	platform := updater.HostPlatform()
+	if platform.OS == "android" {
+		s.initForPlatform(platform, application.Mobile.StoragePath(), nativeAndroidUpdates())
 		return
 	}
+	s.initForPlatform(platform, "", nil)
+}
+
+func (s *UpdateService) initForPlatform(platform updater.Platform, storage string, native *androidUpdateHost) {
+	if s.storeManaged || platform.OS == "ios" {
+		return
+	}
+	var cache string
+	if platform.OS == "android" {
+		// Never fall back to os.UserCacheDir on Android. It can point at
+		// shared storage. Only the signed release host binds the installer.
+		version, err := updater.ParseVersion(s.version)
+		if native == nil || platform.Arch != "arm64" || !filepath.IsAbs(storage) || err != nil || len(version.Pre) != 0 {
+			return
+		}
+		cache = filepath.Join(storage, "TDrive", "updates")
+		s.android = native
+	}
 	s.service = updater.New(updater.Options{
+		Platform:       platform,
+		CacheDir:       cache,
 		CurrentVersion: s.version,
 		Source:         updater.NewGitHubSource(updateRepo, "TDrive/"+s.version, nil),
 		UserAgent:      "TDrive/" + s.version,
@@ -111,7 +120,7 @@ func (s *UpdateService) initUpdater() {
 // that decided this for itself would eventually run before the mount attempt
 // and throw away the rollback of a build the user cannot escape.
 func (s *UpdateService) finishCleanup(mountInitErr error) {
-	if s.service == nil {
+	if s.service == nil || s.android != nil {
 		return
 	}
 	scheduleUpdateCleanup(mountInitErr, s.service.CleanupAfterRestart)
@@ -179,14 +188,14 @@ func (s *UpdateService) CancelUpdateDownload() {
 	}
 }
 
-// InstallUpdateAndRestart swaps the verified payload into place, launches the
-// new version and quits. Native players are closed first so their sidecar
-// binaries are not in use while the bundle is replaced; the regular shutdown
-// path ejects any mounted drive and releases the backend lock, which the new
-// instance waits for before it starts.
+// InstallUpdateAndRestart requests Android's installation prompt or
+// replaces and relaunches a desktop installation.
 func (s *UpdateService) InstallUpdateAndRestart() error {
 	if s.service == nil {
 		return updater.ErrDisabled
+	}
+	if s.android != nil {
+		return s.installAndroidUpdate()
 	}
 	s.players.closeAllNativeMedia()
 	if err := s.service.Install(); err != nil {

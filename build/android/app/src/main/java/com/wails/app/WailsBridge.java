@@ -25,8 +25,6 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -496,6 +494,10 @@ public class WailsBridge {
      */
     public void setTorch(final int enabled) {
         mainHandler.post(() -> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                emitEvent("common:torch", "{\"on\":false,\"available\":false}");
+                return;
+            }
             try {
                 CameraManager cm = (CameraManager) activity.getSystemService(Context.CAMERA_SERVICE);
                 String flashId = null;
@@ -698,8 +700,10 @@ public class WailsBridge {
                     }
                 } else {
                     int vis = activity.getWindow().getDecorView().getSystemUiVisibility();
-                    if ("dark".equals(style)) vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                    else if ("light".equals(style)) vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        if ("dark".equals(style)) vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                        else if ("light".equals(style)) vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    }
                     int flags = View.SYSTEM_UI_FLAG_FULLSCREEN;
                     if (systemBars) {
                         flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -977,12 +981,12 @@ public class WailsBridge {
 
     private boolean hasLocationPermission() {
         return hasFineLocationPermission()
-                || activity.checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION")
+                || ContextCompat.checkSelfPermission(activity, android.Manifest.permission.ACCESS_COARSE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
     private boolean hasFineLocationPermission() {
-        return activity.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")
+        return ContextCompat.checkSelfPermission(activity, android.Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
@@ -1017,10 +1021,14 @@ public class WailsBridge {
         mainHandler.post(() -> {
             try {
                 if (!hasLocationPermission()) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                        emitLocationError("location permission denied");
+                        return;
+                    }
                     pendingLocationRequest = true;
                     activity.requestPermissions(new String[]{
-                            "android.permission.ACCESS_FINE_LOCATION",
-                            "android.permission.ACCESS_COARSE_LOCATION"}, LOCATION_PERMISSION_REQUEST);
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_PERMISSION_REQUEST);
                     return;
                 }
                 LocationManager lm = (LocationManager) activity.getSystemService(Context.LOCATION_SERVICE);
@@ -1054,6 +1062,8 @@ public class WailsBridge {
                     @Override public void onProviderDisabled(String p) {}
                     @Override public void onStatusChanged(String p, int s, android.os.Bundle e) {}
                 }, Looper.getMainLooper());
+            } catch (SecurityException e) {
+                emitLocationError("location permission denied");
             } catch (Exception e) {
                 Log.e(TAG, "getLocation failed", e);
                 emitLocationError("exception");
@@ -1212,11 +1222,8 @@ public class WailsBridge {
                 charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                         || status == BatteryManager.BATTERY_STATUS_FULL;
             }
-            boolean lowPower = false;
             PowerManager pm = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
-            if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                lowPower = pm.isPowerSaveMode();
-            }
+            boolean lowPower = pm != null && pm.isPowerSaveMode();
             return new JSONObject().put("level", level)
                     .put("charging", charging).put("lowPower", lowPower).toString();
         } catch (Exception e) {
@@ -1229,19 +1236,8 @@ public class WailsBridge {
         try {
             ConnectivityManager cm =
                     (ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
-            boolean connected = false;
-            String type = "none";
-            if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                Network net = cm.getActiveNetwork();
-                NetworkCapabilities caps = net != null ? cm.getNetworkCapabilities(net) : null;
-                if (caps != null) {
-                    connected = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) type = "wifi";
-                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) type = "cellular";
-                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) type = "ethernet";
-                }
-            }
-            return new JSONObject().put("connected", connected).put("type", type).toString();
+            NetworkStatus status = NetworkStatus.current(cm);
+            return new JSONObject().put("connected", status.connected).put("type", status.bridgeType()).toString();
         } catch (Exception e) {
             return "{\"connected\":false,\"type\":\"none\"}";
         }

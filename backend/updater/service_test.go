@@ -86,9 +86,14 @@ type fixture struct {
 
 func newFixture(t *testing.T, current, latest string) *fixture {
 	t.Helper()
+	return newPlatformFixture(t, current, latest, Platform{"darwin", "arm64"}, "TDrive-v"+latest+"-macos-arm64.zip")
+}
+
+func newPlatformFixture(t *testing.T, current, latest string, platform Platform, assetName string) *fixture {
+	t.Helper()
 	f := &fixture{t: t, cacheDir: t.TempDir(), events: make(chan State, 256)}
 	f.payload = []byte("payload for " + latest)
-	f.assetName, _ = appAssetName("v"+latest, Platform{OS: "darwin", Arch: "arm64"})
+	f.assetName = assetName
 	f.serveSums = sha256Hex(f.payload) + "  " + f.assetName + "\n" + sha256Hex([]byte("cli")) + "  TDrive-v" + latest + "-darwin-arm64-cli.tar.gz\n"
 	f.signingKey = newManifestTestKey(t)
 	f.serveSig = []byte(manifestRecord(t, f.signingKey, []byte(f.serveSums)))
@@ -147,7 +152,7 @@ func newFixture(t *testing.T, current, latest string) *fixture {
 	f.installer = &fakeInstaller{target: Target{Path: filepath.Join(t.TempDir(), "TDrive.app"), Kind: "bundle"}}
 	f.service = New(Options{
 		CurrentVersion:     current,
-		Platform:           Platform{OS: "darwin", Arch: "arm64"},
+		Platform:           platform,
 		Source:             f.source,
 		Client:             f.server.Client(),
 		CacheDir:           f.cacheDir,
@@ -258,6 +263,9 @@ func TestFullLifecycle(t *testing.T) {
 
 	if err := f.service.Relaunch(); !errors.Is(err, ErrNotReady) {
 		t.Fatalf("Relaunch before Install = %v, want ErrNotReady", err)
+	}
+	if path, sum, err := f.service.VerifiedAndroidAPK(); !errors.Is(err, ErrNotReady) || path != "" || sum != "" {
+		t.Fatalf("desktop payload offered as an APK: %q, %q, %v", path, sum, err)
 	}
 	if err := f.service.Install(); err != nil {
 		t.Fatalf("Install: %v", err)
@@ -518,17 +526,16 @@ func TestSourceFailureKeepsPreviousPhase(t *testing.T) {
 }
 
 func TestDownloadCancelReturnsToAvailableWithoutError(t *testing.T) {
-	f := newFixture(t, "1.6.0", "1.7.0")
-	f.mu.Lock()
-	f.blockBody = make(chan struct{})
-	f.mu.Unlock()
-	releaseBody := sync.OnceFunc(func() { close(f.blockBody) })
-	t.Cleanup(releaseBody)
+	t.Run("desktop", func(t *testing.T) {
+		checkDownloadCancelRetry(t, newFixture(t, "1.6.0", "1.7.0"))
+	})
+	t.Run("Android", func(t *testing.T) {
+		checkDownloadCancelRetry(t, newAPKFixture(t))
+	})
+}
 
-	f.service.Check(t.Context())
-	if err := f.service.StartDownload(); err != nil {
-		t.Fatal(err)
-	}
+func waitForPartialBody(t *testing.T, f *fixture) {
+	t.Helper()
 	// Wait until bytes reach the client so cancellation exercises a blocked body
 	// read, rather than racing with response validation or request startup.
 	timeout := time.NewTimer(5 * time.Second)
@@ -549,6 +556,21 @@ func TestDownloadCancelReturnsToAvailableWithoutError(t *testing.T) {
 			t.Fatalf("partial body was not received: %+v", f.service.State())
 		}
 	}
+}
+
+func checkDownloadCancelRetry(t *testing.T, f *fixture) {
+	t.Helper()
+	f.mu.Lock()
+	f.blockBody = make(chan struct{})
+	f.mu.Unlock()
+	releaseBody := sync.OnceFunc(func() { close(f.blockBody) })
+	t.Cleanup(releaseBody)
+
+	f.service.Check(t.Context())
+	if err := f.service.StartDownload(); err != nil {
+		t.Fatal(err)
+	}
+	waitForPartialBody(t, f)
 	if got := f.service.Check(t.Context()); got.Phase != PhaseDownloading {
 		t.Fatalf("Check during download must be a no-op, got %+v", got)
 	}

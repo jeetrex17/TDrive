@@ -6,13 +6,16 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 
 import org.json.JSONObject;
 
@@ -290,8 +293,6 @@ public class WailsForegroundService extends android.app.Service {
     /** As above, opening the screen the work belongs to when it is tapped. */
     static void postSummary(Context context, String title, String text, boolean interrupted, String route) {
         NotificationManagerCompat manager = NotificationManagerCompat.from(context);
-        // Denied POST_NOTIFICATIONS makes notify() a no-op rather than an
-        // error, but asking first keeps the intent of the code readable.
         if (!manager.areNotificationsEnabled()) return;
         ensureChannel(context);
         Notification notification = new NotificationCompat.Builder(context, CHANNEL_ID)
@@ -306,7 +307,7 @@ public class WailsForegroundService extends android.app.Service {
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setContentIntent(launchIntent(context, route))
                 .build();
-        manager.notify(SUMMARY_NOTIFICATION_ID, notification);
+        postNotification(context, manager, SUMMARY_NOTIFICATION_ID, notification);
     }
 
     /**
@@ -338,7 +339,20 @@ public class WailsForegroundService extends android.app.Service {
             builder.addAction(0, actionLabel,
                     actionIntent(context, actionId, PROBLEM_NOTIFICATION_ID, route));
         }
-        manager.notify(PROBLEM_NOTIFICATION_ID, builder.build());
+        postNotification(context, manager, PROBLEM_NOTIFICATION_ID, builder.build());
+    }
+
+    private static void postNotification(Context context, NotificationManagerCompat manager,
+                                         int id, Notification notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) return;
+        try {
+            manager.notify(id, notification);
+        } catch (SecurityException e) {
+            // Permission can change between the check and the system call.
+            Log.w("WailsForegroundService", "Transfer notification denied", e);
+        }
     }
 
     /**

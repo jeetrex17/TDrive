@@ -208,6 +208,9 @@ Mobile tasks compile the shared frontend and mobile Go libraries, with native
 Android/iOS hosts around them. They do not package a desktop executable. Follow
 the [build guide](../../build/README.md) and platform Taskfiles for those entry
 points; OS mounts and desktop updater controls are omitted from the mobile shell.
+Signed Android ARM64 releases expose [Android updates](desktop-updates.md#android-installation)
+under Account → About. The native host requests installation after the user
+chooses the verified update.
 
 Mobile photo discovery and staging require the foreground WebView. A granted
 native lease can finish an already active transfer after backgrounding, but the
