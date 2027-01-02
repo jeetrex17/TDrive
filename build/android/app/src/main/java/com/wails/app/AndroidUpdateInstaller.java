@@ -125,10 +125,10 @@ public final class AndroidUpdateInstaller extends BroadcastReceiver {
     @SuppressWarnings("deprecation")
     private static boolean validUpgrade(PackageManager pm, File apk)
             throws PackageManager.NameNotFoundException {
-        int flags = Build.VERSION.SDK_INT >= 28
-                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-        PackageInfo installed = pm.getPackageInfo(UpdateApk.PACKAGE, flags);
-        PackageInfo candidate = pm.getPackageArchiveInfo(apk.getPath(), flags);
+        PackageInfo installed = pm.getPackageInfo(UpdateApk.PACKAGE,
+                UpdateApk.installedFlags(Build.VERSION.SDK_INT));
+        PackageInfo candidate = pm.getPackageArchiveInfo(apk.getPath(),
+                UpdateApk.archiveFlags(Build.VERSION.SDK_INT));
         return candidate != null && UpdateApk.matches(apk.getName(), candidate.packageName,
                 candidate.versionName, version(candidate), signer(candidate), version(installed), signer(installed));
     }

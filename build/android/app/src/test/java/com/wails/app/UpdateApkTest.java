@@ -2,6 +2,8 @@ package com.wails.app;
 
 import static org.junit.Assert.*;
 
+import android.content.pm.PackageManager;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -43,6 +45,20 @@ public class UpdateApkTest {
         Files.delete(apk.toPath());
         Files.createSymbolicLink(apk.toPath(), outside.toPath());
         assertNull(UpdateApk.fromCache(files.getRoot(), apk.getPath()));
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test public void readsArchiveCertificatesOnEveryAndroidVersion() {
+        int legacy = PackageManager.GET_SIGNATURES;
+        int modern = PackageManager.GET_SIGNING_CERTIFICATES;
+        for (int sdk : new int[]{21, 27}) {
+            assertEquals(legacy, UpdateApk.installedFlags(sdk));
+            assertEquals(legacy, UpdateApk.archiveFlags(sdk));
+        }
+        for (int sdk : new int[]{28, 29, 33, 35}) {
+            assertEquals(modern, UpdateApk.installedFlags(sdk));
+            assertEquals(modern | legacy, UpdateApk.archiveFlags(sdk));
+        }
     }
 
     @Test public void requiresReleaseIdentityNewerVersionAndSameCertificate() {

@@ -1,5 +1,7 @@
 package com.wails.app;
 
+import android.content.pm.PackageManager;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -30,6 +32,18 @@ final class UpdateApk {
         if (!expected.equals(apk.getCanonicalFile())) return null;
         long size = apk.length();
         return size > 0 && size <= MAX_BYTES ? apk : null;
+    }
+
+    @SuppressWarnings("deprecation")
+    static int installedFlags(int sdk) {
+        return sdk >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+    }
+
+    // Android 9, 10 and early 13 builds read an archive's certificates only when
+    // GET_SIGNATURES is set. Without it signingInfo is null for a valid APK.
+    @SuppressWarnings("deprecation")
+    static int archiveFlags(int sdk) {
+        return installedFlags(sdk) | PackageManager.GET_SIGNATURES;
     }
 
     static boolean matches(String name, String packageName, String versionName,
