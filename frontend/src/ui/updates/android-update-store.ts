@@ -9,7 +9,10 @@ import { compareVersions } from './update-model';
 
 // Keep mobile opt-in separate from the desktop auto-download default.
 const storageKey = 'tdrive.android-updates.v1';
-const defaults = { autoDownload: false, wifiOnly: true, checkedAt: 0, pendingVersion: '' };
+const defaults = {
+    autoDownload: false, wifiOnly: true, checkedAt: 0, pendingVersion: '',
+    skippedVersion: '', promptedVersion: '', promptedAt: 0,
+};
 type AndroidPreferences = typeof defaults;
 
 export const androidUpdatePrefs = writable(defaults);
@@ -31,19 +34,28 @@ export const androidTransfersBusy = derived(
         || downloads.some(({ status }) => status === 'downloading' || status === 'saving' || status === 'verifying'),
 );
 
+function releaseVersion(value: unknown): string {
+    return typeof value === 'string' && /^\d{1,4}\.\d{1,3}\.\d{1,3}$/.test(value) ? value : '';
+}
+
+function pastTime(value: unknown): number {
+    return typeof value === 'number' && value > 0 && value <= Date.now() ? value : 0;
+}
+
 export function loadAndroidPreferences(version: string): void {
     try {
         const saved = JSON.parse(localStorage.getItem(storageKey) ?? '{}') as Partial<AndroidPreferences>;
         // Only a display hint. A new process still needs a signed discovery
         // before it can reuse a download or offer installation.
-        const pending = saved.pendingVersion;
+        const pending = releaseVersion(saved.pendingVersion);
         androidUpdatePrefs.set({
             autoDownload: saved.autoDownload === true,
             wifiOnly: saved.wifiOnly !== false,
-            pendingVersion: typeof pending === 'string' && /^\d{1,4}\.\d{1,3}\.\d{1,3}$/.test(pending)
-                && compareVersions(pending, version) > 0 ? pending : '',
-            checkedAt: typeof saved.checkedAt === 'number' && saved.checkedAt > 0 && saved.checkedAt <= Date.now()
-                ? saved.checkedAt : 0,
+            pendingVersion: pending && compareVersions(pending, version) > 0 ? pending : '',
+            checkedAt: pastTime(saved.checkedAt),
+            skippedVersion: releaseVersion(saved.skippedVersion),
+            promptedVersion: releaseVersion(saved.promptedVersion),
+            promptedAt: pastTime(saved.promptedAt),
         });
     } catch {
         androidUpdatePrefs.set(defaults);

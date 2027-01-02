@@ -121,7 +121,12 @@ on launch and resume when the last successful check is at least a day old.
 Failed checks retry after 30 minutes while the dashboard remains active.
 Account → About also supports explicit checks. A stored pending version is
 only a display hint. A new process checks the signed manifest again before
-offering installation.
+offering installation. If automatic downloads are on, it does so at launch so
+a pending download can continue.
+
+The sheet opens by itself once per version, then weekly until the user installs
+or skips it. Skipping also stops automatic downloads until a newer release.
+It stays closed during file selection or while another sheet is open.
 
 Automatic downloads are opt-in and default to unmetered Wi-Fi. The host
 checks connectivity before a Wi-Fi download and once a second during it,
@@ -137,7 +142,9 @@ It checks the package ID, current signing certificate, version name and higher
 version code, then hashes the bytes written to the system installation session.
 Android handles confirmation and replacement. The Go state returns to `ready`
 after verification, so a permission prompt or cancelled installation permits a
-retry. Startup prunes installed versions. The desktop swap, relaunch and
+retry. The sheet stays busy until Android reports a result, or for one minute.
+Android 9, 10 and early 13 builds return archive certificates only when
+`GET_SIGNATURES` is also requested. Startup prunes installed versions. The desktop swap, relaunch and
 rollback cleanup below never run on Android.
 
 ## Desktop installation contracts

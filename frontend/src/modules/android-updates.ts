@@ -7,7 +7,9 @@ import {
     installUpdateAndRestart, onAndroidInstallResult, onRuntimeEvent, onUpdateState, openUpdatePage,
 } from '../api';
 import { hasOpenSheet } from '../ui/modals/sheet-stack';
-import { initialUpdateState } from '../ui/updates/update-model';
+import { channelSelecting } from '../ui/channels/channel-store';
+import { selectionBarState } from '../ui/selection/selection-bar-store';
+import { initialUpdateState, isVersionSkipped } from '../ui/updates/update-model';
 import { appVersionInfo, updateState } from '../ui/updates/update-store';
 import {
     androidAction, androidTransfersBusy, androidUpdateEnabled, androidUpdateMessage, androidUpdateOpen,
@@ -19,6 +21,9 @@ import { humanizeBackendError } from './errors';
 const day = 24 * 60 * 60 * 1000;
 const retryDelay = 30 * 60 * 1000;
 const firstCheckDelay = 10_000;
+const remindDelay = 7 * day;
+// Android reports a cancelled or failed install, but nothing if its prompt is lost.
+const installTimeout = 60_000;
 let retryAt = 0;
 let session: symbol | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -26,14 +31,13 @@ let wifiRequest = 0;
 let automatic: 'wifi' | 'any' | null = null;
 let interrupted = false;
 let attempted = '';
-let prompted = '';
+let installTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function activateAndroidUpdates(): () => void {
     const current = Symbol();
     session = current;
     retryAt = 0;
     attempted = '';
-    prompted = '';
     const stops: (() => void)[] = [];
     const status = getUpdateState().catch((err) => {
         console.warn('Could not read Android update state:', err);
@@ -48,6 +52,7 @@ export function activateAndroidUpdates(): () => void {
         stops.push(
             onUpdateState(applySnapshot),
             onAndroidInstallResult((result) => {
+                finishInstall();
                 androidUpdateMessage.set(result === 'cancelled'
                     ? 'Installation cancelled.' : 'Android couldn’t install the update. Try again.');
             }),
@@ -64,6 +69,7 @@ export function activateAndroidUpdates(): () => void {
         session = null;
         wifiRequest++;
         clearTimeout(timer);
+        clearTimeout(installTimer);
         document.removeEventListener('visibilitychange', resume);
         for (const stop of stops) stop();
         androidUpdateOpen.set(false);
@@ -76,9 +82,8 @@ export function activateAndroidUpdates(): () => void {
 function resume(): void {
     if (!session || document.hidden || !get(androidUpdateEnabled)) return;
     clearTimeout(timer);
-    const remaining = (retryAt || get(androidUpdatePrefs).checkedAt + day) - Date.now();
+    const remaining = (retryAt || nextCheckAt()) - Date.now();
     if (remaining <= 0 && !get(androidAction) && canCheck()) {
-        prompted = '';
         void checkAndroidUpdates();
         return;
     }
@@ -86,13 +91,23 @@ function resume(): void {
     connectivityChanged();
 }
 
+function nextCheckAt(): number {
+    const { autoDownload, checkedAt, pendingVersion, skippedVersion } = get(androidUpdatePrefs);
+    // A new process has forgotten the release it still has to download.
+    const unfinished = autoDownload && pendingVersion && get(updateState).phase === 'idle'
+        && !isVersionSkipped(pendingVersion, skippedVersion);
+    return unfinished ? 0 : checkedAt + day;
+}
+
 function canCheck(): boolean {
     return ['idle', 'available', 'up_to_date', 'ready'].includes(get(updateState).phase);
 }
 
 function applySnapshot(next: UpdateSnapshot): void {
-    const downloading = get(updateState).phase === 'downloading';
+    const previous = get(updateState);
+    const downloading = previous.phase === 'downloading';
     updateState.set(next);
+    if (next.error && next.error !== previous.error) androidUpdateMessage.set('');
     if (next.phase === 'downloading' && !downloading && automatic) refreshDownloadPolicy();
     if (next.phase === 'ready' || next.phase === 'available') {
         if (downloading && automatic === 'wifi' && next.phase === 'available' && !next.error) {
@@ -108,8 +123,10 @@ function applySnapshot(next: UpdateSnapshot): void {
 
 export function openAndroidUpdates(): void {
     if (!get(androidUpdateEnabled)) return;
+    androidUpdateMessage.set('');
     androidUpdateOpen.set(true);
-    const { phase } = get(updateState);
+    const { phase, latest } = get(updateState);
+    if (latest) markPrompted(latest.version);
     if (phase === 'idle' || phase === 'up_to_date') void checkAndroidUpdates();
 }
 
@@ -135,7 +152,7 @@ export async function checkAndroidUpdates(): Promise<void> {
             if (!error) {
                 // A result requested inside the sheet must not reopen it if
                 // the user dismissed it while GitHub was responding.
-                if (explicit && latest) prompted = latest.version;
+                if (explicit && latest) markPrompted(latest.version);
                 saveAndroidPreferences({ checkedAt: Date.now(), pendingVersion: installable && latest ? latest.version : '' });
             }
             androidAction.set('');
@@ -173,16 +190,29 @@ function refreshDownloadPolicy(): void {
     }
     if (document.hidden || get(androidAction) || get(androidTransfersBusy)) return;
     if (phase !== 'available' && phase !== 'ready') return;
-    if (get(androidUpdateOpen)) prompted = latest.version;
+    if (get(androidUpdateOpen)) markPrompted(latest.version);
+    if (isVersionSkipped(latest.version, prefs.skippedVersion)) return;
     if (phase === 'available' && (automatic || interrupted) && attempted === latest.version) return;
     if (phase === 'available' && prefs.autoDownload && attempted !== latest.version) {
         if (prefs.wifiOnly) void checkWifi(request, false);
         else void downloadAndroidUpdate(true);
         return;
     }
-    if (prompted === latest.version || hasOpenSheet()) return;
-    prompted = latest.version;
+    const reminded = prefs.promptedVersion === latest.version && Date.now() < prefs.promptedAt + remindDelay;
+    if (reminded || hasOpenSheet() || get(selectionBarState).active || get(channelSelecting)) return;
+    markPrompted(latest.version);
+    androidUpdateMessage.set('');
     androidUpdateOpen.set(true);
+}
+
+function markPrompted(version: string): void {
+    saveAndroidPreferences({ promptedVersion: version, promptedAt: Date.now() });
+}
+
+export function skipAndroidUpdate(): void {
+    const { latest } = get(updateState);
+    if (latest) saveAndroidPreferences({ skippedVersion: latest.version });
+    androidUpdateOpen.set(false);
 }
 
 async function checkWifi(request: number, downloading: boolean): Promise<void> {
@@ -207,6 +237,7 @@ export async function downloadAndroidUpdate(auto = false): Promise<void> {
     const { latest, phase, installable } = get(updateState);
     if (phase !== 'available' || !installable || !latest || get(androidAction)) return;
     attempted = latest.version;
+    if (!auto) saveAndroidPreferences({ skippedVersion: '' });
     interrupted = false;
     automatic = auto ? (get(androidUpdatePrefs).wifiOnly ? 'wifi' : 'any') : null;
     await runAction('download', automatic === 'wifi' ? downloadUpdateOnWifi : downloadUpdate);
@@ -224,6 +255,11 @@ export async function installAndroidUpdate(): Promise<void> {
     await runAction('install', installUpdateAndRestart);
 }
 
+function finishInstall(): void {
+    clearTimeout(installTimer);
+    if (get(androidAction) === 'install') androidAction.set('');
+}
+
 export function viewAndroidRelease(): void {
     void openUpdatePage().catch((err) => androidUpdateMessage.set(humanizeBackendError(err)));
 }
@@ -234,15 +270,21 @@ async function runAction(action: 'download' | 'cancel' | 'install', run: () => P
     wifiRequest++;
     androidUpdateMessage.set('');
     androidAction.set(action);
+    let submitted = false;
     try {
         await run();
+        submitted = true;
     } catch (err) {
         if (current === session) {
             if (action === 'download') automatic = null;
             androidUpdateMessage.set(humanizeBackendError(err));
         }
     } finally {
-        if (current === session) {
+        if (current === session && action === 'install' && submitted) {
+            // Android now prepares its own prompt. Stay busy until it answers,
+            // unless the result arrived before this call returned.
+            if (get(androidAction) === 'install') installTimer = setTimeout(finishInstall, installTimeout);
+        } else if (current === session) {
             androidAction.set('');
             if (action === 'download' && automatic && get(updateState).phase === 'downloading') refreshDownloadPolicy();
         }

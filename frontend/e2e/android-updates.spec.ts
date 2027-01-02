@@ -61,6 +61,8 @@ test('Android prompts for a release and waits for a tap before handing the verif
 
     await install.click();
     await expect.poll(() => mock.calls('InstallUpdateAndRestart')).toMatchObject([{ args: [] }]);
+    await expect(page.getByText(/Waiting for Android/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
     await mock.emit('android:UpdateInstall', { status: 'cancelled' });
     await expect(page.getByText(/Installation cancelled/)).toBeVisible();
     await install.click();
@@ -70,7 +72,7 @@ test('Android prompts for a release and waits for a tap before handing the verif
     await expect(install).toBeEnabled();
 });
 
-test('Android remembers the Wi-Fi preference and last check across restarts', async ({ page }) => {
+test('Android resumes a pending automatic download on Wi-Fi after a restart', async ({ page }) => {
     await page.clock.install();
     const mock = await bootTDrive(page, {
         ...releasePlans,
@@ -95,10 +97,12 @@ test('Android remembers the Wi-Fi preference and last check across restarts', as
     // A new WebView gets a fresh Wails session and the same origin storage.
     await page.reload();
     await openAbout(page);
-    await expect(check).toBeVisible();
+    const pending = about.getByRole('button', { name: /Update available 2\.1\.0/ });
+    await expect(pending).toBeVisible();
     await page.clock.fastForward(10_001);
-    expect(await mock.calls('CheckForUpdate')).toHaveLength(0);
-    await check.click();
+    await expect.poll(() => mock.calls('CheckForUpdate')).toHaveLength(1);
+    await expect(page.getByRole('dialog', { name: 'Update available' })).toBeHidden();
+    await pending.click();
     await expect(auto).toBeChecked();
     await expect(wifiOnly).toBeChecked();
     await expect.poll(() => mock.calls('AndroidUpdateOnWifi')).toHaveLength(1);
@@ -108,6 +112,11 @@ test('Android remembers the Wi-Fi preference and last check across restarts', as
     await expect.poll(() => mock.calls('DownloadUpdateOnWifi')).toHaveLength(1);
     expect(await mock.calls('DownloadUpdate')).toHaveLength(0);
     expect(await mock.calls('InstallUpdateAndRestart')).toHaveLength(0);
+    await page.getByRole('button', { name: 'Later' }).click();
+    await mock.emit('update_state', { ...available, phase: 'downloading', downloaded_bytes: 16, total_bytes: 64 });
+    await expect(about.getByRole('button', { name: /Downloading update 25%/ })).toBeVisible();
+    await mock.emit('update_state', { ...available, phase: 'ready' });
+    await expect(about.getByRole('button', { name: /Update ready to install 2\.1\.0/ })).toBeVisible();
 });
 
 for (const os of ['ios', 'android']) {

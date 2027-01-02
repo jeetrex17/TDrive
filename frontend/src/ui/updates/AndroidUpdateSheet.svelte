@@ -3,7 +3,7 @@
     import { formatBytes } from '../../utils';
     import {
         cancelAndroidDownload, changeAndroidDownloadSettings, checkAndroidUpdates, downloadAndroidUpdate,
-        installAndroidUpdate, viewAndroidRelease,
+        installAndroidUpdate, skipAndroidUpdate, viewAndroidRelease,
     } from '../../modules/android-updates';
     import { humanizeBackendError } from '../../modules/errors';
     import ModalShell from '../modals/ModalShell.svelte';
@@ -13,7 +13,7 @@
     import {
         androidAction, androidTransfersBusy, androidUpdateMessage, androidUpdateOpen, androidUpdatePrefs,
     } from './android-update-store';
-    import { progressPercent } from './update-model';
+    import { isVersionSkipped, progressPercent } from './update-model';
 
     const phase = $derived($updateState.phase);
     const latest = $derived($updateState.latest);
@@ -21,6 +21,8 @@
     const checking = $derived($androidAction === 'check' || phase === 'checking');
     const available = $derived(!checking && phase === 'available' && $updateState.installable);
     const ready = $derived(!checking && phase === 'ready' && $updateState.installable);
+    const installing = $derived($androidAction === 'install' || phase === 'installing');
+    const skipped = $derived(isVersionSkipped(latest?.version ?? '', $androidUpdatePrefs.skippedVersion));
     const downloading = $derived(phase === 'downloading');
     const title = $derived(checking ? 'Checking for updates…' : ready ? 'Ready to install'
         : downloading ? 'Downloading update' : available ? 'Update available' : 'Software update');
@@ -41,15 +43,8 @@
         onClose={close}
     >
         {#snippet header()}
-            <div class="update-heading">
-                <div>
-                    <h3 id="android-update-title" class="modal-title">{title}</h3>
-                    <p class="modal-subtitle">Installed version {$appVersionInfo?.version}</p>
-                </div>
-                {#if ready || available}
-                    <button type="button" disabled={busy} onclick={() => void checkAndroidUpdates()}>Check again</button>
-                {/if}
-            </div>
+            <h3 id="android-update-title" class="modal-title">{title}</h3>
+            <p class="modal-subtitle">Installed version {$appVersionInfo?.version}</p>
         {/snippet}
         <div class="update-content">
             {#if checking}
@@ -67,12 +62,14 @@
                     <ProgressBar label="Downloading" value={percent} indeterminate={!$updateState.totalBytes} />
                 {:else if ready}
                     <p role="status">
-                        {$androidTransfersBusy
-                            ? 'Wait for your transfers to finish before installing.'
-                            : 'Android will ask you to confirm the update. If prompted, allow installs from TDrive, then tap Install update again.'}
+                        {installing ? 'Waiting for Android to ask you to confirm…'
+                            : $androidTransfersBusy ? 'Wait for your transfers to finish before installing.'
+                            : 'Android will ask you to confirm. TDrive closes to update, so open it again afterwards.'}
                     </p>
                 {:else if $updateState.installHint}
                     <p role="status">{$updateState.installHint}</p>
+                {:else if skipped}
+                    <p>You skipped this version. You can still download it.</p>
                 {:else if available && $androidUpdatePrefs.autoDownload && $androidUpdatePrefs.wifiOnly}
                     <p>Automatic downloads wait for Wi-Fi. Download now to use your current connection.</p>
                 {/if}
@@ -80,6 +77,9 @@
                 <p role="status">TDrive is up to date.</p>
             {/if}
             {#if message}<p class="update-message" role="status">{message}</p>{/if}
+            {#if (available || ready) && !skipped && !installing}
+                <button class="skip" type="button" disabled={busy} onclick={skipAndroidUpdate}>Skip this version</button>
+            {/if}
         </div>
         <SwitchRow
             title="Download automatically"
@@ -104,7 +104,7 @@
                 <button class="primary-btn" type="button" disabled={busy} onclick={() => void downloadAndroidUpdate()}>Download update</button>
             {:else if ready || phase === 'installing'}
                 <button class="primary-btn" type="button" disabled={busy || $androidTransfersBusy} onclick={() => void installAndroidUpdate()}>
-                    {$androidAction === 'install' || phase === 'installing' ? 'Preparing…' : 'Install update'}
+                    {installing ? 'Preparing…' : 'Install update'}
                 </button>
             {:else}
                 <button class="primary-btn" type="button" disabled={busy} onclick={() => void checkAndroidUpdates()}>Check for updates</button>
@@ -129,19 +129,21 @@
 
     .update-content p { margin: 0; overflow-wrap: anywhere; }
     .update-message { color: var(--color-text); }
-    .release, .update-heading { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+    .release { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
     .release strong { color: var(--color-text); }
 
-    .release button, .update-heading button {
+    .update-content button {
         display: inline-flex;
         align-items: center;
         min-height: var(--touch-target);
         gap: var(--space-1);
-        margin-inline-start: auto;
         padding: 0;
         border: 0;
         background: transparent;
         color: var(--accent);
         font: inherit;
     }
+
+    .release button { margin-inline-start: auto; }
+    .update-content .skip { justify-self: start; }
 </style>

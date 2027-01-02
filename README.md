@@ -63,8 +63,8 @@ you turn off **Wi-Fi only**.
 
 When the download is ready, finish any transfers and tap **Install update**.
 If Android opens Settings, allow installs from TDrive, return to the app and tap
-**Install update** again. Confirm the update in Android. Your app data stays in
-place. If your version has no update control, install the latest signed APK
+**Install update** again. Confirm the update in Android. TDrive closes while it
+updates, so open it again afterwards. Your app data stays in place. If your version has no update control, install the latest signed APK
 over your current version once to get the updater.
 
 <details>

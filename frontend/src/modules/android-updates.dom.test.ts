@@ -31,6 +31,7 @@ import AndroidUpdateSheet from '../ui/updates/AndroidUpdateSheet.svelte';
 import { androidUpdateEnabled, androidUpdatePrefs } from '../ui/updates/android-update-store';
 import { appVersionInfo, updateState } from '../ui/updates/update-store';
 import { setTransferDirectionActive } from '../state';
+import { selectionBarState } from '../ui/selection/selection-bar-store';
 import { resumableDownloads } from './resumable-download-store';
 import { closeTopSheet } from '../ui/modals/sheet-stack';
 
@@ -85,6 +86,7 @@ afterEach(async () => {
     host.remove();
     window.history.replaceState({}, '', '/');
     resumableDownloads.set([]);
+    selectionBarState.set({ count: 0 });
     setTransferDirectionActive('upload', false);
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -116,7 +118,7 @@ describe('Android release updates', () => {
         expect(bindings.CheckForUpdate).not.toHaveBeenCalled();
     });
 
-    it('checks daily across activations and lets the user check sooner', async () => {
+    it('checks daily, reminds weekly and lets the user check sooner', async () => {
         const stop = activateUpdates();
         await settle(10_000);
         expect(get(androidUpdateEnabled)).toBe(true);
@@ -138,6 +140,12 @@ describe('Android release updates', () => {
         document.dispatchEvent(new Event('visibilitychange'));
         await settle();
         expect(bindings.CheckForUpdate).toHaveBeenCalledTimes(2);
+        expect(visible()).toBe(false);
+        vi.setSystemTime(Date.now() + 6 * day);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+        expect(bindings.CheckForUpdate).toHaveBeenCalledTimes(3);
+        expect(visible()).toBe(true);
         expect(closeTopSheet()).toBe(true);
         await settle(200);
         expect(visible()).toBe(false);
@@ -145,7 +153,7 @@ describe('Android release updates', () => {
         bindings.CheckForUpdate.mockResolvedValue({ phase: 'up_to_date' });
         openAndroidUpdates();
         await settle();
-        expect(bindings.CheckForUpdate).toHaveBeenCalledTimes(3);
+        expect(bindings.CheckForUpdate).toHaveBeenCalledTimes(4);
         expect(host.textContent).toContain('up to date');
     });
 
@@ -357,7 +365,7 @@ describe('Android release updates', () => {
         expect(button('Install update')).toBeDefined();
     });
 
-    it('prevents another installation while the host is still submitting the verified APK', async () => {
+    it('prevents another installation until Android reports a result', async () => {
         bindings.CheckForUpdate.mockResolvedValue(ready);
         const request = Promise.withResolvers<void>();
         bindings.InstallUpdateAndRestart.mockReturnValue(request.promise);
@@ -369,26 +377,120 @@ describe('Android release updates', () => {
         expect(button('Preparing').disabled).toBe(true);
         request.resolve();
         await settle();
+        expect(button('Preparing').disabled).toBe(true);
+        expect(host.textContent).toContain('Waiting for Android');
+        emit('android:UpdateInstall', { status: 'cancelled' });
+        expect(button('Install update').disabled).toBe(false);
+        // A result can beat the call that submitted the session.
+        bindings.InstallUpdateAndRestart.mockImplementationOnce(async () => {
+            emit('android:UpdateInstall', { status: 'failed' });
+        });
+        button('Install update').click();
+        await settle();
+        expect(button('Install update').disabled).toBe(false);
+        // A lost prompt must not leave the button disabled.
+        button('Install update').click();
+        await settle(59_000);
+        expect(button('Preparing').disabled).toBe(true);
+        await settle(1_000);
         expect(button('Install update').disabled).toBe(false);
     });
 
-    it('can recheck a pending update without reopening a dismissed sheet', async () => {
+    it('does not reopen the sheet when it is closed during a check', async () => {
+        bindings.CheckForUpdate.mockResolvedValue({ phase: 'up_to_date' });
         activateUpdates();
         await settle(10_000);
-        bindings.CheckForUpdate.mockResolvedValueOnce(ready);
-        button('Check again').click();
+        openAndroidUpdates();
         await settle();
-        expect(button('Install update')).toBeDefined();
         const newer = Promise.withResolvers<typeof available>();
         bindings.CheckForUpdate.mockReturnValueOnce(newer.promise);
-        button('Check again').click();
+        button('Check for updates').click();
         flushSync();
         button('Close').click();
         await settle(200);
-        newer.resolve({ ...available, latest: { ...latest, version: '2.2.0' } });
+        newer.resolve(available);
         await settle();
         expect(visible()).toBe(false);
-        expect(get(androidUpdatePrefs).pendingVersion).toBe('2.2.0');
+        expect(get(androidUpdatePrefs).pendingVersion).toBe('2.1.0');
+    });
+
+    it.each([
+        ['resumes', {}, 1],
+        ['leaves a skipped', { skippedVersion: '2.1.0' }, 0],
+        ['leaves a manual', { autoDownload: false }, 0],
+    ])('%s download that was pending when the app restarted', async (_, saved, count) => {
+        localStorage.setItem('tdrive.android-updates.v1', JSON.stringify({
+            autoDownload: true, wifiOnly: true, checkedAt: Date.now() - 3_600_000, pendingVersion: '2.1.0', ...saved,
+        }));
+        bindings.AndroidUpdateOnWifi.mockResolvedValue(false);
+        activateUpdates();
+        await settle(10_000);
+        expect(bindings.CheckForUpdate).toHaveBeenCalledTimes(count);
+        expect(bindings.DownloadUpdateOnWifi).not.toHaveBeenCalled();
+        bindings.AndroidUpdateOnWifi.mockResolvedValue(true);
+        emit('android:NetworkChanged', {});
+        await settle();
+        expect(bindings.DownloadUpdateOnWifi).toHaveBeenCalledTimes(count);
+        expect(visible()).toBe(false);
+    });
+
+    it('keeps a skipped version quiet until a newer release, unless the user downloads it', async () => {
+        const stop = activateUpdates();
+        await settle(10_000);
+        button('Skip this version').click();
+        await settle(200);
+        expect(visible()).toBe(false);
+        await settle(8 * day);
+        expect(visible()).toBe(false);
+        stop();
+        activateUpdates();
+        await settle(10_000);
+        openAndroidUpdates();
+        await settle();
+        expect(host.textContent).toContain('You skipped this version.');
+        expect(host.textContent).not.toContain('Skip this version');
+        button('Later').click();
+        await settle(200);
+        bindings.CheckForUpdate.mockResolvedValue({ ...available, latest: { ...latest, version: '2.2.0' } });
+        await settle(day);
+        expect(visible()).toBe(true);
+        button('Skip this version').click();
+        openAndroidUpdates();
+        flushSync();
+        button('Download update').click();
+        await settle();
+        expect(bindings.DownloadUpdate).toHaveBeenCalledOnce();
+        expect(get(androidUpdatePrefs).skippedVersion).toBe('');
+    });
+
+    it('does not interrupt file selection', async () => {
+        selectionBarState.set({ count: 1, active: true });
+        activateUpdates();
+        await settle(10_000);
+        expect(bindings.CheckForUpdate).toHaveBeenCalledOnce();
+        expect(visible()).toBe(false);
+        selectionBarState.set({ count: 0, active: false });
+        document.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+        expect(visible()).toBe(true);
+    });
+
+    it('replaces an old installation message with a newer error and clears it on reopen', async () => {
+        bindings.CheckForUpdate.mockResolvedValue(ready);
+        activateUpdates();
+        await settle(10_000);
+        emit('android:UpdateInstall', { status: 'failed' });
+        expect(host.textContent).toContain('Android couldn’t install the update.');
+        emit('update_state', { ...available, error: 'No space available', error_stage: 'download' });
+        expect(host.textContent).toContain('No space available');
+        expect(host.textContent).not.toContain('Android couldn’t install the update.');
+        emit('update_state', ready);
+        emit('android:UpdateInstall', { status: 'cancelled' });
+        button('Later').click();
+        await settle(200);
+        openAndroidUpdates();
+        flushSync();
+        expect(host.textContent).not.toContain('Installation cancelled.');
     });
 
     it('ignores a late Wi-Fi result after the dashboard unmounts', async () => {

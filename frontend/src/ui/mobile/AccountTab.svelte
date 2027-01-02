@@ -63,6 +63,15 @@
         void getAppVersion().then((info) => { iosVersion = info.version; }).catch(() => undefined);
     });
 
+    const updateRow = $derived.by(() => {
+        const { phase, latest, downloadedBytes, totalBytes } = $updateState;
+        if (phase === 'ready' || phase === 'installing') return { label: 'Update ready to install', value: latest?.version };
+        if (phase === 'downloading') return { label: 'Downloading update', value: `${progressPercent(downloadedBytes, totalBytes)}%` };
+        // Before the first check of a new process, show what the last one found.
+        const found = phase === 'available' ? latest?.version : phase === 'idle' ? $androidUpdatePrefs.pendingVersion : '';
+        return found ? { label: 'Update available', value: found } : { label: 'Check for updates', value: '' };
+    });
+
     // The settings that are a screen rather than a row: each opens at the top of
     // the tab with its title and a back button in the top bar (TopBar owns both),
     // because a switch with a page behind it unfolded at the bottom of a list of
@@ -324,15 +333,8 @@
             {#if $androidUpdateEnabled}
                 <button type="button" class="account-row" onclick={openAndroidUpdates}>
                     <RefreshCwIcon class="account-row-icon" size={20} strokeWidth={1.9} aria-hidden="true" />
-                    <span class="account-row-label">Check for updates</span>
-                    <span class="account-row-value">
-                        {#if $updateState.phase === 'ready'}Ready
-                        {:else if $updateState.phase === 'available'}{$updateState.latest?.version}
-                        {:else if $updateState.phase === 'downloading'}
-                            {progressPercent($updateState.downloadedBytes, $updateState.totalBytes)}%
-                        {:else if $updateState.phase === 'idle'}{$androidUpdatePrefs.pendingVersion}
-                        {/if}
-                    </span>
+                    <span class="account-row-label">{updateRow.label}</span>
+                    <span class="account-row-value">{updateRow.value}</span>
                     <ChevronRightIcon class="account-row-chevron" size={18} strokeWidth={2} aria-hidden="true" />
                 </button>
             {/if}
